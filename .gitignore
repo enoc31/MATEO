@@ -30,6 +30,7 @@ next-env.d.ts
 
 .vercel
 coverage
+.vitest/
 .stryker-tmp/
 reports/mutation/
 scratch
