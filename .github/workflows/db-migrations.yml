@@ -3,9 +3,32 @@ name: Database Migrations CI/CD
 on:
   pull_request:
     branches: [main, develop]
+    paths:
+      - 'supabase/**'
+      - 'scripts/check-db-lint*'
+      - 'scripts/test-local-supabase.cjs'
+      - '.github/workflows/db-migrations.yml'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/**'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Operation mode'
+        required: false
+        default: 'inspect'
+        type: choice
+        options:
+          - inspect
+          - validate
+          - repair-reverted
+          - repair-applied
+      migration_version:
+        description: '14-digit migration version for repair (e.g. 20261127005058)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -17,7 +40,7 @@ concurrency:
 jobs:
   validate-and-dry-run:
     name: Validate SQL, Reset Local DB & Dry-Run
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'validate')
     runs-on: ubuntu-latest
 
     steps:
@@ -101,6 +124,136 @@ jobs:
       - name: Stop Local Supabase Stack
         if: always()
         run: supabase stop --no-backup || true
+
+  inspect-remote-migrations:
+    name: Inspect Remote Migration History (Read-Only)
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'inspect' || inputs.mode == '')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.75.0
+
+      - name: List & Fetch Remote-Only Migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] || [ -z "${SUPABASE_DB_PASSWORD:-}" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD secrets are required."
+            exit 1
+          fi
+
+          project_ref="${SUPABASE_PROJECT_ID:-ydnylydulwjecdllbnev}"
+          supabase link --project-ref "$project_ref" --password "$SUPABASE_DB_PASSWORD"
+
+          list_output=$(supabase migration list --linked --password "$SUPABASE_DB_PASSWORD")
+          echo "=== supabase migration list ==="
+          echo "$list_output"
+
+          ls -1 supabase/migrations | sort > /tmp/local-before.txt
+          supabase migration fetch --linked --yes
+          ls -1 supabase/migrations | sort > /tmp/local-after.txt
+
+          remote_only=$(comm -13 /tmp/local-before.txt /tmp/local-after.txt || true)
+          echo "=== Remote-only migration files fetched ==="
+          if [ -z "$remote_only" ]; then
+            echo "(none)"
+          else
+            echo "$remote_only"
+            while IFS= read -r file; do
+              [ -z "$file" ] && continue
+              echo "=== BEGIN $file ==="
+              cat "supabase/migrations/$file"
+              echo ""
+              echo "=== END $file ==="
+            done <<< "$remote_only"
+          fi
+
+          {
+            echo "### Remote Migration Inspection (\`${project_ref}\`)"
+            echo ""
+            echo '```text'
+            echo "$list_output"
+            echo '```'
+            if [ -n "$remote_only" ]; then
+              echo ""
+              echo "#### Remote-Only Migration Files"
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                echo ""
+                echo "##### \`$file\`"
+                echo '```sql'
+                cat "supabase/migrations/$file"
+                echo '```'
+              done <<< "$remote_only"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  repair-remote-migration:
+    name: Repair Remote Migration History
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'repair-reverted' || inputs.mode == 'repair-applied')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.75.0
+
+      - name: Repair Migration Status & Verify Dry-Run
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
+          REPAIR_MODE: ${{ inputs.mode }}
+          MIGRATION_VERSION: ${{ inputs.migration_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] || [ -z "${SUPABASE_DB_PASSWORD:-}" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD secrets are required."
+            exit 1
+          fi
+
+          if ! [[ "${MIGRATION_VERSION}" =~ ^[0-9]{14}$ ]]; then
+            echo "::error::migration_version must be a 14-digit timestamp (e.g. 20261127005058)."
+            exit 1
+          fi
+
+          status="${REPAIR_MODE#repair-}"
+          project_ref="${SUPABASE_PROJECT_ID:-ydnylydulwjecdllbnev}"
+          supabase link --project-ref "$project_ref" --password "$SUPABASE_DB_PASSWORD"
+          supabase migration repair --status "$status" "$MIGRATION_VERSION" --linked --password "$SUPABASE_DB_PASSWORD"
+
+          list_output=$(supabase migration list --linked --password "$SUPABASE_DB_PASSWORD")
+          echo "=== Post-repair supabase migration list ==="
+          echo "$list_output"
+
+          dry_run_output=$(supabase db push --dry-run --password "$SUPABASE_DB_PASSWORD")
+          echo "=== Post-repair supabase db push --dry-run ==="
+          echo "$dry_run_output"
+
+          {
+            echo "### Migration Repair (\`${project_ref}\`)"
+            echo ""
+            echo "Marked \`${MIGRATION_VERSION}\` as \`${status}\`."
+            echo ""
+            echo '```text'
+            echo "$list_output"
+            echo ""
+            echo "$dry_run_output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-production-migrations:
     name: Deploy Migrations to Production DB
