@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { getMenuItems } from './menuConfig';
+import {
+  getMenuItems,
+  getVisibleNavigationModules,
+  resolveActiveModule,
+  isSubmoduleActive,
+} from './menuConfig';
 
 const labels = (tipo?: 'ong' | 'ekklesia') => getMenuItems(tipo).map((item) => item.label);
 const ids = (tipo?: 'ong' | 'ekklesia') => getMenuItems(tipo).map((item) => item.id);
@@ -88,5 +93,77 @@ describe('menuConfig — el menú de la ONG no cambia', () => {
 
   it('usa el menú de la ONG cuando no se indica el tipo de organización', () => {
     expect(ids(undefined)).toEqual(ids('ong'));
+  });
+});
+
+describe('menuConfig — módulos y submódulos (barra lateral + barra horizontal)', () => {
+  it('expone los módulos funcionales principales en Ekklesia con su ruta inicial habilitada', () => {
+    const modules = getVisibleNavigationModules('ekklesia', 'administrador');
+    const moduleLabels = modules.map((m) => m.label);
+
+    expect(moduleLabels).toEqual([
+      'Tablero',
+      'Tesorería',
+      'Ingresos y Gastos',
+      'Contabilidad',
+      'Presupuesto',
+      'Comunidad',
+      'Inventario',
+      'Configuración',
+    ]);
+
+    expect(modules.find((m) => m.id === 'tesoreria')?.defaultTo).toBe('/app/reconciliation');
+    expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/finance');
+    expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/audit');
+    expect(modules.find((m) => m.id === 'comunidad')?.defaultTo).toBe('/app/miembros');
+    expect(modules.find((m) => m.id === 'configuracion')?.defaultTo).toBe('/app/organization');
+    expect(modules.find((m) => m.id === 'budgets')?.isDisabled).toBe(true);
+    expect(modules.find((m) => m.id === 'inventory')?.isDisabled).toBe(true);
+  });
+
+  it('filtra submódulos según el rol y calcula el primer submódulo habilitado', () => {
+    const modules = getVisibleNavigationModules('ekklesia', 'lider_ministerio');
+    const ingresosGastos = modules.find((m) => m.id === 'ingresos-gastos');
+
+    expect(ingresosGastos).toBeDefined();
+    expect(ingresosGastos?.submodules.map((s) => s.id)).toEqual([
+      'expenses',
+      'requisitions',
+      'field-entry',
+    ]);
+    expect(ingresosGastos?.defaultTo).toBe('/app/expenses');
+  });
+
+  it('resuelve el módulo y submódulo activo incluso en rutas secundarias', () => {
+    const modules = getVisibleNavigationModules('ekklesia', 'administrador');
+
+    const activeFromAporte = resolveActiveModule(modules, 'registrar-aporte');
+    expect(activeFromAporte?.id).toBe('ingresos-gastos');
+    const financeSub = activeFromAporte?.submodules.find((s) => s.id === 'finance');
+    expect(financeSub && isSubmoduleActive(financeSub, 'registrar-aporte')).toBe(true);
+
+    const activeFromExtracto = resolveActiveModule(modules, 'importar-extracto');
+    expect(activeFromExtracto?.id).toBe('tesoreria');
+  });
+
+  it('organiza los módulos y submódulos en modo ONG', () => {
+    const modules = getVisibleNavigationModules('ong', 'administrador');
+    expect(modules.map((m) => m.label)).toEqual([
+      'Tablero',
+      'Tesorería',
+      'Ingresos y Gastos',
+      'Contabilidad',
+      'Presupuesto',
+      'Comunidad',
+      'Configuración',
+    ]);
+
+    const presupuestos = modules.find((m) => m.id === 'budgets');
+    expect(presupuestos?.isDisabled).toBe(false);
+    expect(presupuestos?.defaultTo).toBe('/app/budgets');
+    expect(presupuestos?.submodules.map((s) => s.label)).toEqual([
+      'Presupuestos y Proyectos',
+      'Catálogo de Partidas',
+    ]);
   });
 });

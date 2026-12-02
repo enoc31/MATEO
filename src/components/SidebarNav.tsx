@@ -1,22 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { NativeNavLink } from './NativeNavLink';
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
-  LayoutGrid,
-  LogOut,
-  Wallet,
-} from 'lucide-react';
-import { getMenuIcon, type MenuItemConfig } from './menuConfig';
+import { ChevronLeft, ChevronRight, Compass, LayoutGrid, LogOut } from 'lucide-react';
+import { getMenuIcon, type ResolvedNavigationModule } from './menuConfig';
 import './SidebarNav.css';
 
 export interface SidebarNavProps {
   nativeLinks?: boolean;
-  visibleMenuItems: MenuItemConfig[];
-  currentPath: string;
+  visibleModules: ResolvedNavigationModule[];
+  activeModuleId?: string;
   isPinned: boolean;
   onTogglePin: () => void;
   isMobileMenuOpen: boolean;
@@ -30,46 +22,10 @@ export interface SidebarNavProps {
   onLogout: () => void;
 }
 
-const FINANCE_ITEM_IDS = new Set([
-  'finance',
-  'expenses',
-  'accounting',
-  'inventory',
-  'budgets',
-  'incomes',
-  'requisitions',
-  'field-entry',
-  'reconciliation',
-  'audit',
-  'tasas',
-]);
-
-const TESORERIA_PATHS = new Set(['reconciliation', 'arqueo-efectivo']);
-const INGRESOS_GASTOS_PATHS = new Set(['finance', 'expenses', 'registrar-aporte']);
-const ALL_FINANCE_PATHS = new Set([
-  ...FINANCE_ITEM_IDS,
-  ...TESORERIA_PATHS,
-  ...INGRESOS_GASTOS_PATHS,
-  'importar-extracto',
-]);
-
-interface FinanceLeafItem {
-  id: string;
-  label: string;
-  to: string;
-  disabled?: boolean;
-}
-
-interface FinanceTreeGroup {
-  id: string;
-  label: string;
-  children: FinanceLeafItem[];
-}
-
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   nativeLinks = false,
-  visibleMenuItems,
-  currentPath,
+  visibleModules,
+  activeModuleId,
   isPinned,
   onTogglePin,
   isMobileMenuOpen,
@@ -82,123 +38,16 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onOpenGuide,
   onLogout,
 }) => {
-  const NavigationLink = nativeLinks ? NativeNavLink : NavLink;
-  const isFinanceActive = ALL_FINANCE_PATHS.has(currentPath);
+  const NavigationLink = nativeLinks ? NativeNavLink : Link;
 
-  const [financeOpen, setFinanceOpen] = useState<boolean>(isFinanceActive);
-  const [tesoreriaOpen, setTesoreriaOpen] = useState<boolean>(TESORERIA_PATHS.has(currentPath));
-  const [ingresosGastosOpen, setIngresosGastosOpen] = useState<boolean>(
-    INGRESOS_GASTOS_PATHS.has(currentPath),
+  const { principalModules, operationModules, managementModules } = useMemo(
+    () => ({
+      principalModules: visibleModules.filter((mod) => mod.section === 'principal'),
+      operationModules: visibleModules.filter((mod) => mod.section === 'operacion'),
+      managementModules: visibleModules.filter((mod) => mod.section === 'gestion'),
+    }),
+    [visibleModules],
   );
-
-  const { dashboardItem, financeTree, legacyFinanceItems, communityItems } = useMemo(() => {
-    const dashboard = visibleMenuItems.find((item) => item.id === 'dashboard');
-    const byId = new Map(visibleMenuItems.map((item) => [item.id, item]));
-
-    const hasEkklesiaFinance =
-      byId.has('finance') ||
-      byId.has('expenses') ||
-      byId.has('accounting') ||
-      byId.has('inventory');
-
-    const treeNodes: (FinanceTreeGroup | FinanceLeafItem)[] = [];
-    const legacyItems: MenuItemConfig[] = [];
-
-    if (hasEkklesiaFinance) {
-      // 1. Tesorería -> Bancos, Efectivo
-      if (byId.has('finance') || byId.has('accounting')) {
-        treeNodes.push({
-          id: 'tesoreria',
-          label: 'Tesorería',
-          children: [
-            { id: 'bancos', label: 'Bancos', to: '/app/reconciliation' },
-            { id: 'efectivo', label: 'Efectivo', to: '/app/arqueo-efectivo' },
-          ],
-        });
-      }
-
-      // 2. Ingresos y Gastos -> Ingresos, Gastos
-      const igChildren: FinanceLeafItem[] = [];
-      const financeItem = byId.get('finance');
-      const expensesItem = byId.get('expenses');
-      if (financeItem) {
-        igChildren.push({
-          id: 'finance',
-          label: 'Ingresos',
-          to: '/app/finance',
-          disabled: financeItem.disabled,
-        });
-      }
-      if (expensesItem) {
-        igChildren.push({
-          id: 'expenses',
-          label: 'Gastos',
-          to: '/app/expenses',
-          disabled: expensesItem.disabled,
-        });
-      }
-      if (igChildren.length > 0) {
-        treeNodes.push({
-          id: 'ingresos-y-gastos',
-          label: 'Ingresos y Gastos',
-          children: igChildren,
-        });
-      }
-
-      // 3. Contabilidad, 4. Inventario, 5. Presupuesto, 6. Monedas y Tasas
-      for (const directId of ['accounting', 'inventory', 'budgets', 'tasas'] as const) {
-        const directItem = byId.get(directId);
-        if (directItem) {
-          treeNodes.push({
-            id: directItem.id,
-            label: directItem.label,
-            to: `/app/${directItem.id}`,
-            disabled: directItem.disabled,
-          });
-        }
-      }
-    } else {
-      // Menú heredado de ONG
-      for (const item of visibleMenuItems) {
-        if (FINANCE_ITEM_IDS.has(item.id)) {
-          legacyItems.push(item);
-        }
-      }
-    }
-
-    const community = visibleMenuItems.filter(
-      (item) => item.id !== 'dashboard' && !FINANCE_ITEM_IDS.has(item.id),
-    );
-
-    return {
-      dashboardItem: dashboard,
-      financeTree: treeNodes,
-      legacyFinanceItems: legacyItems,
-      communityItems: community,
-    };
-  }, [visibleMenuItems]);
-
-  const hasFinanceSection = financeTree.length > 0 || legacyFinanceItems.length > 0;
-
-  const isGroupNode = (node: FinanceTreeGroup | FinanceLeafItem): node is FinanceTreeGroup =>
-    'children' in node;
-
-  const isSubgroupOpen = (groupId: string): boolean => {
-    if (groupId === 'tesoreria') return tesoreriaOpen;
-    if (groupId === 'ingresos-y-gastos') return ingresosGastosOpen;
-    return false;
-  };
-
-  const toggleSubgroup = (groupId: string) => {
-    if (groupId === 'tesoreria') setTesoreriaOpen((prev) => !prev);
-    if (groupId === 'ingresos-y-gastos') setIngresosGastosOpen((prev) => !prev);
-  };
-
-  const isSubgroupActive = (groupId: string): boolean => {
-    if (groupId === 'tesoreria') return TESORERIA_PATHS.has(currentPath);
-    if (groupId === 'ingresos-y-gastos') return INGRESOS_GASTOS_PATHS.has(currentPath);
-    return false;
-  };
 
   const initials = (userName || 'M')
     .split(' ')
@@ -206,6 +55,35 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
+
+  const renderModuleItem = (mod: ResolvedNavigationModule) => {
+    const isActive = mod.id === activeModuleId;
+    return (
+      <li key={mod.id} className="sn-item-wrap">
+        {mod.isDisabled || !mod.defaultTo ? (
+          <span
+            className="sn-link sn-link--disabled"
+            aria-disabled="true"
+            title={`${mod.label} (Próximamente)`}
+          >
+            <span className="sn-item-icon">{getMenuIcon(mod.iconName)}</span>
+            <span className="sn-item-label">{mod.label}</span>
+          </span>
+        ) : (
+          <NavigationLink
+            to={mod.defaultTo}
+            className={`sn-link ${isActive ? 'active' : ''}`}
+            aria-current={isActive ? 'page' : undefined}
+            onClick={onCloseMobileMenu}
+            title={mod.label}
+          >
+            <span className="sn-item-icon">{getMenuIcon(mod.iconName)}</span>
+            <span className="sn-item-label">{mod.label}</span>
+          </NavigationLink>
+        )}
+      </li>
+    );
+  };
 
   return (
     <aside
@@ -259,7 +137,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </button>
       </div>
 
-      {/* Navegación agrupada */}
+      {/* Navegación por módulos principales */}
       <nav className="sn-scroll">
         <div>
           <div className="sn-section-label">Principal</div>
@@ -280,230 +158,21 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 <span className="sn-item-label">Panel de Apps</span>
               </button>
             </li>
-
-            {dashboardItem && (
-              <li className="sn-item-wrap">
-                <NavigationLink
-                  to={`/app/${dashboardItem.id}`}
-                  className={({ isActive }) => `sn-link ${isActive ? 'active' : ''}`}
-                  onClick={onCloseMobileMenu}
-                  title={dashboardItem.label}
-                >
-                  <span className="sn-item-icon">{getMenuIcon(dashboardItem.iconName)}</span>
-                  <span className="sn-item-label">{dashboardItem.label}</span>
-                </NavigationLink>
-              </li>
-            )}
-
-            {hasFinanceSection && (
-              <li className="sn-item-wrap">
-                <button
-                  type="button"
-                  className={`sn-link ${isFinanceActive ? 'sn-link--group-active' : ''}`}
-                  onClick={() => setFinanceOpen((prev) => !prev)}
-                  aria-expanded={financeOpen}
-                >
-                  <span className="sn-item-icon">
-                    <Wallet size={18} strokeWidth={1.8} />
-                  </span>
-                  <span className="sn-item-label">Finanzas</span>
-                  <ChevronDown
-                    size={15}
-                    className={`sn-item-chevron ${financeOpen ? 'sn-item-chevron--open' : ''}`}
-                  />
-                </button>
-
-                {/* Submenú árbol cuando está expandido */}
-                {(isPinned || isMobileMenuOpen) && financeOpen && (
-                  <ul className="sn-submenu">
-                    {financeTree.map((node) =>
-                      isGroupNode(node) ? (
-                        <li key={node.id}>
-                          <button
-                            type="button"
-                            className={`sn-sublink sn-subgroup-btn ${
-                              isSubgroupActive(node.id) ? 'sn-subgroup-btn--active' : ''
-                            }`}
-                            onClick={() => toggleSubgroup(node.id)}
-                            aria-expanded={isSubgroupOpen(node.id)}
-                          >
-                            <span>{node.label}</span>
-                            <ChevronDown
-                              size={13}
-                              className={`sn-item-chevron ${
-                                isSubgroupOpen(node.id) ? 'sn-item-chevron--open' : ''
-                              }`}
-                            />
-                          </button>
-
-                          {isSubgroupOpen(node.id) && (
-                            <ul className="sn-submenu sn-submenu--nested">
-                              {node.children.map((child) => (
-                                <li key={child.id}>
-                                  {child.disabled ? (
-                                    <span
-                                      className="sn-sublink sn-link--disabled"
-                                      aria-disabled="true"
-                                    >
-                                      {child.label}
-                                    </span>
-                                  ) : (
-                                    <NavigationLink
-                                      to={child.to}
-                                      className={({ isActive }) =>
-                                        `sn-sublink ${isActive ? 'active' : ''}`
-                                      }
-                                      onClick={onCloseMobileMenu}
-                                    >
-                                      {child.label}
-                                    </NavigationLink>
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </li>
-                      ) : (
-                        <li key={node.id}>
-                          {node.disabled ? (
-                            <span className="sn-sublink sn-link--disabled" aria-disabled="true">
-                              {node.label}
-                            </span>
-                          ) : (
-                            <NavigationLink
-                              to={node.to}
-                              className={({ isActive }) => `sn-sublink ${isActive ? 'active' : ''}`}
-                              onClick={onCloseMobileMenu}
-                            >
-                              {node.label}
-                            </NavigationLink>
-                          )}
-                        </li>
-                      ),
-                    )}
-
-                    {legacyFinanceItems.map((item) => (
-                      <li key={item.id}>
-                        {item.disabled ? (
-                          <span className="sn-sublink sn-link--disabled" aria-disabled="true">
-                            {item.label}
-                          </span>
-                        ) : (
-                          <NavigationLink
-                            to={`/app/${item.id}`}
-                            className={({ isActive }) => `sn-sublink ${isActive ? 'active' : ''}`}
-                            onClick={onCloseMobileMenu}
-                          >
-                            {item.label}
-                          </NavigationLink>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {/* Popover flotante cuando está colapsado en escritorio */}
-                <div className="sn-popover" role="menu" aria-label="Finanzas">
-                  <div className="sn-popover-title">Finanzas</div>
-                  {financeTree.map((node) =>
-                    isGroupNode(node) ? (
-                      <React.Fragment key={node.id}>
-                        <div className="sn-popover-group-label">{node.label}</div>
-                        {node.children.map((child) =>
-                          child.disabled ? (
-                            <span
-                              key={child.id}
-                              className="sn-sublink sn-link--disabled"
-                              aria-disabled="true"
-                            >
-                              {child.label}
-                            </span>
-                          ) : (
-                            <NavigationLink
-                              key={child.id}
-                              to={child.to}
-                              className={({ isActive }) => `sn-sublink ${isActive ? 'active' : ''}`}
-                              onClick={onCloseMobileMenu}
-                            >
-                              {child.label}
-                            </NavigationLink>
-                          ),
-                        )}
-                      </React.Fragment>
-                    ) : node.disabled ? (
-                      <span
-                        key={node.id}
-                        className="sn-sublink sn-link--disabled"
-                        aria-disabled="true"
-                      >
-                        {node.label}
-                      </span>
-                    ) : (
-                      <NavigationLink
-                        key={node.id}
-                        to={node.to}
-                        className={({ isActive }) => `sn-sublink ${isActive ? 'active' : ''}`}
-                        onClick={onCloseMobileMenu}
-                      >
-                        {node.label}
-                      </NavigationLink>
-                    ),
-                  )}
-                  {legacyFinanceItems.map((item) =>
-                    item.disabled ? (
-                      <span
-                        key={item.id}
-                        className="sn-sublink sn-link--disabled"
-                        aria-disabled="true"
-                      >
-                        {item.label}
-                      </span>
-                    ) : (
-                      <NavigationLink
-                        key={item.id}
-                        to={`/app/${item.id}`}
-                        className={({ isActive }) => `sn-sublink ${isActive ? 'active' : ''}`}
-                        onClick={onCloseMobileMenu}
-                      >
-                        {item.label}
-                      </NavigationLink>
-                    ),
-                  )}
-                </div>
-              </li>
-            )}
+            {principalModules.map(renderModuleItem)}
           </ul>
         </div>
 
-        {communityItems.length > 0 && (
+        {operationModules.length > 0 && (
+          <div>
+            <div className="sn-section-label">Finanzas y Operación</div>
+            <ul className="sn-list">{operationModules.map(renderModuleItem)}</ul>
+          </div>
+        )}
+
+        {managementModules.length > 0 && (
           <div>
             <div className="sn-section-label">Comunidad y Gestión</div>
-            <ul className="sn-list">
-              {communityItems.map((item) => (
-                <li key={item.id} className="sn-item-wrap">
-                  {item.disabled ? (
-                    <span
-                      className="sn-link sn-link--disabled"
-                      aria-disabled="true"
-                      title={item.label}
-                    >
-                      <span className="sn-item-icon">{getMenuIcon(item.iconName)}</span>
-                      <span className="sn-item-label">{item.label}</span>
-                    </span>
-                  ) : (
-                    <NavigationLink
-                      to={`/app/${item.id}`}
-                      className={({ isActive }) => `sn-link ${isActive ? 'active' : ''}`}
-                      onClick={onCloseMobileMenu}
-                      title={item.label}
-                    >
-                      <span className="sn-item-icon">{getMenuIcon(item.iconName)}</span>
-                      <span className="sn-item-label">{item.label}</span>
-                    </NavigationLink>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ul className="sn-list">{managementModules.map(renderModuleItem)}</ul>
           </div>
         )}
       </nav>

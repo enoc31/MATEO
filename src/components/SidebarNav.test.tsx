@@ -2,36 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarNav } from './SidebarNav';
-import { getMenuItems, type MenuItemConfig } from './menuConfig';
-
-const sampleItems: MenuItemConfig[] = [
-  {
-    id: 'dashboard',
-    label: 'Tablero General',
-    iconName: 'LayoutDashboard',
-    color: '#1b5cb6',
-    roles: ['administrador'],
-  },
-  {
-    id: 'incomes',
-    label: 'Donaciones e Ingresos',
-    iconName: 'Wallet',
-    color: '#10b981',
-    roles: ['administrador'],
-  },
-  {
-    id: 'beneficiaries',
-    label: 'Miembros y Fieles',
-    iconName: 'Users',
-    color: '#ec4899',
-    roles: ['administrador'],
-  },
-];
+import { getVisibleNavigationModules } from './menuConfig';
 
 describe('SidebarNav', () => {
+  const ekklesiaModules = getVisibleNavigationModules('ekklesia', 'administrador');
+
   const defaultProps = {
-    visibleMenuItems: sampleItems,
-    currentPath: 'beneficiaries',
+    visibleModules: ekklesiaModules,
+    activeModuleId: 'dashboard',
     isPinned: true,
     onTogglePin: vi.fn(),
     isMobileMenuOpen: false,
@@ -44,7 +22,7 @@ describe('SidebarNav', () => {
     onLogout: vi.fn(),
   };
 
-  it('renders user profile, grouped navigation, and quick guide CTA', () => {
+  it('renders user profile, top-level modules, and quick guide CTA', () => {
     render(
       <MemoryRouter>
         <SidebarNav {...defaultProps} />
@@ -53,12 +31,47 @@ describe('SidebarNav', () => {
 
     expect(screen.getByText('Gerardo Herrera')).toBeInTheDocument();
     expect(screen.getByText('ADMINISTRADOR')).toBeInTheDocument();
-    expect(screen.getByText('Tablero General')).toBeInTheDocument();
-    expect(screen.getByText('Miembros y Fieles')).toBeInTheDocument();
+    expect(screen.getByText('Panel de Apps')).toBeInTheDocument();
+    expect(screen.getByText('Tablero')).toBeInTheDocument();
+    expect(screen.getByText('Tesorería')).toBeInTheDocument();
+    expect(screen.getByText('Ingresos y Gastos')).toBeInTheDocument();
+    expect(screen.getByText('Contabilidad')).toBeInTheDocument();
+    expect(screen.getByText('Presupuesto')).toBeInTheDocument();
+    expect(screen.getByText('Comunidad')).toBeInTheDocument();
+    expect(screen.getByText('Inventario')).toBeInTheDocument();
+    expect(screen.getByText('Configuración')).toBeInTheDocument();
     expect(screen.getByText('Abrir Guía')).toBeInTheDocument();
   });
 
-  it('toggles collapse button and expandable Finanzas submenu', () => {
+  it('does not render nested submodule links inside the sidebar', () => {
+    render(
+      <MemoryRouter>
+        <SidebarNav {...defaultProps} activeModuleId="tesoreria" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('Bancos')).not.toBeInTheDocument();
+    expect(screen.queryByText('Efectivo')).not.toBeInTheDocument();
+    expect(screen.queryByText('Gestión de Usuarios')).not.toBeInTheDocument();
+  });
+
+  it('highlights the active module and links directly to its first enabled submodule', () => {
+    render(
+      <MemoryRouter>
+        <SidebarNav {...defaultProps} activeModuleId="tesoreria" />
+      </MemoryRouter>,
+    );
+
+    const tesoreriaLink = screen.getByRole('link', { name: 'Tesorería' });
+    expect(tesoreriaLink).toHaveAttribute('href', '/app/reconciliation');
+    expect(tesoreriaLink).toHaveAttribute('aria-current', 'page');
+    expect(tesoreriaLink).toHaveClass('active');
+
+    const ingresosGastosLink = screen.getByRole('link', { name: 'Ingresos y Gastos' });
+    expect(ingresosGastosLink).toHaveAttribute('href', '/app/finance');
+  });
+
+  it('toggles collapse button and marks disabled modules as aria-disabled', () => {
     const onTogglePin = vi.fn();
     render(
       <MemoryRouter>
@@ -69,42 +82,7 @@ describe('SidebarNav', () => {
     fireEvent.click(screen.getByRole('button', { name: /Contraer barra lateral/i }));
     expect(onTogglePin).toHaveBeenCalledTimes(1);
 
-    const financeToggle = screen.getByRole('button', { name: /^Finanzas$/i });
-    expect(financeToggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(financeToggle);
-    expect(financeToggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getAllByText('Donaciones e Ingresos').length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('renders Ekklesia hierarchical Finanzas tree with Tesorería, Ingresos y Gastos, Contabilidad, Inventario, and Presupuesto', () => {
-    const ekklesiaItems = getMenuItems('ekklesia');
-    render(
-      <MemoryRouter>
-        <SidebarNav {...defaultProps} visibleMenuItems={ekklesiaItems} currentPath="dashboard" />
-      </MemoryRouter>,
-    );
-
-    const financeToggle = screen.getByRole('button', { name: /^Finanzas$/i });
-    fireEvent.click(financeToggle);
-
-    // Top-level Finanzas items
-    const tesoreriaToggle = screen.getByRole('button', { name: /Tesorería/i });
-    const igToggle = screen.getByRole('button', { name: /Ingresos y Gastos/i });
-    expect(tesoreriaToggle).toBeInTheDocument();
-    expect(igToggle).toBeInTheDocument();
-    expect(screen.getAllByText('Contabilidad').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Inventario').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Presupuesto').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Monedas y Tasas').length).toBeGreaterThanOrEqual(1);
-
-    // Expand Tesorería -> Bancos, Efectivo
-    fireEvent.click(tesoreriaToggle);
-    expect(screen.getAllByText('Bancos').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Efectivo').length).toBeGreaterThanOrEqual(1);
-
-    // Expand Ingresos y Gastos -> Ingresos, Gastos
-    fireEvent.click(igToggle);
-    expect(screen.getAllByText('Ingresos').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Gastos').length).toBeGreaterThanOrEqual(1);
+    const inventario = screen.getByText('Inventario').closest('span.sn-link');
+    expect(inventario).toHaveAttribute('aria-disabled', 'true');
   });
 });

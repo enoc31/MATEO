@@ -7,8 +7,9 @@ import { ChurchImplementationGuideModalContent } from '../features/auth/ChurchIm
 import { getCaracasDateParts } from '../utils/formatters';
 import { checkAndSyncBCVRate, forceSyncBCVRate } from '../utils/bcvSync';
 import { useLocation, NavLink, useNavigate } from 'react-router-dom';
-import { getMenuItems, getMenuIcon } from './menuConfig';
+import { getMenuIcon, getVisibleNavigationModules, resolveActiveModule } from './menuConfig';
 import { SidebarNav } from './SidebarNav';
+import { ModuleSubNav } from './ModuleSubNav';
 import { NativeNavLink } from './NativeNavLink';
 
 interface LayoutProps {
@@ -156,9 +157,8 @@ export const LayoutContent: React.FC<
     setIsCosoModalOpen(false);
   };
 
-  const visibleMenuItems = getMenuItems(activeOng?.tipo_organizacion).filter((item) =>
-    item.roles.includes(role),
-  );
+  const visibleModules = getVisibleNavigationModules(activeOng?.tipo_organizacion, role);
+  const activeModule = resolveActiveModule(visibleModules, currentPath);
 
   const handleResetSimulation = () => {
     if (
@@ -295,9 +295,9 @@ export const LayoutContent: React.FC<
           style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}
         >
           <ul className="nav-menu">
-            {visibleMenuItems.map((item) => (
-              <li key={item.id}>
-                {item.disabled ? (
+            {visibleModules.map((mod) => (
+              <li key={mod.id}>
+                {mod.isDisabled || !mod.defaultTo ? (
                   <span
                     className="nav-link"
                     aria-disabled="true"
@@ -310,13 +310,13 @@ export const LayoutContent: React.FC<
                       pointerEvents: 'none',
                     }}
                   >
-                    <span>{getMenuIcon(item.iconName)}</span>
-                    <span>{item.label}</span>
+                    <span>{getMenuIcon(mod.iconName)}</span>
+                    <span>{mod.label}</span>
                   </span>
                 ) : (
                   <NavigationLink
-                    to={`/app/${item.id}`}
-                    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                    to={mod.defaultTo}
+                    className={`nav-link ${mod.id === activeModule?.id ? 'active' : ''}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -324,8 +324,8 @@ export const LayoutContent: React.FC<
                     }}
                     onClick={() => setIsMobileMenuOpen(false)} // Close menu on mobile
                   >
-                    <span>{getMenuIcon(item.iconName)}</span>
-                    <span>{item.label}</span>
+                    <span>{getMenuIcon(mod.iconName)}</span>
+                    <span>{mod.label}</span>
                   </NavigationLink>
                 )}
               </li>
@@ -562,6 +562,10 @@ export const LayoutContent: React.FC<
           </div>
         </div>
 
+        {activeModule && (
+          <ModuleSubNav module={activeModule} currentPath={currentPath} nativeLinks={nativeLinks} />
+        )}
+
         {children}
       </main>
 
@@ -573,8 +577,8 @@ export const LayoutContent: React.FC<
       ></div>
       <SidebarNav
         nativeLinks={nativeLinks}
-        visibleMenuItems={visibleMenuItems}
-        currentPath={currentPath}
+        visibleModules={visibleModules}
+        activeModuleId={activeModule?.id}
         isPinned={isPinned}
         onTogglePin={() => setIsPinned((prev) => !prev)}
         isMobileMenuOpen={isMobileMenuOpen}
