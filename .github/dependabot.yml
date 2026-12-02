@@ -5,9 +5,88 @@ updates:
     target-branch: 'develop'
     schedule:
       interval: 'monthly'
+    groups:
+      # Vitest, coverage provider, Vite (used by Vitest), jsdom, and Testing Library
+      # share strict peer dependency ranges (e.g. jest-dom v8 requires vitest >=5 <6,
+      # @vitest/coverage-v8 matches vitest exact version, @vitejs/plugin-react requires vite ^8).
+      vitest-and-testing:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
+          - '@testing-library/*'
+          - 'vite'
+          - '@vitejs/*'
+          - 'jsdom'
+
+      # OpenTelemetry packages share tight @opentelemetry/api and SDK peer ranges;
+      # upgrading one package alone breaks npm ci with ERESOLVE.
+      opentelemetry:
+        patterns:
+          - '@opentelemetry/*'
+
+      # React core runtime and TypeScript type definitions must stay aligned.
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
+
+      # Stryker core and its Vitest runner require exact matching versions.
+      stryker:
+        patterns:
+          - '@stryker-mutator/*'
+
+      # ESLint core, plugins, configs, typescript-eslint, Prettier, globals, and Oxlint
+      # share peer dependency ranges and formatting rules.
+      linting-and-formatting:
+        patterns:
+          - 'eslint'
+          - '@eslint/*'
+          - 'eslint-config-*'
+          - 'eslint-plugin-*'
+          - 'typescript-eslint'
+          - 'prettier'
+          - 'globals'
+          - 'oxlint'
+
+      # Commitlint CLI, conventional config, and git hook tooling.
+      git-hooks-and-commitlint:
+        patterns:
+          - '@commitlint/*'
+          - 'husky'
+          - 'lint-staged'
+
+      # PDF generation stack (jspdf-autotable and html2canvas peer-depend on jspdf).
+      pdf-export:
+        patterns:
+          - 'jspdf'
+          - 'jspdf-autotable'
+          - 'html2canvas'
+
+      # Libraries paired with their DefinitelyTyped definitions.
+      papaparse:
+        patterns:
+          - 'papaparse'
+          - '@types/papaparse'
+
+      react-signature-canvas:
+        patterns:
+          - 'react-signature-canvas'
+          - '@types/react-signature-canvas'
+
+      react-router:
+        patterns:
+          - 'react-router*'
+          - '@types/react-router*'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
     target-branch: 'main'
     schedule:
       interval: 'monthly'
+    groups:
+      github-actions-minor-and-patch:
+        update-types:
+          - 'minor'
+          - 'patch'
