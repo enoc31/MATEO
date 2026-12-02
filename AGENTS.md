@@ -56,6 +56,20 @@ Welcome! You are an AI assistant helping developers build, optimize, and maintai
   2. Execute `node scripts/sync-agents-canvas.cjs` to automatically synchronize and update the Slack Canvas tab **"Agentes y Funciones"** (Canvas ID: `F0CBW49L21K` in channel `#agents` / `C0CBV626CLB`).
   3. Inform the team in Slack or conversation summary about the updated documentation in the Canvas tab.
 
+## Agent skills
+
+### Issue tracker
+
+Issues, specs and tickets live in GitHub Issues for `enoc31/MATEO`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agents/domain.md`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
