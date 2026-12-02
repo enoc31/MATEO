@@ -37,17 +37,18 @@ Welcome! You are an AI assistant helping developers build, optimize, and maintai
 
 ## Git Branching, Pull Requests & Spec-Driven Workflow
 
-- **No Direct Pushes to `main` or `develop`**: AI agents and developers must **never** commit or push directly to `main` (production) or `develop` (integration).
-- **Short-Lived Working Branches**: Always create a descriptive branch from `develop` before making changes:
+- **Trunk-Based Development (`main` only)**: `main` is the single long-lived branch (integration and production). Do not use or recreate a `develop` branch.
+- **No Direct Pushes to `main`**: AI agents and developers must **never** commit or push directly to `main`.
+- **Short-Lived Working Branches**: Always create a descriptive branch from `main` before making changes:
   - `feature/<short-name>` for new features or modules.
   - `fix/<short-name>` for bug fixes.
   - `chore/<short-name>` for tooling, CI, or documentation updates.
 - **Spec Before Code**: Before implementing a new module or complex feature, use the `/grill-me` and `/to-spec` skills (`.agents/skills/grill-me/`, `.agents/skills/to-spec/`) to interview the user, resolve edge cases, and synthesize a clear specification.
 - **Pull Request Flow & Merge Strategy**:
-  1. Push the working branch to `origin` and open a Pull Request targeting `develop` (link related GitHub Issues with `Closes #N` when applicable).
-  2. Ensure all CI checks (`build-and-test`, `sonar`) pass before merging.
-  3. Merge `feature/*` → `develop` using **Squash and merge**, and delete the working branch after merging.
-  4. Promote changes to production by opening a Pull Request from `develop` → `main` and merging with **Create a merge commit** (never Squash merge `develop` into `main`, so both branches keep a shared commit history).
+  1. Push the working branch to `origin` and open a Pull Request targeting `main` (link related GitHub Issues with `Closes #N` when applicable).
+  2. Keep the working branch up to date with `main` using `git rebase origin/main` (avoid merge commits).
+  3. Ensure all CI checks (`build-and-test`, `E2E (Playwright)`, `sonar`, and Vercel Preview) pass before merging.
+  4. Merge into `main` using **Rebase and merge** to maintain a clean, linear commit history, and delete the working branch after merging.
 
 ## AI Agents Registry & Slack Synchronization Protocol
 

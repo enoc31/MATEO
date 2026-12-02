@@ -2,7 +2,7 @@ name: Database Migrations CI/CD
 
 on:
   pull_request:
-    branches: [main, develop]
+    branches: [main]
     paths:
       - 'supabase/**'
       - 'scripts/check-db-lint*'
