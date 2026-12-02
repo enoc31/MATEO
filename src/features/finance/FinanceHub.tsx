@@ -17,6 +17,7 @@ import { VerificationQueueTab } from './VerificationQueueTab';
 import { FinanceIncomesTable } from './FinanceIncomesTable';
 import { AccountsAndLinkTab } from './AccountsAndLinkTab';
 import { IncomeCategoriesTab } from './IncomeCategoriesTab';
+import { FinanceTrendCharts } from './FinanceTrendCharts';
 
 type FinanceTab = 'resumen' | 'verificar' | 'ingresos' | 'categorias' | 'cuentas';
 
@@ -334,6 +335,8 @@ export const FinanceHubContent: React.FC<{ navigate: (path: string) => void }> =
                   </div>
                 </div>
               </div>
+
+              <FinanceTrendCharts donations={donations} cuentas={cuentas} />
 
               {canManageFinance && (
                 <div
