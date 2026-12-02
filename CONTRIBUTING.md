@@ -2,6 +2,14 @@
 
 Thank you for contributing to the `ong-donation-audit` project. To ensure a stable and scalable codebase, please follow these guidelines when creating pull requests (PRs) or committing changes.
 
+## Branching & Pull Request Workflow (Trunk-Based)
+
+- **Single Long-Lived Branch (`main`)**: `main` is the only permanent branch (no `develop` branch).
+- **Short-Lived Working Branches**: Always branch from `main` using descriptive names (`feature/<short-name>`, `fix/<short-name>`, `chore/<short-name>`) and open Pull Requests targeting `main`.
+- **Keep Up to Date via Rebase**: Sync your working branch against `main` with `git rebase origin/main` (avoid merge commits).
+- **Merge Strategy**: Merge Pull Requests into `main` using **Rebase and merge** so history remains clean and linear (every commit must follow Conventional Commits), and delete the working branch after merging.
+- **CI & Deployments**: Every PR runs `build-and-test`, `E2E (Playwright)`, `sonar`, and gets a Vercel Preview deployment; merging to `main` deploys to production (and applies pending SQL migrations when `supabase/migrations/**` changes).
+
 ## Conventional Commits
 
 We enforce the Conventional Commits specification for all commit messages. This helps maintain a clean, readable Git history and supports automated changelog generation.
@@ -31,7 +39,7 @@ Example: `feat(auth): add automatic session expiration redirect`
 
 If you use AI coding assistants (like Cursor, Gemini, Claude, or Copilot):
 
-1. **Design Before Coding**: Always plan out your design or architecture before writing code. Check [ARCHITECTURE.md](file:///c:/Users/gerar/Desktop/AppGravity/ONG-DONATION-AUDIT/ARCHITECTURE.md) to respect module boundaries.
+1. **Design Before Coding**: Always plan out your design or architecture before writing code. Check [ARCHITECTURE.md](ARCHITECTURE.md) to respect module boundaries.
 2. **Review Generated Code**: Thoroughly read and test all code written by AI agents. Do not accept code you do not fully understand.
 3. **Automated Checks**: You must run linting, formatting, and unit tests locally before pushing:
    ```bash
