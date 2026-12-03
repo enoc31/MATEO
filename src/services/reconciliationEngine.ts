@@ -1,4 +1,4 @@
-import type { BankTransaction, TasaBCV } from './api';
+import type { BankTransaction, Donation, TasaBCV } from './api';
 import { normalizeReference } from '../utils/bankStatementParser';
 
 export interface ReconciliationCandidateItem {
@@ -6,7 +6,7 @@ export interface ReconciliationCandidateItem {
   tipo: 'gasto' | 'donacion';
   montoUsd: number;
   montoOriginal?: number;
-  moneda?: 'USD' | 'VES' | 'EUR';
+  moneda?: Donation['moneda'];
   tasaBcv?: number | null;
   referencia?: string | null;
   descripcion: string;
