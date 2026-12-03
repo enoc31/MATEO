@@ -1,18 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  ArrowLeftRight,
+  CheckCheck,
+  CheckCircle2,
+  FileSpreadsheet,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import type { BankTransaction, ExpenseReceipt, TasaBCV, Donation } from '../../services/api';
-import Papa from 'papaparse';
+import {
+  computeReconciliationSuggestions,
+  resolveBcvRateForDate,
+  type ReconciliationCandidateItem,
+  type ReconciliationMatchSuggestion,
+} from '../../services/reconciliationEngine';
+import {
+  BANK_PROFILES,
+  parseStatementFile,
+  parseStatementRows,
+  type BankProfileId,
+  type StatementColumnMapping,
+} from '../../utils/bankStatementParser';
 import { InternalControlModal } from '../../components/InternalControlModal';
-import { ProcessFlowchart } from '../../components/ProcessFlowchart';
 import { formatDateForFrontEnd } from '../../utils/formatters';
+import './Reconciliation.css';
 
-const formatCurrency = (amount: number) => {
-  return new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
-};
+const formatCurrency = (amount: number) =>
+  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
 
-const formatVesCurrency = (amount: number) => {
-  return new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'VES' }).format(amount);
-};
+const formatVesCurrency = (amount: number) =>
+  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'VES' }).format(amount);
 
 export interface ReconciliationItem {
   id: string;
@@ -21,68 +42,52 @@ export interface ReconciliationItem {
   monto_original?: number;
   moneda?: Donation['moneda'];
   tasa_bcv?: number | null;
+  referencia?: string | null;
+  actor?: string | null;
   descripcion: string;
   fecha: string;
   transaccion_id: string | null;
   reference_object: ExpenseReceipt | Donation;
 }
 
+type ReconciliationTab = 'sugerencias' | 'manual' | 'historial';
+
 export const Reconciliation: React.FC = () => {
   const [loading, setLoading] = useState(true);
-  const [transactions, setTransactions] = useState<BankTransaction[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState<ReconciliationTab>('sugerencias');
+  const [feedback, setFeedback] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  const [allTransactions, setAllTransactions] = useState<BankTransaction[]>([]);
   const [reconciliationItems, setReconciliationItems] = useState<ReconciliationItem[]>([]);
   const [selectedTx, setSelectedTx] = useState<BankTransaction | null>(null);
   const [selectedItem, setSelectedItem] = useState<ReconciliationItem | null>(null);
+  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(new Set());
+
+  // Filtros manuales
+  const [manualSearch, setManualSearch] = useState('');
 
   // Tasas de cambio
   const [tasas, setTasas] = useState<TasaBCV[]>([]);
   const [latestRate, setLatestRate] = useState<number | null>(null);
   const [isCosoModalOpen, setIsCosoModalOpen] = useState(false);
 
-  // Estados para importación CSV
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvDataRows, setCsvDataRows] = useState<any[]>([]);
-  const [showMappingModal, setShowMappingModal] = useState(false);
-  const [mappings, setMappings] = useState({
-    fecha: '',
-    referencia: '',
-    descripcion: '',
-    monto: '',
-  });
+  // Estado del modal de importación inteligente (CSV / XLSX)
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [rawHeaders, setRawHeaders] = useState<string[]>([]);
+  const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState<BankProfileId>('auto');
+  const [importCurrency, setImportCurrency] = useState<'VES' | 'USD'>('VES');
+  const [showAdvancedMapping, setShowAdvancedMapping] = useState(false);
+  const [mappingOverride, setMappingOverride] = useState<Partial<StatementColumnMapping>>({});
 
-  const getRateForDateLocal = (dateStr: string) => {
-    if (!tasas || tasas.length === 0) return latestRate;
-    const exacta = tasas.find((t) => t.fecha === dateStr);
-    if (exacta) return exacta.tasa;
-    const anteriores = tasas
-      .filter((t) => t.fecha < dateStr)
-      .sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return anteriores[0]?.tasa || latestRate;
+  const showNotice = (msg: string, type: 'success' | 'error' = 'success') => {
+    setFeedback({ msg, type });
   };
 
-  const formatTxAmount = (tx: BankTransaction) => {
-    const isVES = tx.csv_metadata?.moneda === 'VES';
-    if (isVES) {
-      return formatVesCurrency(tx.monto);
-    } else {
-      return formatCurrency(tx.monto);
-    }
-  };
-
-  const getSelectedTxDescription = (tx: BankTransaction) => {
-    const isVES = tx.csv_metadata?.moneda === 'VES';
-    const originalText = formatTxAmount(tx);
-    if (!isVES) return originalText;
-
-    const rate = getRateForDateLocal(tx.fecha);
-    if (!rate) return `${originalText} (Sin Tasa)`;
-
-    const usdVal = tx.monto / rate;
-    return `${originalText} [Equiv. en USD: ${formatCurrency(usdVal)} (BCV: ${rate.toFixed(4)})]`;
-  };
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [txList, expList, ratesList, donationList] = await Promise.all([
@@ -91,10 +96,9 @@ export const Reconciliation: React.FC = () => {
         api.getTasasBCV(),
         api.getDonations(),
       ]);
-      // Mostrar solo transacciones pendientes
-      setTransactions(txList.filter((t) => t.estado === 'pendiente'));
 
-      // Mapear gastos pendientes
+      setAllTransactions(txList);
+
       const mappedExpenses: ReconciliationItem[] = expList
         .filter((e) => !e.transaccion_id && e.estado !== 'rechazado')
         .map((e) => ({
@@ -107,7 +111,6 @@ export const Reconciliation: React.FC = () => {
           reference_object: e,
         }));
 
-      // Mapear donaciones pendientes
       const mappedDonations: ReconciliationItem[] = donationList
         .filter((d) => !d.transaccion_id)
         .map((d) => ({
@@ -117,796 +120,891 @@ export const Reconciliation: React.FC = () => {
           monto_original: d.monto_original || d.monto,
           moneda: d.moneda,
           tasa_bcv: d.tasa_bcv,
-          descripcion: `[INGRESO] Donación de: ${d.donante} - ${d.descripcion || 'Sin descripción'}`,
+          actor: d.donante,
+          descripcion: `[INGRESO] ${d.donante} - ${d.descripcion || 'Sin descripción'}`,
           fecha: d.fecha,
           transaccion_id: d.transaccion_id,
           reference_object: d,
         }));
 
-      // Unificar y ordenar por fecha (más reciente primero)
       const unified = [...mappedExpenses, ...mappedDonations].sort((a, b) =>
         b.fecha.localeCompare(a.fecha),
       );
       setReconciliationItems(unified);
-
       setTasas(ratesList);
-      const latest = ratesList[0];
-      setLatestRate(latest ? latest.tasa : null);
+      setLatestRate(ratesList[0]?.tasa ?? null);
     } catch (err) {
       console.error('Error loading reconciliation data:', err);
+      showNotice('No se pudieron cargar los datos de conciliación bancaria.', 'error');
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
 
-  // Manejo de archivo CSV seleccionado
-  const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setCsvFile(file);
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        if (results.data.length > 0) {
-          const firstRow = results.data[0] as object;
-          const headers = Object.keys(firstRow);
-          setCsvHeaders(headers);
-          setCsvDataRows(results.data);
+  const pendingTransactions = useMemo(
+    () => allTransactions.filter((t) => t.estado === 'pendiente'),
+    [allTransactions],
+  );
 
-          // Mapeo automático inteligente por similitud de nombres
-          const findHeader = (keywords: string[]) => {
-            return headers.find((h) => keywords.some((k) => h.toLowerCase().includes(k))) || '';
-          };
+  const reconciledTransactions = useMemo(
+    () => allTransactions.filter((t) => t.estado === 'conciliado'),
+    [allTransactions],
+  );
 
-          setMappings({
-            fecha: findHeader(['fech', 'date', 'day']),
-            referencia: findHeader(['ref', 'num', 'id', 'comprobante']),
-            descripcion: findHeader(['desc', 'concep', 'glosa', 'detalle']),
-            monto: findHeader(['mont', 'amou', 'valor', 'ingreso', 'egreso']),
-          });
+  const candidateItems: ReconciliationCandidateItem[] = useMemo(
+    () =>
+      reconciliationItems.map((item) => ({
+        id: item.id,
+        tipo: item.tipo,
+        montoUsd: item.monto,
+        montoOriginal: item.monto_original,
+        moneda: item.moneda,
+        tasaBcv: item.tasa_bcv,
+        referencia: item.referencia,
+        actor: item.actor,
+        descripcion: item.descripcion,
+        fecha: item.fecha,
+      })),
+    [reconciliationItems],
+  );
 
-          setShowMappingModal(true);
-        } else {
-          alert('El archivo CSV está vacío.');
-        }
-      },
-      error: (error) => {
-        alert('Error al leer el archivo CSV: ' + error.message);
-      },
+  const engineResult = useMemo(
+    () => computeReconciliationSuggestions(pendingTransactions, candidateItems, tasas, latestRate),
+    [pendingTransactions, candidateItems, tasas, latestRate],
+  );
+
+  const visibleSuggestions = useMemo(
+    () =>
+      engineResult.allSuggestions.filter(
+        (s) => !dismissedKeys.has(`${s.transaction.id}::${s.item.id}`),
+      ),
+    [engineResult.allSuggestions, dismissedKeys],
+  );
+
+  const visibleExactMatches = useMemo(
+    () => visibleSuggestions.filter((s) => s.tier === 'exact'),
+    [visibleSuggestions],
+  );
+
+  const parsedPreview = useMemo(() => {
+    if (!showImportModal || rawRows.length === 0) return null;
+    return parseStatementRows(rawRows, {
+      profile: selectedProfile,
+      currency: importCurrency,
+      fileName: importFileName,
+      mappingOverride: showAdvancedMapping ? mappingOverride : undefined,
+      existingTxs: allTransactions,
     });
+  }, [
+    showImportModal,
+    rawRows,
+    selectedProfile,
+    importCurrency,
+    importFileName,
+    showAdvancedMapping,
+    mappingOverride,
+    allTransactions,
+  ]);
+
+  const formatTxAmount = (tx: BankTransaction) => {
+    const isVES = tx.csv_metadata?.moneda === 'VES';
+    return isVES ? formatVesCurrency(tx.monto) : formatCurrency(tx.monto);
   };
 
-  // Procesar e importar los datos del CSV mapeado
-  const handleImportMappedCsv = async () => {
-    if (!mappings.fecha || !mappings.descripcion || !mappings.monto) {
-      alert('Por favor, mapea como mínimo la Fecha, Descripción y Monto.');
+  const getTxUsdSubtitle = (tx: BankTransaction) => {
+    if (tx.csv_metadata?.moneda !== 'VES') return null;
+    const rate = resolveBcvRateForDate(tx.fecha, tasas, latestRate);
+    if (!rate) return 'Sin tasa BCV disponible';
+    return `Equiv. ${formatCurrency(tx.monto / rate)} (BCV ${rate.toFixed(4)})`;
+  };
+
+  const handleStatementFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { headers, rows } = await parseStatementFile(file);
+      if (rows.length === 0) {
+        showNotice('El archivo seleccionado no contiene filas de movimientos.', 'error');
+        return;
+      }
+      setImportFileName(file.name);
+      setRawHeaders(headers);
+      setRawRows(rows);
+      setSelectedProfile('auto');
+      setImportCurrency('VES');
+      setShowAdvancedMapping(false);
+      setMappingOverride({});
+      setShowImportModal(true);
+    } catch (err) {
+      console.error('Error parsing statement file:', err);
+      showNotice(
+        err instanceof Error ? err.message : 'No se pudo leer el extracto bancario.',
+        'error',
+      );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!parsedPreview || parsedPreview.newTransactions.length === 0) {
+      showNotice('No hay movimientos nuevos válidos para importar.', 'error');
       return;
     }
 
+    setSubmitting(true);
     try {
-      const parsedTransactions = csvDataRows.map((row, idx) => {
-        let montoStr = row[mappings.monto] || '0';
-        montoStr = montoStr.replace(/[^0-9.-]+/g, ''); // Remover símbolos de moneda
-        const monto = parseFloat(montoStr);
-
-        return {
-          fecha: row[mappings.fecha] || new Date().toISOString().split('T')[0],
-          referencia: row[mappings.referencia] || `CSV-${idx}-${Date.now().toString().slice(-4)}`,
-          descripcion: row[mappings.descripcion] || 'Transacción CSV',
-          monto: monto,
-          csv_metadata: { rowNumber: idx + 1, fileName: csvFile?.name },
-        };
-      });
-
-      await api.importBankTransactions(parsedTransactions);
-      alert(`Se importaron ${parsedTransactions.length} transacciones bancarias exitosamente.`);
-      setShowMappingModal(false);
-      setCsvFile(null);
-      loadData();
+      await api.importBankTransactions(parsedPreview.newTransactions);
+      setShowImportModal(false);
+      setRawRows([]);
+      setRawHeaders([]);
+      setDismissedKeys(new Set());
+      await loadData();
+      setActiveTab('sugerencias');
+      showNotice(
+        `Extracto importado (${parsedPreview.newTransactions.length} nuevos, ${parsedPreview.duplicates.length} duplicados omitidos).`,
+        'success',
+      );
     } catch (err) {
-      console.error(err);
-      alert('Error al guardar transacciones en la base de datos.');
+      console.error('Error importing bank transactions:', err);
+      showNotice('Error al guardar los movimientos importados en el sistema.', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  // Ejecución de conciliación entre elemento bancario y egreso/donación
-  const handleReconcile = async () => {
-    if (!selectedTx || !selectedItem) return;
-
-    // Validación de montos aproximados o exactos
-    const isVES = selectedTx.csv_metadata?.moneda === 'VES';
-    let txMontoUsd = Math.abs(selectedTx.monto);
-
-    if (isVES) {
-      const rate = getRateForDateLocal(selectedTx.fecha);
-      if (rate) {
-        txMontoUsd = Math.abs(selectedTx.monto) / rate;
-      }
-    }
-
-    const diff = Math.abs(txMontoUsd - selectedItem.monto);
-    if (diff > 0.01) {
-      const formattedTxVal = isVES
-        ? `${formatVesCurrency(Math.abs(selectedTx.monto))} [Equiv: ${formatCurrency(txMontoUsd)}]`
-        : formatCurrency(txMontoUsd);
-
-      const confirmDiff = window.confirm(
-        `Atención: El monto del extracto bancario (${formattedTxVal}) no coincide exactamente con el monto del comprobante cargado (${formatCurrency(selectedItem.monto)}).\n\n¿Desea forzar la conciliación de todas formas?`,
-      );
-      if (!confirmDiff) return;
-    }
-
+  const handleApproveSuggestion = async (suggestion: ReconciliationMatchSuggestion) => {
+    setSubmitting(true);
     try {
-      setLoading(true);
+      const kind = suggestion.item.tipo === 'gasto' ? 'expense' : 'donation';
+      const result = await api.reconcileBatch([
+        {
+          kind,
+          recordId: suggestion.item.id,
+          transactionId: suggestion.transaction.id,
+        },
+      ]);
+      if (result.failed.length > 0) {
+        showNotice(result.failed[0].error, 'error');
+      } else {
+        showNotice('Movimiento conciliado correctamente.', 'success');
+      }
+      await loadData();
+    } catch (err) {
+      console.error('Error approving suggestion:', err);
+      showNotice('No se pudo conciliar el movimiento seleccionado.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleApproveAllExact = async () => {
+    if (visibleExactMatches.length === 0) return;
+    setSubmitting(true);
+    try {
+      const pairs = visibleExactMatches.map((s) => ({
+        kind: (s.item.tipo === 'gasto' ? 'expense' : 'donation') as 'expense' | 'donation',
+        recordId: s.item.id,
+        transactionId: s.transaction.id,
+      }));
+      const result = await api.reconcileBatch(pairs);
+      await loadData();
+      if (result.failed.length > 0) {
+        showNotice(
+          `Se conciliaron ${result.reconciled.length} movimientos y ${result.failed.length} requieren revisión manual.`,
+          'error',
+        );
+      } else {
+        showNotice(
+          `Se aprobaron y conciliaron ${result.reconciled.length} coincidencias exactas.`,
+          'success',
+        );
+      }
+    } catch (err) {
+      console.error('Error in batch reconciliation:', err);
+      showNotice('Error al ejecutar la conciliación en lote.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDismissSuggestion = (suggestion: ReconciliationMatchSuggestion) => {
+    setDismissedKeys((prev) => {
+      const next = new Set(prev);
+      next.add(`${suggestion.transaction.id}::${suggestion.item.id}`);
+      return next;
+    });
+  };
+
+  const handleManualReconcile = async () => {
+    if (!selectedTx || !selectedItem) return;
+    setSubmitting(true);
+    try {
       if (selectedItem.tipo === 'gasto') {
         await api.reconcileExpense(selectedItem.id, selectedTx.id);
       } else {
         await api.reconcileDonation(selectedItem.id, selectedTx.id);
       }
-
-      // Limpiar selección
       setSelectedTx(null);
       setSelectedItem(null);
-
-      // Recargar datos
       await loadData();
-      alert('Conciliación realizada con éxito.');
+      showNotice('Conciliación manual registrada exitosamente.', 'success');
     } catch (err) {
-      console.error(err);
-      alert('Ocurrió un error al conciliar.');
-      setLoading(false);
+      console.error('Error in manual reconciliation:', err);
+      showNotice('No se pudo completar la conciliación manual.', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  // Generador de un CSV de prueba descargable para facilitar la evaluación
-  const handleDownloadDemoCsv = () => {
-    const headers = 'Fecha,Referencia Bancaria,Detalle de Transaccion,Monto USD\n';
-    const rows = [
-      '2026-06-08,REF-92011,PAGO ALIMENTOS POLAR COMEDOR MARACAIBO,-4850.00',
-      '2026-06-04,REF-33412,PAGO FARMA-SALUD SUMINISTROS MEDICOS,-12500.00',
-      '2026-06-25,REF-09881,DONACION ESPECIAL ALIANZA INTERNACIONAL,5000.00',
-      '2026-06-28,REF-22910,PAGO LOGISTICA TRANSPORTE TACHIRA,-850.00',
-    ].join('\n');
+  const filteredPendingTxs = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase();
+    if (!q) return pendingTransactions;
+    return pendingTransactions.filter(
+      (tx) =>
+        tx.referencia.toLowerCase().includes(q) ||
+        tx.descripcion.toLowerCase().includes(q) ||
+        tx.fecha.includes(q),
+    );
+  }, [pendingTransactions, manualSearch]);
 
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', 'estado_cuenta_demo.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const filteredPendingItems = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase();
+    if (!q) return reconciliationItems;
+    return reconciliationItems.filter(
+      (item) =>
+        item.descripcion.toLowerCase().includes(q) ||
+        item.fecha.includes(q) ||
+        (item.actor && item.actor.toLowerCase().includes(q)),
+    );
+  }, [reconciliationItems, manualSearch]);
+
+  const reconciliationRate =
+    allTransactions.length > 0
+      ? Math.round((reconciledTransactions.length / allTransactions.length) * 100)
+      : 0;
 
   return (
-    <div className="animate-fade-in-up">
-      {/* Encabezado y Herramientas */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          marginBottom: '2rem',
-        }}
-      >
+    <div className="rec-page animate-fade-in-up" data-testid="reconciliation-page">
+      {/* Cabecera */}
+      <div className="rec-header">
         <div>
-          <h2 style={{ color: 'var(--primary)', fontSize: '1.75rem', fontWeight: 700 }}>
-            Conciliación Bancaria
-          </h2>
-          <p
-            style={{
-              color: 'var(--neutral-dark)',
-              opacity: 0.8,
-              fontSize: '0.9rem',
-              marginTop: '0.25rem',
-            }}
-          >
-            Importa el extracto bancario CSV y vincula las transacciones con los comprobantes de
-            gastos.
+          <h1 className="rec-title">Conciliación Bancaria Automatizada</h1>
+          <p className="rec-subtitle">
+            Importa extractos de Banesco, Mercantil o Banco de Venezuela (CSV / Excel), detecta
+            duplicados y aprueba coincidencias exactas en 1 clic.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div className="rec-actions">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.txt,.xlsx,.xls"
+            style={{ display: 'none' }}
+            onChange={handleStatementFileSelect}
+            data-testid="statement-file-input"
+          />
           <button
-            onClick={() => setIsCosoModalOpen(true)}
-            className="btn btn-outline"
-            style={{
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              color: 'var(--primary)',
-              borderColor: 'var(--primary)',
-            }}
+            type="button"
+            className="btn btn-primary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={submitting}
           >
-            📖 Manual COSO
+            <Upload size={16} /> Importar Extracto (CSV / Excel)
           </button>
-
           <button
-            onClick={handleDownloadDemoCsv}
+            type="button"
             className="btn btn-outline"
-            style={{ fontSize: '0.85rem' }}
+            onClick={() => void loadData()}
+            disabled={loading || submitting}
           >
-            📥 Descargar CSV de Prueba
+            <RefreshCw size={15} /> Actualizar
           </button>
-
-          <label className="btn btn-primary" style={{ fontSize: '0.85rem', cursor: 'pointer' }}>
-            📂 Subir Extracto Bancario (CSV)
-            <input
-              type="file"
-              accept=".csv"
-              onChange={handleCsvFileChange}
-              style={{ display: 'none' }}
-            />
-          </label>
         </div>
       </div>
 
-      <ProcessFlowchart
-        currentStep="conciliacion"
-        description="La Conciliación es el paso definitivo donde la realidad contable se encuentra con la realidad bancaria. Nos asegura de que cada movimiento registrado coincida exactamente con los fondos reales de la institución, sin que falte ni sobre un solo céntimo."
-      />
-
-      {loading && transactions.length === 0 && reconciliationItems.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem' }}>
-          Cargando datos de conciliación...
+      {/* Feedback */}
+      {feedback && (
+        <div
+          role="status"
+          className={`rec-banner ${
+            feedback.type === 'success' ? 'rec-banner--success' : 'rec-banner--error'
+          }`}
+        >
+          <span>{feedback.msg}</span>
+          <button
+            type="button"
+            aria-label="Cerrar notificación"
+            onClick={() => setFeedback(null)}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              color: 'inherit',
+              display: 'inline-flex',
+            }}
+          >
+            <X size={16} />
+          </button>
         </div>
-      ) : (
-        /* Grid Principal de Conciliación */
-        <div className="reconciliation-grid">
-          {/* Columna Izquierda: Extracto Bancario (Transacciones) */}
-          <div className="reconciliation-column">
-            <div
-              className="card-title"
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <span>Extracto Bancario ({transactions.length} pendientes)</span>
-              <span style={{ fontSize: '0.8rem', fontWeight: 400, color: 'var(--neutral-dark)' }}>
-                Selecciona una salida (-)
-              </span>
-            </div>
+      )}
 
-            <div className="reconciliation-list">
-              {transactions.length === 0 ? (
-                <div
-                  className="card"
-                  style={{
-                    textAlign: 'center',
-                    color: 'var(--neutral-dark)',
-                    opacity: 0.7,
-                    padding: '3rem',
-                  }}
-                >
-                  <p style={{ fontSize: '2.5rem' }}>🏦</p>
-                  <p style={{ fontWeight: 600, marginTop: '1rem' }}>
-                    No hay transacciones bancarias pendientes
-                  </p>
-                  <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                    Sube un archivo CSV de tu banco para iniciar.
-                  </p>
+      {/* KPIs */}
+      <div className="rec-kpi-grid">
+        <div className="rec-kpi-card">
+          <span className="rec-kpi-label">Pendientes en Banco</span>
+          <span className="rec-kpi-value">{pendingTransactions.length}</span>
+          <span className="rec-kpi-sub">Movimientos sin conciliar</span>
+        </div>
+        <div className="rec-kpi-card">
+          <span className="rec-kpi-label">Pendientes en Libros</span>
+          <span className="rec-kpi-value">{reconciliationItems.length}</span>
+          <span className="rec-kpi-sub">Ingresos y gastos por emparejar</span>
+        </div>
+        <div className="rec-kpi-card">
+          <span className="rec-kpi-label">Coincidencias Exactas</span>
+          <span className="rec-kpi-value" style={{ color: '#059669' }}>
+            {visibleExactMatches.length}
+          </span>
+          <span className="rec-kpi-sub">Confianza ≥ 95% listas para aprobar</span>
+        </div>
+        <div className="rec-kpi-card">
+          <span className="rec-kpi-label">Avance Conciliado</span>
+          <span className="rec-kpi-value" style={{ color: 'var(--primary)' }}>
+            {reconciliationRate}%
+          </span>
+          <span className="rec-kpi-sub">
+            {reconciledTransactions.length} de {allTransactions.length} movimientos
+          </span>
+        </div>
+      </div>
+
+      {/* Pestañas internas */}
+      <div className="rec-tabs" role="tablist" aria-label="Vistas de conciliación">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'sugerencias'}
+          className={`rec-tab-btn ${activeTab === 'sugerencias' ? 'rec-tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('sugerencias')}
+        >
+          <Sparkles size={15} />
+          <span>Sugerencias Automáticas</span>
+          <span className="rec-tab-count">{visibleSuggestions.length}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'manual'}
+          className={`rec-tab-btn ${activeTab === 'manual' ? 'rec-tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('manual')}
+        >
+          <ArrowLeftRight size={15} />
+          <span>Conciliación Manual</span>
+          <span className="rec-tab-count">{pendingTransactions.length}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'historial'}
+          className={`rec-tab-btn ${activeTab === 'historial' ? 'rec-tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('historial')}
+        >
+          <CheckCircle2 size={15} />
+          <span>Conciliados</span>
+          <span className="rec-tab-count">{reconciledTransactions.length}</span>
+        </button>
+      </div>
+
+      {/* Contenido de pestañas */}
+      {loading ? (
+        <div className="rec-panel" style={{ textAlign: 'center', padding: '2rem' }}>
+          Analizando movimientos bancarios y registros contables...
+        </div>
+      ) : activeTab === 'sugerencias' ? (
+        <div className="rec-suggestion-list">
+          {visibleExactMatches.length > 0 && (
+            <div className="rec-batch-bar">
+              <div>
+                <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>
+                  {visibleExactMatches.length}{' '}
+                  {visibleExactMatches.length === 1
+                    ? 'coincidencia exacta detectada'
+                    : 'coincidencias exactas detectadas'}{' '}
+                  (≥ 95%)
+                </strong>
+                <div style={{ fontSize: '0.8rem', color: '#475569' }}>
+                  Verificadas por referencia, monto y fecha. Confirma en 1 clic bajo control interno
+                  COSO.
                 </div>
-              ) : (
-                transactions.map((tx) => (
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleApproveAllExact}
+                disabled={submitting}
+              >
+                <CheckCheck size={16} /> Aprobar {visibleExactMatches.length} exactas
+              </button>
+            </div>
+          )}
+
+          {visibleSuggestions.length === 0 ? (
+            <div className="rec-panel" style={{ textAlign: 'center', padding: '2.25rem' }}>
+              <FileSpreadsheet
+                size={32}
+                style={{ margin: '0 auto 0.5rem', color: '#94a3b8' }}
+                aria-hidden="true"
+              />
+              <strong style={{ color: '#0f172a' }}>
+                No hay sugerencias automáticas pendientes
+              </strong>
+              <p style={{ color: '#64748b', fontSize: '0.86rem', margin: '0.25rem 0 0' }}>
+                Importa un nuevo extracto bancario o revisa la pestaña{' '}
+                <strong>Conciliación Manual</strong> para emparejar movimientos sin referencia.
+              </p>
+            </div>
+          ) : (
+            visibleSuggestions.map((s) => (
+              <div
+                key={`${s.transaction.id}::${s.item.id}`}
+                className="rec-suggestion-card"
+                data-testid="suggestion-card"
+              >
+                <div className="rec-suggestion-top">
                   <div
-                    key={tx.id}
-                    onClick={() => setSelectedTx(selectedTx?.id === tx.id ? null : tx)}
-                    className="card"
                     style={{
-                      padding: '1rem',
-                      cursor: 'pointer',
-                      borderColor:
-                        selectedTx?.id === tx.id ? 'var(--primary)' : 'var(--border-color)',
-                      borderLeft: `5px solid ${tx.monto < 0 ? 'var(--danger)' : 'var(--success)'}`,
-                      backgroundColor:
-                        selectedTx?.id === tx.id ? 'rgba(47, 90, 174, 0.03)' : '#ffffff',
-                      transition: 'all var(--transition-fast)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                      }}
+                    <span
+                      className={`rec-confidence ${
+                        s.tier === 'exact' ? 'rec-confidence--exact' : 'rec-confidence--suggested'
+                      }`}
                     >
+                      {s.score}% · {s.tier === 'exact' ? 'Coincidencia Exacta' : 'Sugerencia'}
+                    </span>
+                    <div className="rec-reasons">
+                      {s.reasons.map((r) => (
+                        <span key={r} className="rec-reason-chip">
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.45rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-soft-success"
+                      style={{ minHeight: '36px', padding: '0.35rem 0.85rem', fontSize: '0.8rem' }}
+                      onClick={() => void handleApproveSuggestion(s)}
+                      disabled={submitting}
+                    >
+                      Conciliar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ minHeight: '36px', padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                      onClick={() => handleDismissSuggestion(s)}
+                      disabled={submitting}
+                    >
+                      Descartar
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rec-pair-grid">
+                  <div className="rec-side-box">
+                    <span className="rec-side-tag">Banco · Ref. {s.transaction.referencia}</span>
+                    <span
+                      className="rec-side-amount"
+                      style={{ color: s.transaction.monto >= 0 ? '#059669' : '#dc2626' }}
+                    >
+                      {formatTxAmount(s.transaction)}
+                    </span>
+                    <span className="rec-side-desc">{s.transaction.descripcion}</span>
+                    <span className="rec-side-meta">
+                      {formatDateForFrontEnd(s.transaction.fecha)}
+                      {getTxUsdSubtitle(s.transaction)
+                        ? ` · ${getTxUsdSubtitle(s.transaction)}`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <ArrowLeftRight size={18} style={{ color: '#94a3b8', justifySelf: 'center' }} />
+
+                  <div className="rec-side-box">
+                    <span className="rec-side-tag">
+                      Libros · {s.item.tipo === 'donacion' ? 'Ingreso / Aporte' : 'Gasto / Egreso'}
+                    </span>
+                    <span className="rec-side-amount" style={{ color: 'var(--primary)' }}>
+                      {formatCurrency(s.item.montoUsd)}
+                    </span>
+                    <span className="rec-side-desc">{s.item.descripcion}</span>
+                    <span className="rec-side-meta">
+                      {formatDateForFrontEnd(s.item.fecha)}
+                      {s.amountDiffUsd !== null && s.amountDiffUsd > 0.01
+                        ? ` · Dif. ${formatCurrency(s.amountDiffUsd)}`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeTab === 'manual' ? (
+        <div style={{ display: 'grid', gap: '1rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: '420px' }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: '0.75rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: '#94a3b8',
+                }}
+              />
+              <input
+                type="search"
+                value={manualSearch}
+                onChange={(e) => setManualSearch(e.target.value)}
+                placeholder="Buscar por referencia, donante, descripción o fecha..."
+                style={{
+                  width: '100%',
+                  padding: '0.55rem 0.75rem 0.55rem 2.2rem',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '0.86rem',
+                }}
+              />
+            </div>
+
+            {selectedTx && selectedItem && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleManualReconcile()}
+                disabled={submitting}
+              >
+                <CheckCircle2 size={16} /> Conciliar par seleccionado
+              </button>
+            )}
+          </div>
+
+          <div className="rec-split-grid">
+            <div className="rec-panel">
+              <strong style={{ fontSize: '0.92rem' }}>
+                Movimientos Bancarios Pendientes ({filteredPendingTxs.length})
+              </strong>
+              {filteredPendingTxs.length === 0 ? (
+                <p style={{ color: '#64748b', fontSize: '0.84rem' }}>
+                  No hay movimientos bancarios pendientes.
+                </p>
+              ) : (
+                filteredPendingTxs.map((tx) => (
+                  <button
+                    key={tx.id}
+                    type="button"
+                    className={`rec-item-row ${
+                      selectedTx?.id === tx.id ? 'rec-item-row--selected' : ''
+                    }`}
+                    onClick={() => setSelectedTx(tx)}
+                  >
+                    <div
+                      style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}
+                    >
+                      <strong style={{ fontSize: '0.84rem' }}>Ref. {tx.referencia}</strong>
                       <span
-                        style={{
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          color: 'var(--neutral-dark)',
-                          opacity: 0.7,
-                        }}
-                      >
-                        {formatDateForFrontEnd(tx.fecha)}
-                      </span>
-                      <span
+                        className="font-numeric"
                         style={{
                           fontWeight: 700,
-                          color: tx.monto < 0 ? 'var(--danger)' : 'var(--success)',
+                          color: tx.monto >= 0 ? '#059669' : '#dc2626',
                         }}
                       >
                         {formatTxAmount(tx)}
                       </span>
                     </div>
-                    {tx.csv_metadata?.moneda === 'VES' &&
-                      (() => {
-                        const rate = getRateForDateLocal(tx.fecha);
-                        const usdVal = rate ? tx.monto / rate : 0;
-                        return (
-                          <div
-                            style={{
-                              fontSize: '0.72rem',
-                              opacity: 0.85,
-                              textAlign: 'right',
-                              marginTop: '0.15rem',
-                              color: 'var(--primary)',
-                            }}
-                          >
-                            Equiv:{' '}
-                            <strong
-                              style={{ color: tx.monto < 0 ? 'var(--danger)' : 'var(--success)' }}
-                            >
-                              {formatCurrency(usdVal)}
-                            </strong>{' '}
-                            <span style={{ fontSize: '0.65rem', opacity: 0.6 }}>
-                              (Tasa: {rate ? rate.toFixed(4) : '—'})
-                            </span>
-                          </div>
-                        );
-                      })()}
-                    <p
-                      style={{
-                        fontWeight: 500,
-                        fontSize: '0.9rem',
-                        marginTop: '0.5rem',
-                        wordBreak: 'break-word',
-                      }}
-                    >
+                    <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '0.2rem' }}>
                       {tx.descripcion}
-                    </p>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginTop: '0.5rem',
-                        fontSize: '0.75rem',
-                        color: 'var(--neutral-dark)',
-                        opacity: 0.6,
-                      }}
-                    >
-                      <span>Ref: {tx.referencia || 'N/A'}</span>
                     </div>
-                  </div>
+                    <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '0.2rem' }}>
+                      {formatDateForFrontEnd(tx.fecha)}
+                      {getTxUsdSubtitle(tx) ? ` · ${getTxUsdSubtitle(tx)}` : ''}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="rec-panel">
+              <strong style={{ fontSize: '0.92rem' }}>
+                Ingresos y Gastos Pendientes ({filteredPendingItems.length})
+              </strong>
+              {filteredPendingItems.length === 0 ? (
+                <p style={{ color: '#64748b', fontSize: '0.84rem' }}>
+                  No hay registros pendientes en libros.
+                </p>
+              ) : (
+                filteredPendingItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`rec-item-row ${
+                      selectedItem?.id === item.id ? 'rec-item-row--selected' : ''
+                    }`}
+                    onClick={() => setSelectedItem(item)}
+                  >
+                    <div
+                      style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}
+                    >
+                      <strong style={{ fontSize: '0.84rem' }}>
+                        {item.tipo === 'donacion' ? 'Ingreso' : 'Gasto'}
+                      </strong>
+                      <span
+                        className="font-numeric"
+                        style={{ fontWeight: 700, color: 'var(--primary)' }}
+                      >
+                        {formatCurrency(item.monto)}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '0.2rem' }}>
+                      {item.descripcion}
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '0.2rem' }}>
+                      {formatDateForFrontEnd(item.fecha)}
+                    </div>
+                  </button>
                 ))
               )}
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="rec-panel">
+          <strong style={{ fontSize: '0.92rem' }}>
+            Movimientos Conciliados ({reconciledTransactions.length})
+          </strong>
+          {reconciledTransactions.length === 0 ? (
+            <p style={{ color: '#64748b', fontSize: '0.84rem' }}>
+              Aún no hay movimientos bancarios conciliados.
+            </p>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr
+                    style={{
+                      borderBottom: '1px solid #e2e8f0',
+                      textAlign: 'left',
+                      color: '#64748b',
+                    }}
+                  >
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Fecha</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Referencia</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Descripción</th>
+                    <th style={{ padding: '0.6rem 0.5rem', textAlign: 'right' }}>Monto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reconciledTransactions.map((tx) => (
+                    <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.6rem 0.5rem', whiteSpace: 'nowrap' }}>
+                        {formatDateForFrontEnd(tx.fecha)}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{tx.referencia}</td>
+                      <td style={{ padding: '0.6rem 0.5rem' }}>{tx.descripcion}</td>
+                      <td
+                        className="font-numeric"
+                        style={{
+                          padding: '0.6rem 0.5rem',
+                          textAlign: 'right',
+                          fontWeight: 700,
+                          color: tx.monto >= 0 ? '#059669' : '#dc2626',
+                        }}
+                      >
+                        {formatTxAmount(tx)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
-          {/* Columna Derecha: Comprobantes de Campo */}
-          <div className="reconciliation-column">
-            <div
-              className="card-title"
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <span>Gastos y Donaciones Cargados ({reconciliationItems.length} sin conciliar)</span>
-              <span style={{ fontSize: '0.8rem', fontWeight: 400, color: 'var(--neutral-dark)' }}>
-                Selecciona un registro
+      {/* Modal de Importación Inteligente (Banesco, Mercantil, BDV + Deduplicación) */}
+      {showImportModal && parsedPreview && (
+        <div
+          className="rec-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importar extracto bancario"
+        >
+          <div className="rec-modal">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  Importar Extracto Bancario
+                </h2>
+                <p style={{ margin: '0.15rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+                  Archivo: <strong>{importFileName}</strong> ({parsedPreview.totalRows} filas
+                  leídas)
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar modal"
+                onClick={() => setShowImportModal(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <label
+                style={{ display: 'grid', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}
+              >
+                Perfil de Banco
+                <select
+                  value={selectedProfile}
+                  onChange={(e) => {
+                    const nextProfile = e.target.value as BankProfileId;
+                    setSelectedProfile(nextProfile);
+                    const meta = BANK_PROFILES.find((p) => p.id === nextProfile);
+                    if (meta) setImportCurrency(meta.defaultCurrency);
+                  }}
+                  style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                >
+                  {BANK_PROFILES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label
+                style={{ display: 'grid', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}
+              >
+                Moneda del Extracto
+                <select
+                  value={importCurrency}
+                  onChange={(e) => setImportCurrency(e.target.value as 'VES' | 'USD')}
+                  style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                >
+                  <option value="VES">Bolívares (VES)</option>
+                  <option value="USD">Dólares (USD)</option>
+                </select>
+              </label>
+            </div>
+
+            <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+              Perfil detectado: <strong>{parsedPreview.detectedProfile.toUpperCase()}</strong>
+            </div>
+
+            <div className="rec-summary-pills">
+              <span className="rec-pill rec-pill--new">
+                {parsedPreview.newTransactions.length} Nuevos listos
+              </span>
+              <span className="rec-pill rec-pill--dup">
+                {parsedPreview.duplicates.length} Duplicados omitidos
+              </span>
+              <span className="rec-pill rec-pill--err">
+                {parsedPreview.errors.length} Filas con error
               </span>
             </div>
 
-            <div className="reconciliation-list">
-              {reconciliationItems.length === 0 ? (
-                <div
-                  className="card"
-                  style={{
-                    textAlign: 'center',
-                    color: 'var(--neutral-dark)',
-                    opacity: 0.7,
-                    padding: '3rem',
-                  }}
-                >
-                  <p style={{ fontSize: '2.5rem' }}>📸</p>
-                  <p style={{ fontWeight: 600, marginTop: '1rem' }}>
-                    No hay gastos o donaciones pendientes por conciliar
-                  </p>
-                  <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                    Los registros del sistema aparecerán aquí de forma automática.
-                  </p>
-                </div>
-              ) : (
-                reconciliationItems.map((item) => (
-                  <div
-                    key={`${item.tipo}-${item.id}`}
-                    onClick={() =>
-                      setSelectedItem(
-                        selectedItem?.id === item.id && selectedItem?.tipo === item.tipo
-                          ? null
-                          : item,
-                      )
-                    }
-                    className="card"
-                    style={{
-                      padding: '1rem',
-                      cursor: 'pointer',
-                      borderColor:
-                        selectedItem?.id === item.id && selectedItem?.tipo === item.tipo
-                          ? 'var(--primary)'
-                          : 'var(--border-color)',
-                      borderLeft: `5px solid ${item.tipo === 'gasto' ? 'var(--danger)' : 'var(--success)'}`,
-                      backgroundColor:
-                        selectedItem?.id === item.id && selectedItem?.tipo === item.tipo
-                          ? 'rgba(47, 90, 174, 0.03)'
-                          : '#ffffff',
-                      transition: 'all var(--transition-fast)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          color: 'var(--neutral-dark)',
-                          opacity: 0.7,
-                        }}
-                      >
-                        {formatDateForFrontEnd(item.fecha)}
-                      </span>
-                      <div
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}
-                      >
-                        <span
-                          style={{
-                            fontWeight: 700,
-                            color: item.tipo === 'gasto' ? 'var(--danger)' : 'var(--success)',
-                          }}
-                        >
-                          {item.tipo === 'gasto' ? '-' : '+'}
-                          {item.moneda === 'VES'
-                            ? formatVesCurrency(item.monto_original || item.monto)
-                            : formatCurrency(item.monto)}
-                        </span>
-                        {item.moneda === 'VES' && (
-                          <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>
-                            Equiv: {formatCurrency(item.monto)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <p
-                      style={{
-                        fontWeight: 500,
-                        fontSize: '0.9rem',
-                        marginTop: '0.5rem',
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {item.descripcion}
-                    </p>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginTop: '0.5rem',
-                        fontSize: '0.75rem',
-                      }}
-                    >
-                      <span style={{ color: 'var(--neutral-dark)', opacity: 0.6 }}>
-                        {item.tipo === 'gasto'
-                          ? `Solicitante: ${(item.reference_object as ExpenseReceipt).solicitante_nombre || 'N/A'}`
-                          : `Donante: ${(item.reference_object as Donation).donante}`}
-                      </span>
-                      <span
-                        className={`badge ${item.tipo === 'gasto' ? 'badge-warning' : 'badge-success'}`}
-                      >
-                        {item.tipo === 'gasto' ? '💸 Egreso' : '🤝 Donación'}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Barra Flotante de Conciliación */}
-      {(selectedTx || selectedItem) && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '2rem',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: '#ffffff',
-            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
-            padding: '1.25rem 2rem',
-            borderRadius: 'var(--radius-md)',
-            border: '2px solid var(--primary)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '2.5rem',
-            zIndex: 1000,
-            width: '90%',
-            maxWidth: '900px',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '2rem', flex: 1, flexWrap: 'wrap' }}>
-            {/* Resumen Tx */}
-            <div style={{ flex: 1, minWidth: '200px' }}>
-              <div
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  color: 'var(--neutral-dark)',
-                  opacity: 0.6,
-                }}
-              >
-                BANCO:
-              </div>
-              {selectedTx ? (
-                <div style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
-                  <strong style={{ color: 'var(--primary)' }}>
-                    {getSelectedTxDescription(selectedTx)}
-                  </strong>{' '}
-                  - {selectedTx.descripcion.substring(0, 45)}...
-                </div>
-              ) : (
-                <div style={{ fontSize: '0.85rem', color: 'red', marginTop: '0.25rem' }}>
-                  Seleccione transacción bancaria
-                </div>
-              )}
-            </div>
-
-            {/* Símbolo de Enlace */}
-            <div style={{ display: 'flex', alignItems: 'center', fontSize: '1.5rem' }}>🔗</div>
-
-            {/* Resumen Exp */}
-            <div style={{ flex: 1, minWidth: '200px' }}>
-              <div
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  color: 'var(--neutral-dark)',
-                  opacity: 0.6,
-                }}
-              >
-                REGISTRO DEL SISTEMA:
-              </div>
-              {selectedItem ? (
-                <div style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
-                  <strong>
-                    {selectedItem.moneda === 'VES'
-                      ? formatVesCurrency(selectedItem.monto_original || selectedItem.monto)
-                      : formatCurrency(selectedItem.monto)}
-                  </strong>{' '}
-                  - {selectedItem.descripcion.substring(0, 45)}...
-                </div>
-              ) : (
-                <div style={{ fontSize: '0.85rem', color: 'red', marginTop: '0.25rem' }}>
-                  Seleccione comprobante o donación
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div>
             <button
-              disabled={!selectedTx || !selectedItem}
-              onClick={handleReconcile}
-              className="btn btn-secondary animate-fade-in-up"
-              style={{
-                opacity: selectedTx && selectedItem ? 1 : 0.5,
-                cursor: selectedTx && selectedItem ? 'pointer' : 'not-allowed',
-                padding: '0.75rem 1.5rem',
-              }}
+              type="button"
+              className="btn btn-text"
+              style={{ justifySelf: 'start', fontSize: '0.8rem', minHeight: '32px' }}
+              onClick={() => setShowAdvancedMapping((prev) => !prev)}
             >
-              Conciliar Movimiento ⚖️
+              {showAdvancedMapping
+                ? 'Ocultar mapeo manual de columnas'
+                : 'Ajustar columnas manualmente'}
             </button>
-          </div>
-        </div>
-      )}
 
-      {/* Modal de Mapeo Dinámico de Columnas */}
-      {showMappingModal && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1100,
-            padding: '1rem',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              maxWidth: '600px',
-              width: '100%',
-              padding: '2rem',
-              borderRadius: 'var(--radius-md)',
-            }}
-          >
-            <h3 style={{ color: 'var(--primary)', marginBottom: '1rem' }}>
-              Mapeador Dinámico de Columnas CSV
-            </h3>
-            <p style={{ fontSize: '0.85rem', opacity: 0.8, marginBottom: '1.5rem' }}>
-              Hemos detectado la estructura del archivo. Por favor, asocia cada campo requerido con
-              la columna correspondiente en tu archivo CSV:
-            </p>
+            {showAdvancedMapping && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                {(
+                  ['fecha', 'referencia', 'descripcion', 'monto', 'debito', 'credito'] as const
+                ).map((field) => (
+                  <label
+                    key={field}
+                    style={{ display: 'grid', gap: '0.2rem', fontSize: '0.78rem', fontWeight: 600 }}
+                  >
+                    Columna {field}
+                    <select
+                      value={mappingOverride[field] ?? parsedPreview.mapping[field] ?? ''}
+                      onChange={(e) =>
+                        setMappingOverride((prev) => ({ ...prev, [field]: e.target.value }))
+                      }
+                      style={{
+                        padding: '0.4rem',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                      }}
+                    >
+                      <option value="">(Ninguna)</option>
+                      {rawHeaders.map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
 
             <div
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '1rem',
-                marginBottom: '1.5rem',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.6rem',
+                marginTop: '0.5rem',
               }}
             >
-              {/* Fecha */}
-              <div className="form-group">
-                <label className="form-label">Fecha de la Transacción *</label>
-                <select
-                  className="form-input form-select"
-                  value={mappings.fecha}
-                  onChange={(e) => setMappings({ ...mappings, fecha: e.target.value })}
-                >
-                  <option value="">-- Seleccionar columna --</option>
-                  {csvHeaders.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Referencia */}
-              <div className="form-group">
-                <label className="form-label">Referencia / ID (Opcional)</label>
-                <select
-                  className="form-input form-select"
-                  value={mappings.referencia}
-                  onChange={(e) => setMappings({ ...mappings, referencia: e.target.value })}
-                >
-                  <option value="">-- Seleccionar columna --</option>
-                  {csvHeaders.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Descripción */}
-              <div className="form-group">
-                <label className="form-label">Concepto / Descripción *</label>
-                <select
-                  className="form-input form-select"
-                  value={mappings.descripcion}
-                  onChange={(e) => setMappings({ ...mappings, descripcion: e.target.value })}
-                >
-                  <option value="">-- Seleccionar columna --</option>
-                  {csvHeaders.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Monto */}
-              <div className="form-group">
-                <label className="form-label">Monto (USD/Monto) *</label>
-                <select
-                  className="form-input form-select"
-                  value={mappings.monto}
-                  onChange={(e) => setMappings({ ...mappings, monto: e.target.value })}
-                >
-                  <option value="">-- Seleccionar columna --</option>
-                  {csvHeaders.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Previsualización rápida */}
-            <div style={{ marginBottom: '2rem' }}>
-              <div
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  color: 'var(--neutral-dark)',
-                  opacity: 0.6,
-                  marginBottom: '0.5rem',
-                }}
-              >
-                Previsualización de los primeros registros mapeados:
-              </div>
-              <div
-                style={{
-                  maxHeight: '120px',
-                  overflowY: 'auto',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.75rem',
-                }}
-              >
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--neutral-light)' }}>
-                      <th style={{ padding: '4px 8px' }}>Fecha</th>
-                      <th style={{ padding: '4px 8px' }}>Descripción</th>
-                      <th style={{ padding: '4px 8px' }}>Monto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {csvDataRows.slice(0, 3).map((row, idx) => (
-                      <tr key={idx} style={{ borderTop: '1px solid var(--border-color)' }}>
-                        <td style={{ padding: '4px 8px' }}>
-                          {formatDateForFrontEnd(row[mappings.fecha])}
-                        </td>
-                        <td style={{ padding: '4px 8px' }}>
-                          {row[mappings.descripcion]?.substring(0, 25)}...
-                        </td>
-                        <td
-                          style={{
-                            padding: '4px 8px',
-                            fontWeight: 700,
-                            color: parseFloat(row[mappings.monto]) < 0 ? 'red' : 'green',
-                          }}
-                        >
-                          {row[mappings.monto]}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
               <button
-                onClick={() => {
-                  setShowMappingModal(false);
-                  setCsvFile(null);
-                }}
+                type="button"
                 className="btn btn-outline"
-                style={{ padding: '0.5rem 1rem' }}
+                onClick={() => setShowImportModal(false)}
+                disabled={submitting}
               >
                 Cancelar
               </button>
               <button
-                onClick={handleImportMappedCsv}
+                type="button"
                 className="btn btn-primary"
-                style={{ padding: '0.5rem 1rem' }}
+                onClick={() => void handleConfirmImport()}
+                disabled={submitting || parsedPreview.newTransactions.length === 0}
               >
-                Confirmar e Importar
+                Importar {parsedPreview.newTransactions.length} movimientos
               </button>
             </div>
           </div>

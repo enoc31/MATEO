@@ -72,7 +72,20 @@ export interface BankTransaction {
     rowNumber?: number;
     fileName?: string;
     moneda?: 'USD' | 'VES';
+    bankProfile?: string;
+    fingerprint?: string;
   } | null;
+}
+
+export interface ReconcileBatchPair {
+  kind: 'expense' | 'donation';
+  recordId: string;
+  transactionId: string;
+}
+
+export interface ReconcileBatchResult {
+  reconciled: ReconcileBatchPair[];
+  failed: Array<ReconcileBatchPair & { error: string }>;
 }
 
 export interface TasaBCV {
@@ -1460,6 +1473,40 @@ export const api = {
         transaction: transactions[txIndex],
       };
     }
+  },
+
+  reconcileBatch: async (pairs: ReconcileBatchPair[]): Promise<ReconcileBatchResult> => {
+    if (pairs.length === 0) {
+      return { reconciled: [], failed: [] };
+    }
+    if (!isSimulationMode && import.meta.env.VITE_APP_FRAMEWORK === 'next') {
+      return postAuthenticated<ReconcileBatchResult>(
+        '/api/reconciliation/batch',
+        { pairs },
+        'No se pudieron conciliar los movimientos seleccionados.',
+      );
+    }
+
+    const reconciled: ReconcileBatchPair[] = [];
+    const failed: Array<ReconcileBatchPair & { error: string }> = [];
+
+    for (const pair of pairs) {
+      try {
+        if (pair.kind === 'expense') {
+          await api.reconcileExpense(pair.recordId, pair.transactionId);
+        } else {
+          await api.reconcileDonation(pair.recordId, pair.transactionId);
+        }
+        reconciled.push(pair);
+      } catch (err) {
+        failed.push({
+          ...pair,
+          error: err instanceof Error ? err.message : 'No se pudo conciliar el registro.',
+        });
+      }
+    }
+
+    return { reconciled, failed };
   },
 
   reconcileCashDonation: async (donationId: string): Promise<Donation> => {
