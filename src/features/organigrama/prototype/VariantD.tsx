@@ -5,9 +5,17 @@
 // Right: the visual box-and-line chart from B. Both sides share one expanded/collapsed state:
 // picking a Unidad in the tree opens its path in the chart and centres it; picking a Persona
 // highlights every Unidad where they hold an active Cargo. Clicking a box opens B's modal.
+// Round 3: the chart is a pan/zoom canvas (react-zoom-pan-pinch): drag to move, wheel or
+// pinch to zoom, "Ajustar" to fit everything, plus a mini map.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Maximize2, Minus, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Minus, Plus, Scan, Search } from 'lucide-react';
+import {
+  MiniMap,
+  TransformComponent,
+  TransformWrapper,
+  type ReactZoomPanPinchRef,
+} from 'react-zoom-pan-pinch';
 import { useOrg, type Unidad } from './orgStore';
 import { Avatar, AvatarStack, CondicionBadge, ConvencionNote, NoAlcanceNotice } from './shared';
 import { UnidadModal, type Step } from './VariantB';
@@ -22,39 +30,53 @@ export function VariantD() {
   const [tab, setTab] = useState<Tab>('unidades');
   const [expanded, setExpanded] = useState<Set<string>>(new Set(['u-root', 'u-jov']));
   const [showArchived, setShowArchived] = useState(false);
-  const [zoom, setZoom] = useState(0.85);
+  const [scale, setScale] = useState(0.85);
+  const scaleRef = useRef(0.85);
   const [query, setQuery] = useState('');
   const [personaQuery, setPersonaQuery] = useState('');
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
   const [focusPersona, setFocusPersona] = useState<string | null>(null);
-  const [scrollTarget, setScrollTarget] = useState<{ id: string; n: number } | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<{ ids: string[]; n: number } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('detail');
   const canvasRef = useRef<HTMLDivElement>(null);
+  const panZoomRef = useRef<ReactZoomPanPinchRef>(null);
   // Decision (round 2): everyone sees the whole structure; people and editing stay
   // limited to the Alcance. So the tree and chart always start at the Iglesia root.
   const treeRoots = ['u-root'];
   const firstAlcance = roots[0];
 
-  // Centre the chart when the viewer changes: on the root for Administración,
-  // on the Líder's own Unidad for a Líder.
+  // Frame the starting point when the viewer changes: the root for Administración,
+  // the Líder's own Unidad for a Líder. Deferred a tick so the canvas has measured itself.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const box =
-      org.viewAs === 'lider' && firstAlcance
-        ? canvas.querySelector<HTMLElement>(`[data-unidad="${firstAlcance}"]`)
-        : null;
-    if (box) centerOn(canvas, box, 'auto');
-    else canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+    const target = org.viewAs === 'lider' && firstAlcance ? firstAlcance : 'u-root';
+    const t = window.setTimeout(() => {
+      const canvas = canvasRef.current;
+      const box = canvas?.querySelector<HTMLElement>(`[data-unidad="${target}"]`);
+      if (!canvas || !box) return;
+      // Put the starting box near the top instead of the vertical middle, so its branch fits below.
+      const offsetY = -(canvas.clientHeight / 2 - 190);
+      void panZoomRef.current?.zoomToElement(box, { scale: 0.85, animationTime: 0, offsetY });
+    }, 60);
+    return () => window.clearTimeout(t);
   }, [org.viewAs, firstAlcance]);
 
-  // After revealing a Unidad, scroll its box into the middle of the canvas.
+  // After revealing Unidades, pan (and zoom out if needed) so they are all in view.
   useEffect(() => {
     if (!scrollTarget) return;
-    const canvas = canvasRef.current;
-    const box = canvas?.querySelector<HTMLElement>(`[data-unidad="${scrollTarget.id}"]`);
-    if (canvas && box) centerOn(canvas, box, 'smooth');
+    const t = window.setTimeout(() => {
+      const boxes = scrollTarget.ids
+        .map((id) => canvasRef.current?.querySelector<HTMLElement>(`[data-unidad="${id}"]`))
+        .filter((b): b is HTMLElement => Boolean(b));
+      if (boxes.length === 0) return;
+      void panZoomRef.current?.zoomToElement(
+        boxes,
+        boxes.length === 1
+          ? { scale: Math.max(scaleRef.current, 0.8), animationTime: 350 }
+          : { minScale: 0.3, maxScale: 0.9, animationTime: 350 },
+      );
+    }, 30);
+    return () => window.clearTimeout(t);
   }, [scrollTarget]);
 
   if (roots.length === 0) {
@@ -71,7 +93,7 @@ export function VariantD() {
       for (const id of ids) for (const a of org.ruta(id).slice(0, -1)) next.add(a.id);
       return next;
     });
-    if (ids.length > 0) setScrollTarget((prev) => ({ id: ids[0], n: (prev?.n ?? 0) + 1 }));
+    if (ids.length > 0) setScrollTarget((prev) => ({ ids, n: (prev?.n ?? 0) + 1 }));
   };
 
   const selectUnit = (id: string) => {
@@ -232,6 +254,19 @@ export function VariantD() {
   };
 
   const allIds = org.state.unidades.map((u) => u.id);
+
+  // Rendered twice: once in the pan/zoom canvas and once (inert) inside the mini map.
+  const renderChart = () => (
+    <>
+      <div className="orgB-conv">
+        <ConvencionNote />
+        <span className="orgB-conv-line" aria-hidden="true" />
+      </div>
+      <div className="orgB-tree">
+        <ul>{treeRoots.map((r) => renderBox(org.unidad(r)))}</ul>
+      </div>
+    </>
+  );
 
   return (
     <div className="orgD">
@@ -394,34 +429,70 @@ export function VariantD() {
               <button
                 type="button"
                 aria-label="Alejar"
-                onClick={() => setZoom((z) => Math.max(0.4, z - 0.15))}
+                onClick={() => void panZoomRef.current?.zoomOut(0.2, 200)}
               >
                 <Minus size={16} />
               </button>
-              <span>{Math.round(zoom * 100)}%</span>
+              <span>{Math.round(scale * 100)}%</span>
               <button
                 type="button"
                 aria-label="Acercar"
-                onClick={() => setZoom((z) => Math.min(1.4, z + 0.15))}
+                onClick={() => void panZoomRef.current?.zoomIn(0.2, 200)}
               >
                 <Plus size={16} />
               </button>
-              <button type="button" aria-label="Restablecer zoom" onClick={() => setZoom(0.85)}>
-                <Maximize2 size={14} />
+              <button
+                type="button"
+                aria-label="Ajustar todo a la pantalla"
+                title="Ajustar todo a la pantalla"
+                onClick={() =>
+                  void panZoomRef.current?.fitToView({
+                    minScale: 0.15,
+                    maxScale: 1,
+                    animationTime: 300,
+                  })
+                }
+              >
+                <Scan size={15} />
               </button>
             </span>
           </div>
-          <div className="orgB-canvas orgD-canvas" ref={canvasRef}>
-            <div className="orgB-zoomer" style={{ zoom }}>
-              <div className="orgB-conv">
-                <ConvencionNote />
-                <span className="orgB-conv-line" aria-hidden="true" />
-              </div>
-              <div className="orgB-tree">
-                <ul>{treeRoots.map((r) => renderBox(org.unidad(r)))}</ul>
+          <TransformWrapper
+            ref={panZoomRef}
+            initialScale={0.85}
+            minScale={0.15}
+            maxScale={2}
+            limitToBounds={false}
+            doubleClick={{ disabled: true }}
+            smooth={false}
+            wheel={{ step: 0.1 }}
+            velocityAnimation={{ disabled: true }}
+            panning={{ velocityDisabled: true, excluded: ['input', 'select', 'textarea'] }}
+            onTransform={(_, s) => {
+              scaleRef.current = s.scale;
+              setScale(s.scale);
+            }}
+          >
+            <div className="orgD-canvas" ref={canvasRef}>
+              <TransformComponent
+                infinite
+                wrapperClass="orgD-pan"
+                wrapperStyle={{ width: '100%', height: '100%' }}
+              >
+                <div className="orgD-chart">{renderChart()}</div>
+              </TransformComponent>
+              <span className="orgD-hint" aria-hidden="true">
+                Arrastra para moverte · rueda o pellizco para zoom
+              </span>
+              <div className="orgD-minimap">
+                <MiniMap width={200} height={120} borderColor="#1b5cb6" panning zoomable>
+                  <div className="orgD-chart" inert>
+                    {renderChart()}
+                  </div>
+                </MiniMap>
               </div>
             </div>
-          </div>
+          </TransformWrapper>
         </section>
       </div>
 
@@ -439,15 +510,4 @@ export function VariantD() {
       )}
     </div>
   );
-}
-
-/** Scroll only the canvas so `box` sits in its middle (scrollIntoView would also move the page). */
-function centerOn(canvas: HTMLElement, box: HTMLElement, behavior: ScrollBehavior) {
-  const c = canvas.getBoundingClientRect();
-  const b = box.getBoundingClientRect();
-  canvas.scrollTo({
-    left: canvas.scrollLeft + (b.left - c.left) - (c.width - b.width) / 2,
-    top: canvas.scrollTop + (b.top - c.top) - (c.height - b.height) / 2,
-    behavior,
-  });
 }

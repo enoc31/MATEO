@@ -1481,11 +1481,6 @@
 .orgD-tools {
   justify-content: flex-end;
 }
-.orgD-canvas {
-  flex: 1;
-  height: auto;
-  min-height: 0;
-}
 .orgB-box.is-focus {
   outline: 3px solid var(--primary);
   outline-offset: 3px;
@@ -1533,4 +1528,54 @@
   padding: 10px 12px;
   font-size: 13px;
   align-items: center;
+}
+
+/* Round 3: pan/zoom canvas for Variant D (react-zoom-pan-pinch) */
+.orgD-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #fafcff;
+}
+.orgD-pan {
+  cursor: grab;
+}
+.orgD-pan:active {
+  cursor: grabbing;
+}
+.orgD-chart {
+  width: max-content;
+  padding: 28px 40px 60px;
+}
+.orgD-hint {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  z-index: 2;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border-color);
+  font-size: 11px;
+  color: #64748b;
+  pointer-events: none;
+}
+.orgD-minimap {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  background: #fff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  .orgD-minimap {
+    display: none;
+  }
 }
