@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { acceptNextAlert, loginAs, prepareSimulatedApp } from './support/app';
+import { loginAs, prepareSimulatedApp } from './support/app';
 
 test('imports a bank statement and reconciles an expense', async ({ page }) => {
   await prepareSimulatedApp(page, { skipWelcomeFor: 'Admin ONG' });
@@ -12,21 +12,22 @@ test('imports a bank statement and reconciles an expense', async ({ page }) => {
       'Fecha,Referencia,Descripcion,Monto\n2026-06-08,E2E-123,Pago E2E,-4850.00\n',
     ),
   });
-  await expect(
-    page.getByRole('heading', { name: 'Mapeador Dinámico de Columnas CSV' }),
-  ).toBeVisible();
-  const imported = await acceptNextAlert(page, () =>
-    page.getByRole('button', { name: 'Confirmar e Importar' }).click(),
+  await expect(page.getByRole('heading', { name: 'Importar Extracto Bancario' })).toBeVisible();
+  await expect(page.getByText('1 Nuevos listos')).toBeVisible();
+  await page.getByRole('button', { name: 'Importar 1 movimientos' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Extracto importado (1 nuevos, 0 duplicados omitidos).',
   );
-  expect(imported).toContain('Se importaron 1 transacciones');
+
+  await page.getByRole('tab', { name: /Conciliación Manual/ }).click();
   await page.getByText('Pago E2E', { exact: true }).click();
   await page
     .getByText(/Compra de víveres, arroz, granos y harina/)
     .first()
     .click();
-  const reconciled = await acceptNextAlert(page, () =>
-    page.getByRole('button', { name: /Conciliar Movimiento/ }).click(),
+  await page.getByRole('button', { name: /Conciliar par seleccionado/ }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Conciliación manual registrada exitosamente.',
   );
-  expect(reconciled).toBe('Conciliación realizada con éxito.');
   await expect(page.getByText('Pago E2E', { exact: true })).toHaveCount(0);
 });
