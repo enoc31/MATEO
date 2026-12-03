@@ -1,0 +1,38 @@
+/* PROTOTYPE — floating variant switcher. Deliberately looks unlike the app. */
+.prototype-switcher {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+  font:
+    500 13px/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  border: 2px dashed #facc15;
+}
+
+.prototype-switcher button {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: #facc15;
+  color: #111;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.prototype-switcher strong {
+  color: #facc15;
+}

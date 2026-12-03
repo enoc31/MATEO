@@ -188,7 +188,7 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
     iconName: 'CalendarDays',
     color: '#F59E0B',
     roles: ['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador'],
-    disabled: true,
+    // PROTOTYPE: enabled to reach the Organigrama prototype (was disabled: true).
   },
   {
     id: 'finance',

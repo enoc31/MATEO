@@ -281,9 +281,10 @@ const modules: Record<
   },
   jornadas: {
     roles: ['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador'],
+    // PROTOTYPE (branch prototype/organigrama only): Organigrama UI variants, ?variant=A|B|C
     component: lazy(() =>
-      import('../../../features/beneficiaries/JornadasManager').then((m) => ({
-        default: m.JornadasManager,
+      import('../../../features/organigrama/prototype/OrganigramaPrototype').then((m) => ({
+        default: m.OrganigramaPrototype,
       })),
     ),
   },
