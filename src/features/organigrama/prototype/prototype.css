@@ -1530,7 +1530,7 @@
   align-items: center;
 }
 
-/* Round 3: pan/zoom canvas for Variant D (react-zoom-pan-pinch) */
+/* Round 4: Variant D's chart on React Flow (OrgFlow.tsx) */
 .orgD-canvas {
   position: relative;
   flex: 1;
@@ -1540,21 +1540,17 @@
   overflow: hidden;
   background: #fafcff;
 }
-.orgD-pan {
+.orgD-canvas .react-flow__pane {
   cursor: grab;
 }
-.orgD-pan:active {
+.orgD-canvas .react-flow__pane.dragging {
   cursor: grabbing;
-}
-.orgD-chart {
-  width: max-content;
-  padding: 28px 40px 60px;
 }
 .orgD-hint {
   position: absolute;
   left: 12px;
   top: 10px;
-  z-index: 2;
+  z-index: 6;
   padding: 3px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.9);
@@ -1563,19 +1559,38 @@
   color: #64748b;
   pointer-events: none;
 }
-.orgD-minimap {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  background: #fff;
+/* Nodes have a fixed size (see NODE_W / NODE_H) so the layout never waits on measuring. */
+.orgB-box.orgF-box {
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+.orgF-box .orgB-box-main {
+  height: 100%;
+  justify-content: center;
+}
+.orgF-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.orgF-conv {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.orgF-conv .orgp-conv {
+  width: 100%;
+  text-align: center;
+}
+.orgF-minimap {
   border: 1px solid var(--border-color);
   border-radius: 10px;
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
 @media (max-width: 900px) {
-  .orgD-minimap {
+  .orgF-minimap {
     display: none;
   }
 }

@@ -2,82 +2,169 @@
 
 // PROTOTYPE — Variant D · "Menú + organigrama" (user's pick after round 1: B plus A's tree).
 // Left: a navigator with two tabs, Unidades (collapsible tree) and Personas (who serves where).
-// Right: the visual box-and-line chart from B. Both sides share one expanded/collapsed state:
-// picking a Unidad in the tree opens its path in the chart and centres it; picking a Persona
-// highlights every Unidad where they hold an active Cargo. Clicking a box opens B's modal.
-// Round 3: the chart is a pan/zoom canvas (react-zoom-pan-pinch): drag to move, wheel or
-// pinch to zoom, "Ajustar" to fit everything, plus a mini map.
+// Right: the box-and-line chart. Both sides share one expanded/collapsed state: picking a
+// Unidad in the tree opens its path in the chart and frames it; picking a Persona highlights
+// every Unidad where they hold an active Cargo. Clicking a box opens B's modal.
+// Round 3 tried react-zoom-pan-pinch; round 4 (user's call) draws the chart with React Flow
+// (see OrgFlow.tsx): drag to move, wheel or pinch to zoom, "Ajustar" to fit, a mini map.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Minus, Plus, Scan, Search } from 'lucide-react';
 import {
+  Background,
+  BackgroundVariant,
   MiniMap,
-  TransformComponent,
-  TransformWrapper,
-  type ReactZoomPanPinchRef,
-} from 'react-zoom-pan-pinch';
+  ReactFlow,
+  ReactFlowProvider,
+  getViewportForBounds,
+  useReactFlow,
+  useViewport,
+  type Edge,
+  type NodeOrigin,
+  type ReactFlowInstance,
+  type Rect,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { useOrg, type Unidad } from './orgStore';
-import { Avatar, AvatarStack, CondicionBadge, ConvencionNote, NoAlcanceNotice } from './shared';
+import { Avatar, AvatarStack, CondicionBadge, NoAlcanceNotice } from './shared';
 import { UnidadModal, type Step } from './VariantB';
+import {
+  ChartUiContext,
+  NODE_H,
+  layoutOrg,
+  orgNodeTypes,
+  type ChartUi,
+  type OrgLayout,
+  type OrgNode,
+  type Point,
+} from './OrgFlow';
 
 export const name = 'Menú + organigrama';
 
 type Tab = 'unidades' | 'personas';
+type Flow = ReactFlowInstance<OrgNode, Edge>;
+
+const ROOT_ID = 'u-root';
+const START_ZOOM = 0.85;
+// Screen y for the framed box: leaves room above it for the Convención note or the parent line.
+const FRAME_TOP = 132;
+// Node positions are the box's horizontal centre and top edge.
+const NODE_ORIGIN: NodeOrigin = [0.5, 0];
+
+/** Puts a Unidad at the top centre of the canvas, so its branch has room below. */
+function frameAtTop(rf: Flow, canvas: HTMLElement | null, layout: OrgLayout, id: string) {
+  const p = layout.pos.get(id);
+  if (!p || !canvas) return;
+  void rf.setViewport({
+    x: canvas.clientWidth / 2 - p.x * START_ZOOM,
+    y: FRAME_TOP - p.y * START_ZOOM,
+    zoom: START_ZOOM,
+  });
+}
+
+/** Bounding box of the given nodes (their positions are centre-x / top-y). */
+function boundsOf(nodes: OrgNode[]): Rect | null {
+  if (nodes.length === 0) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const n of nodes) {
+    const w = n.width ?? 0;
+    x0 = Math.min(x0, n.position.x - w / 2);
+    x1 = Math.max(x1, n.position.x + w / 2);
+    y0 = Math.min(y0, n.position.y);
+    y1 = Math.max(y1, n.position.y + (n.height ?? 0));
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+// React Flow's own fitView waits for a nodes round-trip (onNodesChange), which this
+// read-only chart doesn't have, so fitting is computed from the layout instead.
+function frameRect(
+  rf: Flow,
+  canvas: HTMLElement | null,
+  rect: Rect | null,
+  zoom: { min: number; max: number },
+  padding: `${number}%`,
+) {
+  if (!canvas || !rect) return;
+  const viewport = getViewportForBounds(
+    rect,
+    canvas.clientWidth,
+    canvas.clientHeight,
+    zoom.min,
+    zoom.max,
+    padding,
+  );
+  void rf.setViewport(viewport, { duration: 350 });
+}
+
+/** Pans (and zooms out if needed) so every given Unidad is in view. */
+function frameUnits(rf: Flow, canvas: HTMLElement | null, layout: OrgLayout, ids: string[]) {
+  const pts = ids.map((id) => layout.pos.get(id)).filter((p): p is Point => p !== undefined);
+  if (pts.length === 0 || !canvas) return;
+  if (pts.length === 1) {
+    void rf.setCenter(pts[0].x, pts[0].y + NODE_H / 2, {
+      zoom: Math.max(rf.getZoom(), 0.8),
+      duration: 350,
+    });
+    return;
+  }
+  const targets = layout.nodes.filter((n) => ids.includes(n.id));
+  frameRect(rf, canvas, boundsOf(targets), { min: 0.3, max: 0.9 }, '12%');
+}
+
+/** Own component so only the label re-renders on every pan/zoom frame. */
+function ZoomLabel() {
+  const { zoom } = useViewport();
+  return <span>{Math.round(zoom * 100)}%</span>;
+}
 
 export function VariantD() {
+  return (
+    <ReactFlowProvider>
+      <VariantDView />
+    </ReactFlowProvider>
+  );
+}
+
+function VariantDView() {
   const org = useOrg();
+  const rf = useReactFlow<OrgNode, Edge>();
   const roots = org.raicesAlcance;
   const [tab, setTab] = useState<Tab>('unidades');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set(['u-root', 'u-jov']));
+  const [expanded, setExpanded] = useState<Set<string>>(new Set([ROOT_ID, 'u-jov']));
   const [showArchived, setShowArchived] = useState(false);
-  const [scale, setScale] = useState(0.85);
-  const scaleRef = useRef(0.85);
   const [query, setQuery] = useState('');
   const [personaQuery, setPersonaQuery] = useState('');
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
   const [focusPersona, setFocusPersona] = useState<string | null>(null);
-  const [scrollTarget, setScrollTarget] = useState<{ ids: string[]; n: number } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('detail');
+  const [flowReady, setFlowReady] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const panZoomRef = useRef<ReactZoomPanPinchRef>(null);
+  const framedFor = useRef<string | null>(null);
   // Decision (round 2): everyone sees the whole structure; people and editing stay
   // limited to the Alcance. So the tree and chart always start at the Iglesia root.
-  const treeRoots = ['u-root'];
+  const treeRoots = [ROOT_ID];
   const firstAlcance = roots[0];
 
-  // Frame the starting point when the viewer changes: the root for Administración,
-  // the Líder's own Unidad for a Líder. Deferred a tick so the canvas has measured itself.
-  useEffect(() => {
-    const target = org.viewAs === 'lider' && firstAlcance ? firstAlcance : 'u-root';
-    const t = window.setTimeout(() => {
-      const canvas = canvasRef.current;
-      const box = canvas?.querySelector<HTMLElement>(`[data-unidad="${target}"]`);
-      if (!canvas || !box) return;
-      // Put the starting box near the top instead of the vertical middle, so its branch fits below.
-      const offsetY = -(canvas.clientHeight / 2 - 190);
-      void panZoomRef.current?.zoomToElement(box, { scale: 0.85, animationTime: 0, offsetY });
-    }, 60);
-    return () => window.clearTimeout(t);
-  }, [org.viewAs, firstAlcance]);
+  const layout = useMemo(
+    () => layoutOrg(org, ROOT_ID, expanded, showArchived),
+    [org, expanded, showArchived],
+  );
 
-  // After revealing Unidades, pan (and zoom out if needed) so they are all in view.
+  // Frame the starting point once per viewer: the root for Administración, the Líder's
+  // own Unidad for a Líder.
   useEffect(() => {
-    if (!scrollTarget) return;
-    const t = window.setTimeout(() => {
-      const boxes = scrollTarget.ids
-        .map((id) => canvasRef.current?.querySelector<HTMLElement>(`[data-unidad="${id}"]`))
-        .filter((b): b is HTMLElement => Boolean(b));
-      if (boxes.length === 0) return;
-      void panZoomRef.current?.zoomToElement(
-        boxes,
-        boxes.length === 1
-          ? { scale: Math.max(scaleRef.current, 0.8), animationTime: 350 }
-          : { minScale: 0.3, maxScale: 0.9, animationTime: 350 },
-      );
-    }, 30);
-    return () => window.clearTimeout(t);
-  }, [scrollTarget]);
+    if (!flowReady) return;
+    const target = org.viewAs === 'lider' && firstAlcance ? firstAlcance : ROOT_ID;
+    const key = `${org.viewAs}:${target}`;
+    if (framedFor.current === key) return;
+    framedFor.current = key;
+    frameAtTop(rf, canvasRef.current, layout, layout.pos.has(target) ? target : ROOT_ID);
+  }, [flowReady, org.viewAs, firstAlcance, layout, rf]);
 
   if (roots.length === 0) {
     return (
@@ -87,13 +174,12 @@ export function VariantD() {
     );
   }
 
+  // Positions are computed, not measured, so the next layout can be framed right away.
   const reveal = (ids: string[]) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) for (const a of org.ruta(id).slice(0, -1)) next.add(a.id);
-      return next;
-    });
-    if (ids.length > 0) setScrollTarget((prev) => ({ ids, n: (prev?.n ?? 0) + 1 }));
+    const next = new Set(expanded);
+    for (const id of ids) for (const a of org.ruta(id).slice(0, -1)) next.add(a.id);
+    setExpanded(next);
+    frameUnits(rf, canvasRef.current, layoutOrg(org, ROOT_ID, next, showArchived), ids);
   };
 
   const selectUnit = (id: string) => {
@@ -190,83 +276,26 @@ export function VariantD() {
   const fp = focusPersona ? org.persona(focusPersona) : null;
 
   /* ---------- right: chart ---------- */
-  const renderBox = (u: Unidad): ReactNode => {
-    const kids = org.hijos(u.id, showArchived);
-    const isOpen = expanded.has(u.id);
-    const lideres = org.lideres(u.id).map((a) => a.personaId);
-    const tipo = org.tipoNombre(u).toLowerCase();
-    const cargoPersona = personaCargos.get(u.id);
-    return (
-      <li key={u.id}>
-        <div
-          data-unidad={u.id}
-          className={`orgB-box orgB-box--${tipo} ${u.archivada ? 'is-archived' : ''} ${u.id === focusUnit ? 'is-focus' : ''} ${cargoPersona ? 'is-person' : ''} ${org.alcance.has(u.id) ? '' : 'is-outside'}`}
-        >
-          {cargoPersona && <span className="orgD-badge">{cargoPersona}</span>}
-          <button
-            type="button"
-            className="orgB-box-main"
-            onClick={() => {
-              setFocusUnit(u.id);
-              openModal(u.id);
-            }}
-          >
-            <span className="orgB-box-type">
-              {org.tipoNombre(u)}
-              {u.archivada && ' · archivada'}
-            </span>
-            <span className="orgB-box-name">{u.nombre}</span>
-            {lideres.length > 0 ? (
-              <span className="orgB-box-leaders">
-                <AvatarStack ids={lideres} max={3} size={24} />
-                <span className="orgB-box-leader-names">
-                  {lideres
-                    .slice(0, 2)
-                    .map((id) => org.persona(id).nombre.split(' ')[0])
-                    .join(' · ')}
-                  {lideres.length > 2 && ` +${lideres.length - 2}`}
-                </span>
-              </span>
-            ) : (
-              <span className="orgB-box-leaders orgp-muted">Sin líder</span>
-            )}
-            <span className="orgB-box-count">
-              {org.alcance.has(u.id)
-                ? `${org.activas(u.id).length} personas`
-                : 'Fuera de tu Alcance'}
-            </span>
-          </button>
-          {kids.length > 0 && (
-            <button
-              type="button"
-              className="orgB-box-toggle"
-              aria-expanded={isOpen}
-              aria-label={isOpen ? 'Ocultar sub-unidades' : `Mostrar ${kids.length} sub-unidades`}
-              onClick={() => toggle(u.id)}
-            >
-              {isOpen ? '−' : `+${kids.length}`}
-            </button>
-          )}
-        </div>
-        {kids.length > 0 && isOpen && <ul>{kids.map((k) => renderBox(k))}</ul>}
-      </li>
-    );
-  };
-
   const allIds = org.state.unidades.map((u) => u.id);
 
-  // Rendered twice: once in the pan/zoom canvas and once (inert) inside the mini map.
-  const renderChart = () => (
-    <>
-      <div className="orgB-conv">
-        <ConvencionNote />
-        <span className="orgB-conv-line" aria-hidden="true" />
-      </div>
-      <div className="orgB-tree">
-        <ul>{treeRoots.map((r) => renderBox(org.unidad(r)))}</ul>
-      </div>
-    </>
-  );
+  const chartUi: ChartUi = {
+    focusUnit,
+    personaCargos,
+    expanded,
+    showArchived,
+    toggle,
+    open: (id) => {
+      setFocusUnit(id);
+      openModal(id);
+    },
+  };
+
+  const minimapColor = (n: OrgNode) => {
+    if (n.type === 'convencion') return '#e2e8f0';
+    if (personaCargos.has(n.id)) return '#f59e0b';
+    if (n.id === focusUnit) return '#1b5cb6';
+    return org.alcance.has(n.id) ? '#9db8e0' : '#cbd5e1';
+  };
 
   return (
     <div className="orgD">
@@ -429,15 +458,15 @@ export function VariantD() {
               <button
                 type="button"
                 aria-label="Alejar"
-                onClick={() => void panZoomRef.current?.zoomOut(0.2, 200)}
+                onClick={() => void rf.zoomOut({ duration: 200 })}
               >
                 <Minus size={16} />
               </button>
-              <span>{Math.round(scale * 100)}%</span>
+              <ZoomLabel />
               <button
                 type="button"
                 aria-label="Acercar"
-                onClick={() => void panZoomRef.current?.zoomIn(0.2, 200)}
+                onClick={() => void rf.zoomIn({ duration: 200 })}
               >
                 <Plus size={16} />
               </button>
@@ -446,53 +475,55 @@ export function VariantD() {
                 aria-label="Ajustar todo a la pantalla"
                 title="Ajustar todo a la pantalla"
                 onClick={() =>
-                  void panZoomRef.current?.fitToView({
-                    minScale: 0.15,
-                    maxScale: 1,
-                    animationTime: 300,
-                  })
+                  frameRect(
+                    rf,
+                    canvasRef.current,
+                    boundsOf(layout.nodes),
+                    { min: 0.15, max: 1 },
+                    '6%',
+                  )
                 }
               >
                 <Scan size={15} />
               </button>
             </span>
           </div>
-          <TransformWrapper
-            ref={panZoomRef}
-            initialScale={0.85}
-            minScale={0.15}
-            maxScale={2}
-            limitToBounds={false}
-            doubleClick={{ disabled: true }}
-            smooth={false}
-            wheel={{ step: 0.1 }}
-            velocityAnimation={{ disabled: true }}
-            panning={{ velocityDisabled: true, excluded: ['input', 'select', 'textarea'] }}
-            onTransform={(_, s) => {
-              scaleRef.current = s.scale;
-              setScale(s.scale);
-            }}
-          >
-            <div className="orgD-canvas" ref={canvasRef}>
-              <TransformComponent
-                infinite
-                wrapperClass="orgD-pan"
-                wrapperStyle={{ width: '100%', height: '100%' }}
+          <div className="orgD-canvas" ref={canvasRef}>
+            <ChartUiContext.Provider value={chartUi}>
+              <ReactFlow
+                nodes={layout.nodes}
+                edges={layout.edges}
+                nodeTypes={orgNodeTypes}
+                nodeOrigin={NODE_ORIGIN}
+                onInit={() => setFlowReady(true)}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                nodesFocusable={false}
+                edgesFocusable={false}
+                elementsSelectable={false}
+                zoomOnDoubleClick={false}
+                minZoom={0.15}
+                maxZoom={2}
+                attributionPosition="bottom-left"
               >
-                <div className="orgD-chart">{renderChart()}</div>
-              </TransformComponent>
-              <span className="orgD-hint" aria-hidden="true">
-                Arrastra para moverte · rueda o pellizco para zoom
-              </span>
-              <div className="orgD-minimap">
-                <MiniMap width={200} height={120} borderColor="#1b5cb6" panning zoomable>
-                  <div className="orgD-chart" inert>
-                    {renderChart()}
-                  </div>
-                </MiniMap>
-              </div>
-            </div>
-          </TransformWrapper>
+                <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="#d3dce8" />
+                <MiniMap<OrgNode>
+                  className="orgF-minimap"
+                  position="top-right"
+                  pannable
+                  zoomable
+                  nodeColor={minimapColor}
+                  nodeStrokeWidth={0}
+                  nodeBorderRadius={8}
+                  maskColor="rgba(241, 245, 249, 0.75)"
+                  ariaLabel="Minimapa del organigrama"
+                />
+              </ReactFlow>
+            </ChartUiContext.Provider>
+            <span className="orgD-hint" aria-hidden="true">
+              Arrastra para moverte · rueda o pellizco para zoom
+            </span>
+          </div>
         </section>
       </div>
 
