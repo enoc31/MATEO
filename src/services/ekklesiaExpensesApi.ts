@@ -1106,12 +1106,15 @@ export const ekklesiaExpensesApi = {
     try {
       const { data, error } = await supabase
         .from('tasas_bcv')
-        .select('tasa_usd')
+        .select('tasa')
         .order('fecha', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error || !data) return null;
-      const num = Number((data as { tasa_usd?: number | string }).tasa_usd);
+      if (error || !data) {
+        if (error) console.warn('No se pudo consultar la tasa BCV:', error.message);
+        return null;
+      }
+      const num = Number((data as { tasa?: number | string }).tasa);
       return Number.isFinite(num) && num > 0 ? num : null;
     } catch (err) {
       console.warn('No se pudo consultar la tasa BCV:', err);
