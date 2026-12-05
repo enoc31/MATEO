@@ -28,15 +28,32 @@ async function main() {
       await delay(1000);
     }
     if (!ready) throw new Error('Local PostgreSQL did not become ready');
-    for (const file of [
-      'tests/local-postgres/reconciliation-setup.sql',
-      'supabase/migrations/20261123010000_atomic_reconciliation.sql',
-      'tests/local-postgres/reconciliation-check.sql',
-    ]) {
-      const result = docker(
-        [
+    const suites = [
+      {
+        name: 'reconciliation',
+        db: 'postgres',
+        files: [
+          'tests/local-postgres/reconciliation-setup.sql',
+          'supabase/migrations/20261123010000_atomic_reconciliation.sql',
+          'tests/local-postgres/reconciliation-check.sql',
+        ],
+      },
+      {
+        name: 'ekklesia-expenses-accounting',
+        db: 'ekklesia_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/ekklesia-expenses-setup.sql',
+          'supabase/migrations/20261204000000_ekklesia_expenses_accounting.sql',
+          'tests/local-postgres/ekklesia-expenses-check.sql',
+        ],
+      },
+    ];
+
+    for (const suite of suites) {
+      if (suite.createDb) {
+        const created = docker([
           'exec',
-          '-i',
           name,
           'psql',
           '-X',
@@ -46,12 +63,35 @@ async function main() {
           'postgres',
           '-d',
           'postgres',
-        ],
-        { input: readFileSync(file, 'utf8') },
-      );
-      if (result.status !== 0) throw new Error(`${file}: ${result.stderr || result.stdout}`);
+          '-c',
+          `CREATE DATABASE ${suite.db};`,
+        ]);
+        if (created.status !== 0) {
+          throw new Error(`CREATE DATABASE ${suite.db}: ${created.stderr || created.stdout}`);
+        }
+      }
+
+      for (const file of suite.files) {
+        const result = docker(
+          [
+            'exec',
+            '-i',
+            name,
+            'psql',
+            '-X',
+            '-v',
+            'ON_ERROR_STOP=1',
+            '-U',
+            'postgres',
+            '-d',
+            suite.db,
+          ],
+          { input: readFileSync(file, 'utf8') },
+        );
+        if (result.status !== 0) throw new Error(`${file}: ${result.stderr || result.stdout}`);
+      }
+      console.log(`Local PostgreSQL ${suite.name} checks passed.`);
     }
-    console.log('Local PostgreSQL reconciliation checks passed.');
   } finally {
     docker(['stop', name]);
   }

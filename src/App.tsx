@@ -9,7 +9,6 @@ import { UpdatePassword } from './features/auth/UpdatePassword';
 import { Layout } from './components/Layout';
 import { SaasLayout } from './components/SaasLayout';
 import { AppsDashboard } from './components/AppsDashboard';
-import { ModuleHub } from './components/ModuleHub';
 import { Suspense, lazy } from 'react';
 import { LandingPage } from './features/landing/LandingPage';
 import { supabase } from './supabaseClient';
@@ -81,6 +80,11 @@ const TasasManager = lazy(() =>
 const CustomCatalogManager = lazy(() =>
   import('./features/budgets/CustomCatalogManager').then((module) => ({
     default: module.CustomCatalogManager,
+  })),
+);
+const AccountingHub = lazy(() =>
+  import('./features/accounting/AccountingHub').then((module) => ({
+    default: module.AccountingHub,
   })),
 );
 const ProjectPartidasConfig = lazy(() =>
@@ -491,37 +495,11 @@ const MainAppContent: React.FC = () => {
                 'administrador',
                 'admin_iglesia',
                 'tesorero',
+                'pastor',
                 'auditor_iglesia',
                 'auditor',
               ]}
-              element={
-                <ModuleHub
-                  title="Contabilidad"
-                  description="Conciliación bancaria y estados financieros de la iglesia."
-                  statusNote="Módulo en consolidación: hoy reúne las pantallas existentes."
-                  userRole={profile.rol}
-                  links={[
-                    {
-                      to: '/app/reconciliation',
-                      label: 'Conciliación Bancaria',
-                      description: 'Conciliar movimientos con el estado de cuenta.',
-                      roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
-                    },
-                    {
-                      to: '/app/audit',
-                      label: 'Estados Financieros (EEFF)',
-                      description: 'Informes y estados financieros.',
-                      roles: [
-                        'administrador',
-                        'admin_iglesia',
-                        'tesorero',
-                        'auditor_iglesia',
-                        'auditor',
-                      ],
-                    },
-                  ]}
-                />
-              }
+              element={<AccountingHub />}
             />
           }
         />
