@@ -1,4 +1,4 @@
-﻿-- =============================================================================
+-- =============================================================================
 -- MATEO Ekklesia — Allow 'administrador' & 'super_admin' in Expenses & Accounting RLS/RPCs
 -- Safe, idempotent, non-destructive migration (ALTER POLICY + CREATE OR REPLACE FUNCTION)
 -- =============================================================================
