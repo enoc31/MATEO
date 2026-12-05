@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS public.plan_cuentas_ekklesia (
   nombre TEXT NOT NULL,
   tipo TEXT NOT NULL CHECK (tipo IN ('activo', 'pasivo', 'patrimonio', 'ingreso', 'gasto')),
   naturaleza TEXT NOT NULL CHECK (naturaleza IN ('deudora', 'acreedora')),
-  nivel SMALLINT NOT NULL CHECK (nivel BETWEEN 1 AND 4),
+  nivel BIGINT NOT NULL CHECK (nivel BETWEEN 1 AND 4),
   cuenta_padre_id UUID REFERENCES public.plan_cuentas_ekklesia(id) ON DELETE RESTRICT,
   es_imputable BOOLEAN NOT NULL DEFAULT TRUE,
   es_presupuestable BOOLEAN NOT NULL DEFAULT FALSE,

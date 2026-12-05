@@ -451,6 +451,9 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
+  -- Flush deferred balance constraints while still in Tenant A context
+  SET CONSTRAINTS ALL IMMEDIATE;
+
   -- Multi-tenant isolation: Tenant B cannot see Tenant A's expenses or ledger
   PERFORM set_config('request.jwt.claim.sub', v_tesorero_b::TEXT, FALSE);
   PERFORM set_config('app.tenant_id', v_ong_b::TEXT, FALSE);
