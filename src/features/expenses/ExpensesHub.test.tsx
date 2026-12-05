@@ -1,83 +1,172 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { ExpensesHub } from './ExpensesHub';
-import { ExpensesTable } from './ExpensesTable';
-import { requisitionsApi, type Requisition } from '../../services/api';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('../../services/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../services/api')>();
-  return {
-    ...actual,
-    requisitionsApi: {
-      ...actual.requisitionsApi,
-      getRequisitions: vi.fn(),
-    },
-  };
-});
-
-const sampleRequisitions: Requisition[] = [
-  {
-    id: 'req-1',
-    codigo: 'REQ-2026-001',
-    proyecto_id: 'proj-1',
-    proyecto_nombre: 'Ministerio de Jóvenes',
-    solicitante_id: 'u-1',
-    solicitante_nombre: 'Ana Líder',
-    partida_id: 'part-1',
-    partida_nombre: 'Equipos de Sonido',
-    monto_solicitado: 150,
-    motivo: 'Micrófonos para culto',
-    estado: 'aprobada_ejecucion',
-    fecha_solicitud: '2026-04-10',
+vi.mock('../../supabaseConfig', () => ({
+  supabaseConfig: {
+    url: 'https://placeholder-url.supabase.co',
+    anonKey: 'placeholder-anon-key',
+    isSimulationMode: true,
   },
-  {
-    id: 'req-2',
-    codigo: 'REQ-2026-002',
-    proyecto_id: 'proj-2',
-    proyecto_nombre: 'Acción Social',
-    solicitante_id: 'u-2',
-    solicitante_nombre: 'Luis Coordinador',
-    partida_id: 'part-2',
-    partida_nombre: 'Alimentos',
-    monto_solicitado: 80,
-    motivo: 'Jornada comunitaria',
-    estado: 'pendiente_admin',
-    fecha_solicitud: '2026-04-12',
-  },
-];
+}));
 
-describe('ExpensesHub', () => {
+import { ExpensesHubContent } from './ExpensesHub';
+import { ekklesiaExpensesApi } from '../../services/ekklesiaExpensesApi';
+
+describe('ExpensesHub (Mateo Ekklesia)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(requisitionsApi.getRequisitions).mockResolvedValue(sampleRequisitions);
+    window.localStorage.clear();
+    vi.restoreAllMocks();
   });
 
-  it('renders Gastos KPIs, tabs, and switches to Listado de Gastos table', async () => {
+  it('renders KPIs, opens registration modal with live double-entry & budget preview, and posts a contado expense', async () => {
+    const navigate = vi.fn();
     render(
-      <MemoryRouter>
-        <ExpensesHub />
-      </MemoryRouter>,
+      <ExpensesHubContent
+        navigate={navigate}
+        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+      />,
     );
 
     expect(await screen.findByRole('heading', { name: /^Gastos$/i })).toBeInTheDocument();
-    expect(await screen.findByText(/\$150,00/)).toBeInTheDocument();
-    expect(screen.getByTestId('pending-expenses-badge')).toHaveTextContent('1');
+    expect(screen.getByText(/TOTAL CONTABILIZADO/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Registrar Gasto/i }));
+    expect(await screen.findByText(/Registrar Gasto Ekklesia/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/Pago factura de electricidad/i), {
+      target: { value: 'Factura electricidad templo' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('0.00'), {
+      target: { value: '120' },
+    });
+
+    expect(await screen.findByTestId('journal-preview')).toBeInTheDocument();
+    expect(screen.getByText(/Cuadre exacto/i)).toBeInTheDocument();
+    expect(screen.getByTestId('budget-impact-preview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Contabilizar Gasto/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    expect(await screen.findByText(/\$120,00/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Listado de Gastos/i }));
-    expect(await screen.findByText(/REQ-2026-001 · Micrófonos para culto/i)).toBeInTheDocument();
-    expect(screen.getByText(/REQ-2026-002 · Jornada comunitaria/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Factura electricidad templo/i)).toBeInTheDocument();
   });
 
-  it('renders ExpensesTable with formatted amount and status pill', () => {
-    const onNavigate = vi.fn();
-    render(<ExpensesTable requisitions={sampleRequisitions} onNavigateRequisitions={onNavigate} />);
+  it('shows Por Aprobar badge for lider_ministerio submission and allows tesorero approval', async () => {
+    const cuentas = await ekklesiaExpensesApi.getPlanCuentas('ong-sim');
+    const servicios = cuentas.find((c) => c.codigo === '5.2.02')!;
+    const cajaUsd = cuentas.find((c) => c.codigo === '1.1.01')!;
+    const today = new Date().toISOString().slice(0, 10);
 
-    expect(screen.getByText(/REQ-2026-001 · Micrófonos para culto/i)).toBeInTheDocument();
-    expect(screen.getByText('Aprobada')).toBeInTheDocument();
-    expect(screen.getByText('Pendiente Admin')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Ver más' })[0]);
-    expect(onNavigate).toHaveBeenCalledTimes(1);
+    await ekklesiaExpensesApi.registerExpense(
+      {
+        fecha_gasto: today,
+        descripcion: 'Agua potable culto dominical',
+        cuenta_gasto_id: servicios.id,
+        cuenta_contrapartida_id: cajaUsd.id,
+        modalidad_pago: 'contado',
+        moneda_original: 'USD',
+        monto_original: 65,
+        tasa_bcv: null,
+        proveedor: 'Hidrológica',
+        ministerio_o_fondo: '',
+        referencia_pago: null,
+        comprobante_url: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { role: 'lider_ministerio', userId: 'u-lid', ongId: 'ong-sim' },
+    );
+
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(await screen.findByTestId('pending-approval-badge')).toHaveTextContent('1');
+    fireEvent.click(screen.getByRole('tab', { name: /Por Aprobar/i }));
+    expect(await screen.findByText(/Agua potable culto dominical/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Aprobar$/i }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('pending-approval-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  it('handles Cuentas por Pagar settlement with VES FX differential preview and voiding with contra-asiento', async () => {
+    const cuentas = await ekklesiaExpensesApi.getPlanCuentas('ong-sim');
+    const mant = cuentas.find((c) => c.codigo === '5.2.03')!;
+    const cxp = cuentas.find((c) => c.codigo === '2.1.01')!;
+    const today = new Date().toISOString().slice(0, 10);
+
+    await ekklesiaExpensesApi.registerExpense(
+      {
+        fecha_gasto: today,
+        descripcion: 'Pintura fachada',
+        cuenta_gasto_id: mant.id,
+        cuenta_contrapartida_id: cxp.id,
+        modalidad_pago: 'por_pagar',
+        moneda_original: 'VES',
+        monto_original: 4000,
+        tasa_bcv: 40,
+        proveedor: 'Ferretería Central',
+        ministerio_o_fondo: '',
+        referencia_pago: null,
+        comprobante_url: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+    );
+
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(await screen.findByTestId('pending-cxp-badge')).toHaveTextContent('1');
+    fireEvent.click(screen.getByRole('tab', { name: /Cuentas por Pagar/i }));
+    expect(await screen.findByText(/Pintura fachada/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Registrar Pago/i }));
+    expect(await screen.findByTestId('pay-journal-preview')).toBeInTheDocument();
+    expect(screen.getByText(/Ganancia Cambiaria/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Pago/i }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('pending-cxp-badge')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Listado de Gastos/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Anular$/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Factura duplicada/i), {
+      target: { value: 'Error de proveedor' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Anulación/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Anulado')).toBeInTheDocument();
+    });
+  });
+
+  it('hides Registrar Gasto button for read-only auditor_iglesia role', async () => {
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-aud', role: 'auditor_iglesia', ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: /^Gastos$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar Gasto/i })).not.toBeInTheDocument();
   });
 });

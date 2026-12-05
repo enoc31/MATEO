@@ -92,6 +92,20 @@ const AGENTS_REGISTRY = [
       'Implementación de componentes UI reutilizables en `src/components/` y vistas en `src/features/` cumpliendo `ARCHITECTURE.md` y `AGENTS.md`.',
     ],
   },
+  {
+    name: 'Expenses & Double-Entry Accounting Agent (`expenses-accounting-agent`)',
+    emoji: '📒',
+    role: 'Especialista en Módulo de Gastos, Contabilidad de Partida Doble y Control Presupuestario',
+    description:
+      'Ingeniero full-stack y especialista contable encargado de desarrollar el módulo de gastos con imputación contable automática por partida doble (Debe = Haber) y afectación atómica del presupuesto por proyecto y partida.',
+    keyFunctions: [
+      'Definido en `.agents/agents/expenses-accounting-agent/` (`agent.json` y `SYSTEM_PROMPT.md`).',
+      'Desarrollo del módulo de gastos en `src/features/expenses/`, BFF en `src/app/api/expenses/` y servicios/validadores en `src/services/`.',
+      'Imputación contable automática bajo partida doble (`SUM(debe) = SUM(haber)`), mapeo de partidas a cuentas contables, asientos inmutables y reversiones por contra-asiento.',
+      'Rebaja y control presupuestario atómico sobre `presupuestos` (`monto_comprometido`, `monto_ejecutado`, `saldo_disponible`) con bloqueo `FOR UPDATE` y control de sobregiro.',
+      'Diseño de migraciones PostgreSQL con RPCs atómicas `SECURITY INVOKER`, aislamiento multi-tenant (RLS por `ong_id`) y suite de pruebas en Vitest y PostgreSQL local.',
+    ],
+  },
 ];
 function buildMarkdown() {
   let md = `# 🤖 Ecosistema de Agentes de IA en el Proyecto MATEO\n`;
