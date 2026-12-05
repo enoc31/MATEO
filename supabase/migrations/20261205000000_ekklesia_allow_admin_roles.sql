@@ -359,6 +359,9 @@ DECLARE
   v_periodo_mes TEXT;
   v_periodo_anio TEXT;
 BEGIN
+  IF v_ong_id IS NULL AND public.is_super_admin() THEN
+    SELECT ong_id INTO v_ong_id FROM public.plan_cuentas_ekklesia WHERE id = p_cuenta_gasto_id;
+  END IF;
   IF v_user_id IS NULL OR v_ong_id IS NULL
      OR v_role NOT IN ('admin_iglesia', 'administrador', 'super_admin', 'tesorero', 'lider_ministerio') THEN
     RAISE EXCEPTION 'No autorizado para registrar gastos en Ekklesia.' USING ERRCODE = '42501';
@@ -502,6 +505,9 @@ DECLARE
   v_periodo_mes TEXT;
   v_periodo_anio TEXT;
 BEGIN
+  IF v_ong_id IS NULL AND public.is_super_admin() THEN
+    SELECT ong_id INTO v_ong_id FROM public.gastos_ekklesia WHERE id = p_gasto_id;
+  END IF;
   IF v_user_id IS NULL OR v_ong_id IS NULL
      OR v_role NOT IN ('admin_iglesia', 'administrador', 'super_admin', 'tesorero') THEN
     RAISE EXCEPTION 'Solo el Tesorero o Administrador de Iglesia puede aprobar gastos.' USING ERRCODE = '42501';
@@ -566,6 +572,9 @@ DECLARE
   v_role TEXT := public.get_user_role()::TEXT;
   v_gasto public.gastos_ekklesia%ROWTYPE;
 BEGIN
+  IF v_ong_id IS NULL AND public.is_super_admin() THEN
+    SELECT ong_id INTO v_ong_id FROM public.gastos_ekklesia WHERE id = p_gasto_id;
+  END IF;
   IF v_user_id IS NULL OR v_ong_id IS NULL
      OR v_role NOT IN ('admin_iglesia', 'administrador', 'super_admin', 'tesorero') THEN
     RAISE EXCEPTION 'Solo el Tesorero o Administrador de Iglesia puede rechazar gastos.' USING ERRCODE = '42501';
@@ -601,6 +610,9 @@ DECLARE
   v_cuenta_fx_id UUID;
   v_asiento_pago public.asientos_contables%ROWTYPE;
 BEGIN
+  IF v_ong_id IS NULL AND public.is_super_admin() THEN
+    SELECT ong_id INTO v_ong_id FROM public.gastos_ekklesia WHERE id = p_gasto_id;
+  END IF;
   IF v_user_id IS NULL OR v_ong_id IS NULL
      OR v_role NOT IN ('admin_iglesia', 'administrador', 'super_admin', 'tesorero') THEN
     RAISE EXCEPTION 'Solo el Tesorero o Administrador de Iglesia puede registrar pagos de cuentas por pagar.' USING ERRCODE = '42501';
@@ -671,6 +683,9 @@ DECLARE
   v_rev_gasto_id UUID := NULL;
   v_rev_pago_id UUID := NULL;
 BEGIN
+  IF v_ong_id IS NULL AND public.is_super_admin() THEN
+    SELECT ong_id INTO v_ong_id FROM public.gastos_ekklesia WHERE id = p_gasto_id;
+  END IF;
   IF v_user_id IS NULL OR v_ong_id IS NULL
      OR v_role NOT IN ('admin_iglesia', 'administrador', 'super_admin', 'tesorero') THEN
     RAISE EXCEPTION 'Solo el Tesorero o Administrador de Iglesia puede anular gastos contabilizados.' USING ERRCODE = '42501';
