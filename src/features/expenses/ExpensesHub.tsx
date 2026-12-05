@@ -54,6 +54,7 @@ export const ExpensesHubContent: React.FC<{
   const resolvedRole = actor?.role ?? 'tesorero';
   const canManage =
     resolvedRole === 'admin_iglesia' ||
+    resolvedRole === 'administrador' ||
     resolvedRole === 'tesorero' ||
     resolvedRole === 'super_admin';
   const canRegister = canManage || resolvedRole === 'lider_ministerio';

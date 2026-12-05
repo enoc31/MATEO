@@ -1089,6 +1089,7 @@ export const ekklesiaExpensesApi = {
     const data = await getAuthenticated<GastoEkklesia[]>(
       '/api/expenses/ekklesia',
       'No se pudieron cargar los gastos.',
+      ongId,
     );
     return data.map((g) => ({
       ...g,
@@ -1105,12 +1106,15 @@ export const ekklesiaExpensesApi = {
     try {
       const { data, error } = await supabase
         .from('tasas_bcv')
-        .select('tasa_usd')
+        .select('tasa')
         .order('fecha', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error || !data) return null;
-      const num = Number((data as { tasa_usd?: number | string }).tasa_usd);
+      if (error || !data) {
+        if (error) console.warn('No se pudo consultar la tasa BCV:', error.message);
+        return null;
+      }
+      const num = Number((data as { tasa?: number | string }).tasa);
       return Number.isFinite(num) && num > 0 ? num : null;
     } catch (err) {
       console.warn('No se pudo consultar la tasa BCV:', err);
@@ -1127,6 +1131,7 @@ export const ekklesiaExpensesApi = {
         '/api/expenses/ekklesia',
         cmd,
         'No se pudo registrar el gasto.',
+        actor?.ongId,
       );
     }
 
@@ -1198,7 +1203,12 @@ export const ekklesiaExpensesApi = {
       return { gasto, asiento: null };
     }
 
-    if (role !== 'tesorero' && role !== 'admin_iglesia' && role !== 'super_admin') {
+    if (
+      role !== 'tesorero' &&
+      role !== 'admin_iglesia' &&
+      role !== 'administrador' &&
+      role !== 'super_admin'
+    ) {
       throw new Error('No autorizado para registrar gastos.');
     }
 
@@ -1286,6 +1296,7 @@ export const ekklesiaExpensesApi = {
         `/api/expenses/ekklesia/${gastoId}/approve`,
         cmd,
         'No se pudo aprobar el gasto.',
+        actor?.ongId,
       );
     }
 
@@ -1374,6 +1385,7 @@ export const ekklesiaExpensesApi = {
         `/api/expenses/ekklesia/${gastoId}/reject`,
         cmd,
         'No se pudo rechazar el gasto.',
+        actor?.ongId,
       );
     }
 
@@ -1410,6 +1422,7 @@ export const ekklesiaExpensesApi = {
         `/api/expenses/ekklesia/${gastoId}/pay`,
         cmd,
         'No se pudo registrar el pago del gasto.',
+        actor?.ongId,
       );
     }
 
@@ -1498,6 +1511,7 @@ export const ekklesiaExpensesApi = {
         `/api/expenses/ekklesia/${gastoId}/void`,
         cmd,
         'No se pudo anular el gasto.',
+        actor?.ongId,
       );
     }
 

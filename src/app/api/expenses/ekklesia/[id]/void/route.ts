@@ -7,7 +7,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const financeRoles = new Set(['admin_iglesia', 'tesorero', 'super_admin']);
+const financeRoles = new Set(['admin_iglesia', 'administrador', 'tesorero', 'super_admin']);
 
 export async function POST(
   request: Request,
