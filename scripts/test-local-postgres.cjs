@@ -44,7 +44,7 @@ async function main() {
         createDb: true,
         files: [
           'tests/local-postgres/ekklesia-expenses-setup.sql',
-          'supabase/migrations/20261204000000_ekklesia_expenses_accounting.sql',
+          'supabase/migrations/20261205123547_ekklesia_expenses_accounting.sql',
           'tests/local-postgres/ekklesia-expenses-check.sql',
         ],
       },
