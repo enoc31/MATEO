@@ -6,14 +6,22 @@ export const dynamic = 'force-dynamic';
 
 const readRoles = new Set([
   'admin_iglesia',
+  'administrador',
   'tesorero',
   'lider_ministerio',
   'pastor',
   'auditor_iglesia',
+  'auditor',
   'super_admin',
 ]);
 
-const registerRoles = new Set(['admin_iglesia', 'tesorero', 'lider_ministerio', 'super_admin']);
+const registerRoles = new Set([
+  'admin_iglesia',
+  'administrador',
+  'tesorero',
+  'lider_ministerio',
+  'super_admin',
+]);
 
 export async function GET(request: Request): Promise<Response> {
   const auth = await authenticatedTenant(request, readRoles);

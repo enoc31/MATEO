@@ -1198,7 +1198,12 @@ export const ekklesiaExpensesApi = {
       return { gasto, asiento: null };
     }
 
-    if (role !== 'tesorero' && role !== 'admin_iglesia' && role !== 'super_admin') {
+    if (
+      role !== 'tesorero' &&
+      role !== 'admin_iglesia' &&
+      role !== 'administrador' &&
+      role !== 'super_admin'
+    ) {
       throw new Error('No autorizado para registrar gastos.');
     }
 
