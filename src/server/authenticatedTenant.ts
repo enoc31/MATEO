@@ -3,6 +3,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 type TenantAuth =
   { response: Response } | { supabase: SupabaseClient; userId: string; ongId: string };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Authenticate with the user's token so PostgreSQL continues to enforce RLS. */
 export async function authenticatedTenant(
   request: Request,
@@ -30,16 +32,22 @@ export async function authenticatedTenant(
       .select('ong_id, rol, aprobado')
       .eq('id', auth.user.id)
       .single();
+    const requestedOngId = request.headers.get('x-ong-id')?.trim() || '';
+    const resolvedOngId =
+      profile?.rol === 'super_admin'
+        ? profile.ong_id || (UUID_RE.test(requestedOngId) ? requestedOngId : null)
+        : (profile?.ong_id ?? null);
     if (
       profileError ||
       !profile ||
-      !profile.ong_id ||
+      !resolvedOngId ||
       !allowedRoles.has(profile.rol) ||
-      (profile.aprobado === false && !['administrador', 'admin_iglesia'].includes(profile.rol))
+      (profile.aprobado === false &&
+        !['administrador', 'admin_iglesia', 'super_admin'].includes(profile.rol))
     ) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
-    return { supabase, userId: auth.user.id, ongId: profile.ong_id };
+    return { supabase, userId: auth.user.id, ongId: resolvedOngId };
   } catch {
     return {
       response: Response.json(
