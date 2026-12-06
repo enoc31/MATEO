@@ -196,7 +196,7 @@ BEGIN
   BEGIN
     PERFORM public.firmar_gasto_v2('gasto_directo', v_gasto_id);
     RAISE EXCEPTION 'Same user signing twice should fail';
-  EXCEPTION WHEN raise_exception THEN NULL;
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   -- Switch to Pastor for 2nd signature -> emits OP & compromises budget
