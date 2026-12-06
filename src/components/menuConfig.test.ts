@@ -113,7 +113,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
     ]);
 
     expect(modules.find((m) => m.id === 'tesoreria')?.defaultTo).toBe('/app/reconciliation');
-    expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/finance');
+    expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/ingresos-gastos');
     expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/audit');
     expect(modules.find((m) => m.id === 'comunidad')?.defaultTo).toBe('/app/miembros');
     expect(modules.find((m) => m.id === 'configuracion')?.defaultTo).toBe('/app/organization');
@@ -126,11 +126,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
     const ingresosGastos = modules.find((m) => m.id === 'ingresos-gastos');
 
     expect(ingresosGastos).toBeDefined();
-    expect(ingresosGastos?.submodules.map((s) => s.id)).toEqual([
-      'expenses',
-      'requisitions',
-      'field-entry',
-    ]);
+    expect(ingresosGastos?.submodules.map((s) => s.id)).toEqual(['expenses', 'registrar-gasto']);
     expect(ingresosGastos?.defaultTo).toBe('/app/expenses');
   });
 

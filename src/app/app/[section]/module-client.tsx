@@ -323,6 +323,39 @@ const modules: Record<
       })),
     ),
   },
+  'ingresos-gastos': {
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'lider_ministerio',
+      'director',
+      'auditor',
+    ],
+    component: lazy(() =>
+      import('../../../features/expenses/IngresosGastosDashboardPage').then((m) => ({
+        default: m.IngresosGastosDashboardPage,
+      })),
+    ),
+  },
+  'registrar-gasto': {
+    roles: ['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio'],
+    component: lazy(() =>
+      import('../../../features/expenses/EkklesiaRegisterExpensePage').then((m) => ({
+        default: m.EkklesiaRegisterExpensePage,
+      })),
+    ),
+  },
+  'configuracion-gastos': {
+    roles: ['administrador', 'admin_iglesia', 'tesorero'],
+    component: lazy(() =>
+      import('../../../features/expenses/EkklesiaExpensesConfigPage').then((m) => ({
+        default: m.EkklesiaExpensesConfigPage,
+      })),
+    ),
+  },
   organization: {
     roles: [
       'administrador',

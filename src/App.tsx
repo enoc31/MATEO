@@ -137,6 +137,21 @@ const ExpensesHub = lazy(() =>
     default: module.ExpensesHub,
   })),
 );
+const EkklesiaRegisterExpensePage = lazy(() =>
+  import('./features/expenses/EkklesiaRegisterExpensePage').then((module) => ({
+    default: module.EkklesiaRegisterExpensePage,
+  })),
+);
+const EkklesiaExpensesConfigPage = lazy(() =>
+  import('./features/expenses/EkklesiaExpensesConfigPage').then((module) => ({
+    default: module.EkklesiaExpensesConfigPage,
+  })),
+);
+const IngresosGastosDashboardPage = lazy(() =>
+  import('./features/expenses/IngresosGastosDashboardPage').then((module) => ({
+    default: module.IngresosGastosDashboardPage,
+  })),
+);
 const PublicContributionForm = lazy(() =>
   import('./features/finance/PublicContributionForm').then((module) => ({
     default: module.PublicContributionForm,
@@ -484,6 +499,42 @@ const MainAppContent: React.FC = () => {
                 'auditor',
               ]}
               element={<ExpensesHub />}
+            />
+          }
+        />
+        <Route
+          path="ingresos-gastos"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'lider_ministerio',
+                'director',
+                'auditor',
+              ]}
+              element={<IngresosGastosDashboardPage />}
+            />
+          }
+        />
+        <Route
+          path="registrar-gasto"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio']}
+              element={<EkklesiaRegisterExpensePage />}
+            />
+          }
+        />
+        <Route
+          path="configuracion-gastos"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero']}
+              element={<EkklesiaExpensesConfigPage />}
             />
           }
         />

@@ -43,7 +43,7 @@ const AGENTS_REGISTRY = [
     description:
       'Gestor automatizado de notificaciones y comunicaciones por correo a miembros, pastores y administradores.',
     keyFunctions: [
-      'Automatización y orquestación de Supabase Edge Functions (`notify-registration`, `notify-approval`, `notify-invitation`).',
+      'Automatización y orquestación de Supabase Edge Functions (`notify-registration`, `notify-approval`, `notify-invitation`, `notify-expense-signature`).',
       'Despacho automático de notificaciones de bienvenida y registro cuando se postula un nuevo miembro.',
       'Envío de alertas en tiempo real sobre la aprobación de solicitudes benéficas y confirmación de donaciones.',
       'Generación y distribución de enlaces seguros de invitación para pastores, líderes y auditores.',
