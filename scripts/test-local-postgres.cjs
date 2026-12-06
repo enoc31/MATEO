@@ -48,6 +48,19 @@ async function main() {
           'tests/local-postgres/ekklesia-expenses-check.sql',
         ],
       },
+      {
+        name: 'ekklesia-expenses-v2-workflow',
+        db: 'ekklesia_v2_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/ekklesia-expenses-setup.sql',
+          'supabase/migrations/20261122000000_ekklesia_expenses_accounting.sql',
+          'supabase/migrations/20261122000100_ekklesia_allow_admin_roles.sql',
+          'supabase/migrations/20261122000200_ekklesia_super_admin_tenant_resolution.sql',
+          'supabase/migrations/20261122010000_ekklesia_expenses_v2_workflow.sql',
+          'tests/local-postgres/ekklesia-expenses-v2-check.sql',
+        ],
+      },
     ];
 
     for (const suite of suites) {

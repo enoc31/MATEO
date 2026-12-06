@@ -49,5 +49,10 @@ CREATE TABLE IF NOT EXISTS public.cuentas_receptoras_iglesia (
   created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW())
 );
 
+CREATE TABLE IF NOT EXISTS public.beneficiarios (
+  id TEXT PRIMARY KEY,
+  ong_id UUID NOT NULL REFERENCES public.ongs(id) ON DELETE CASCADE
+);
+
 GRANT USAGE ON SCHEMA public, auth TO authenticated;
-GRANT SELECT ON public.ongs, public.usuarios_perfiles, public.cuentas_receptoras_iglesia TO authenticated;
+GRANT SELECT ON public.ongs, public.usuarios_perfiles, public.cuentas_receptoras_iglesia, public.beneficiarios TO authenticated;
