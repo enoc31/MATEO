@@ -34,6 +34,7 @@ type MockProfile = {
   id: string;
   ong_id: string;
   rol: string;
+  roles: string[];
   aprobado: boolean;
   email: string;
   nombre_completo: string;
@@ -70,6 +71,7 @@ const setupMocks = (
       id: 'user-1',
       ong_id: userOngId,
       rol: 'administrador',
+      roles: ['administrador'],
       aprobado: true,
       email: 'test@test.com',
       nombre_completo: 'Test User',
