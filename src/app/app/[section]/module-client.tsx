@@ -340,6 +340,46 @@ const modules: Record<
       })),
     ),
   },
+  tesoreria: {
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'auditor',
+      'director',
+    ],
+    component: lazy(() =>
+      import('../../../features/treasury/TesoreriaDashboardPage').then((m) => ({
+        default: m.TesoreriaDashboardPage,
+      })),
+    ),
+  },
+  'pagos-pendientes': {
+    roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+    component: lazy(() =>
+      import('../../../features/treasury/PagosPendientesPage').then((m) => ({
+        default: m.PagosPendientesPage,
+      })),
+    ),
+  },
+  anticipos: {
+    roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+    component: lazy(() =>
+      import('../../../features/treasury/AnticiposPage').then((m) => ({
+        default: m.AnticiposPage,
+      })),
+    ),
+  },
+  'cuentas-pago': {
+    roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+    component: lazy(() =>
+      import('../../../features/treasury/CuentasPagoPage').then((m) => ({
+        default: m.CuentasPagoPage,
+      })),
+    ),
+  },
   'registrar-gasto': {
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio'],
     component: lazy(() =>

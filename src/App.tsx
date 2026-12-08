@@ -152,6 +152,26 @@ const IngresosGastosDashboardPage = lazy(() =>
     default: module.IngresosGastosDashboardPage,
   })),
 );
+const TesoreriaDashboardPage = lazy(() =>
+  import('./features/treasury/TesoreriaDashboardPage').then((module) => ({
+    default: module.TesoreriaDashboardPage,
+  })),
+);
+const PagosPendientesPage = lazy(() =>
+  import('./features/treasury/PagosPendientesPage').then((module) => ({
+    default: module.PagosPendientesPage,
+  })),
+);
+const AnticiposPage = lazy(() =>
+  import('./features/treasury/AnticiposPage').then((module) => ({
+    default: module.AnticiposPage,
+  })),
+);
+const CuentasPagoPage = lazy(() =>
+  import('./features/treasury/CuentasPagoPage').then((module) => ({
+    default: module.CuentasPagoPage,
+  })),
+);
 const PublicContributionForm = lazy(() =>
   import('./features/finance/PublicContributionForm').then((module) => ({
     default: module.PublicContributionForm,
@@ -535,6 +555,50 @@ const MainAppContent: React.FC = () => {
             <ProtectedRoute
               allowedRoles={['administrador', 'admin_iglesia', 'tesorero']}
               element={<EkklesiaExpensesConfigPage />}
+            />
+          }
+        />
+        <Route
+          path="tesoreria"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'auditor',
+                'director',
+              ]}
+              element={<TesoreriaDashboardPage />}
+            />
+          }
+        />
+        <Route
+          path="pagos-pendientes"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<PagosPendientesPage />}
+            />
+          }
+        />
+        <Route
+          path="anticipos"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<AnticiposPage />}
+            />
+          }
+        />
+        <Route
+          path="cuentas-pago"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<CuentasPagoPage />}
             />
           }
         />

@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   calculatePartidaBudgetImpact,
   computeV2AmountUsd,
+  parseApplyAdvanceV2Command,
   parseCorrectExpenseV2Command,
+  parseCreateAdvanceV2Command,
   parseDirectExpenseV2Command,
   parseEditNonAccountingV2Command,
   parseEmitOpFromRequestV2Command,
+  parseExecutePayOpV2Command,
   parseLeaderRequestV2Command,
   parseRejectRequestV2Command,
+  parseReturnAdvanceV2Command,
+  parseReversePayV2Command,
   parseSignExpenseV2Command,
   type PresupuestoPartidaV2,
 } from './ekklesiaV2Types';
@@ -157,5 +162,89 @@ describe('ekklesiaV2Types', () => {
     const reject = parseRejectRequestV2Command({ motivo: 'Factura ilegible' });
     expect(reject.motivo).toBe('Factura ilegible');
     expect(() => parseRejectRequestV2Command({ motivo: '  ' })).toThrow(/motivo/i);
+  });
+
+  it('parses treasury payment, reverse, and advance commands with strict validation', () => {
+    const pay = parseExecutePayOpV2Command({
+      fecha_pago: '2026-12-06',
+      cuenta_pago_id: ID_CUENTA,
+      aplicaciones: [
+        { orden_pago_id: ID_GASTO, monto_aplicado_usd: 50 },
+        { orden_pago_id: ID_TIPO, monto_aplicado_usd: 25.5 },
+      ],
+      tasa_bcv_pago: 52.5,
+      referencia_bancaria: 'TRF-9001',
+      monto_pagado_moneda: 3963.75,
+    });
+    expect(pay.aplicaciones).toHaveLength(2);
+    expect(pay.referencia_bancaria).toBe('TRF-9001');
+
+    expect(() =>
+      parseExecutePayOpV2Command({
+        fecha_pago: '2026-12-06',
+        cuenta_pago_id: ID_CUENTA,
+        aplicaciones: [{ orden_pago_id: ID_GASTO, monto_aplicado_usd: 50 }],
+      }),
+    ).toThrow(/referencia bancaria o el número de comprobante/i);
+
+    expect(() =>
+      parseExecutePayOpV2Command({
+        fecha_pago: '2026-12-06',
+        cuenta_pago_id: ID_CUENTA,
+        aplicaciones: [
+          { orden_pago_id: ID_GASTO, monto_aplicado_usd: 10 },
+          { orden_pago_id: ID_GASTO, monto_aplicado_usd: 20 },
+        ],
+        referencia_bancaria: 'TRF-DUP',
+      }),
+    ).toThrow(/duplicada/i);
+
+    const rev = parseReversePayV2Command({ motivo: 'Transferencia rechazada por banco' });
+    expect(rev.motivo).toBe('Transferencia rechazada por banco');
+    expect(() => parseReversePayV2Command({ motivo: '' })).toThrow(/motivo/i);
+
+    const adv = parseCreateAdvanceV2Command({
+      fecha: '2026-12-06',
+      descripcion: 'Anticipo para pintura del templo',
+      tercero_id: ID_TIPO,
+      partida_id: ID_PARTIDA,
+      cuenta_pago_id: ID_CUENTA,
+      moneda_original: 'VES',
+      monto_original: 5250,
+      tasa_bcv: 52.5,
+      comprobante_caja: 'CAJ-001',
+    });
+    expect(adv.comprobante_caja).toBe('CAJ-001');
+    expect(() =>
+      parseCreateAdvanceV2Command({
+        fecha: '2026-12-06',
+        descripcion: 'Sin tasa VES',
+        tercero_id: ID_TIPO,
+        partida_id: ID_PARTIDA,
+        cuenta_pago_id: ID_CUENTA,
+        moneda_original: 'VES',
+        monto_original: 5250,
+        comprobante_caja: 'CAJ-001',
+      }),
+    ).toThrow(/tasa BCV/i);
+
+    const applyAdv = parseApplyAdvanceV2Command({
+      fecha: '2026-12-07',
+      aplicaciones: [{ orden_pago_id: ID_GASTO, monto_aplicado_usd: 40 }],
+    });
+    expect(applyAdv.aplicaciones[0].monto_aplicado_usd).toBe(40);
+
+    const retAdv = parseReturnAdvanceV2Command({
+      fecha: '2026-12-08',
+      cuenta_pago_id: ID_CUENTA,
+      referencia_bancaria: 'DEP-442',
+    });
+    expect(retAdv.referencia_bancaria).toBe('DEP-442');
+    expect(() =>
+      parseReturnAdvanceV2Command({
+        fecha: '2026-12-08',
+        cuenta_pago_id: ID_CUENTA,
+      }),
+    ).toThrow(/referencia bancaria o el número de comprobante/i);
   });
 });
