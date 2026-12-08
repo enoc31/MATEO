@@ -168,22 +168,6 @@ const getOngMenuItems = (): MenuItemConfig[] => [
  */
 const getEkklesiaMenuItems = (): MenuItemConfig[] => [
   {
-    id: 'dashboard',
-    label: 'Tablero General',
-    iconName: 'LayoutDashboard',
-    color: '#714B67',
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-      'donante',
-    ],
-  },
-  {
     id: 'organization',
     label: 'Perfil de la Iglesia',
     iconName: 'Building',
@@ -220,14 +204,6 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
     ],
   },
   {
-    id: 'jornadas',
-    label: 'Estructura y Ministerios',
-    iconName: 'CalendarDays',
-    color: '#F59E0B',
-    roles: ['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador'],
-    disabled: true,
-  },
-  {
     id: 'finance',
     label: 'Ingresos',
     iconName: 'Wallet',
@@ -258,22 +234,6 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
       'director',
       'auditor',
     ],
-  },
-  {
-    id: 'budgets',
-    label: 'Presupuesto',
-    iconName: 'PieChart',
-    color: '#EF4444',
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-    ],
-    disabled: true,
   },
   {
     id: 'accounting',
@@ -359,26 +319,6 @@ const ALL_ONG_ROLES = [
 ];
 
 const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
-  {
-    id: 'dashboard',
-    label: 'Tablero',
-    iconName: 'LayoutDashboard',
-    color: '#714B67',
-    section: 'principal',
-    to: '/app/dashboard',
-    matchPaths: ['dashboard'],
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-      'donante',
-    ],
-    submodules: [],
-  },
   {
     id: 'tesoreria',
     label: 'Tesorería',
@@ -548,14 +488,6 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia', 'auditor'],
     submodules: [
       {
-        id: 'audit',
-        label: 'Estados Financieros (EEFF)',
-        to: '/app/audit',
-        iconName: 'Search',
-        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia', 'auditor'],
-        matchPaths: ['audit', 'audit-detail'],
-      },
-      {
         id: 'accounting-hub',
         label: 'Panel Contable',
         to: '/app/accounting',
@@ -564,26 +496,6 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
         matchPaths: ['accounting'],
       },
     ],
-  },
-  {
-    id: 'budgets',
-    label: 'Presupuesto',
-    iconName: 'PieChart',
-    color: '#EF4444',
-    section: 'operacion',
-    to: '/app/budgets',
-    matchPaths: ['budgets', 'catalog', 'create-project', 'budget-wizard', 'project-partidas'],
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-    ],
-    disabled: true,
-    submodules: [],
   },
   {
     id: 'comunidad',
@@ -619,15 +531,6 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
           'auxiliar_campo',
         ],
         matchPaths: ['miembros'],
-      },
-      {
-        id: 'jornadas',
-        label: 'Estructura y Ministerios',
-        to: '/app/jornadas',
-        iconName: 'CalendarDays',
-        roles: ['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador'],
-        matchPaths: ['jornadas'],
-        disabled: true,
       },
       {
         id: 'calendar',

@@ -10,14 +10,15 @@ const labels = (tipo?: 'ong' | 'ekklesia') => getMenuItems(tipo).map((item) => i
 const ids = (tipo?: 'ong' | 'ekklesia') => getMenuItems(tipo).map((item) => item.id);
 
 describe('menuConfig — menú de Mateo Ekklesia', () => {
-  it('incluye los 6 módulos del MVP definidos por Maurice', () => {
+  it('incluye los módulos operativos de Mateo Ekklesia y retira el flujo ONG', () => {
     const menu = labels('ekklesia');
     expect(menu).toContain('Perfil de la Iglesia'); // Registro de la iglesia
     expect(menu).toContain('Miembros y Comunidad');
-    expect(menu).toContain('Estructura y Ministerios');
     expect(menu).toContain('Inventario');
-    expect(menu).toContain('Presupuesto');
     expect(menu).toContain('Calendario');
+    expect(menu).not.toContain('Estructura y Ministerios');
+    expect(menu).not.toContain('Presupuesto');
+    expect(menu).not.toContain('Tablero General');
   });
 
   it('incluye los módulos separados Ingresos, Gastos y Contabilidad', () => {
@@ -27,7 +28,7 @@ describe('menuConfig — menú de Mateo Ekklesia', () => {
     expect(menu).toContain('Contabilidad');
   });
 
-  it('no muestra como módulos sueltos los que se integraron en otros', () => {
+  it('no muestra como módulos sueltos ni legados de ONG en Ekklesia', () => {
     const menu = ids('ekklesia');
     for (const merged of [
       'incomes',
@@ -36,6 +37,9 @@ describe('menuConfig — menú de Mateo Ekklesia', () => {
       'reconciliation',
       'audit',
       'catalog',
+      'budgets',
+      'jornadas',
+      'dashboard',
     ]) {
       expect(menu).not.toContain(merged);
     }
@@ -43,21 +47,14 @@ describe('menuConfig — menú de Mateo Ekklesia', () => {
 
   it('marca como deshabilitados los módulos planteados pero incompletos', () => {
     const items = getMenuItems('ekklesia');
-    for (const id of ['inventory', 'calendar', 'jornadas', 'budgets']) {
+    for (const id of ['inventory', 'calendar']) {
       expect(items.find((item) => item.id === id)?.disabled).toBe(true);
     }
   });
 
   it('deja habilitados los módulos que ya funcionan', () => {
     const items = getMenuItems('ekklesia');
-    for (const id of [
-      'dashboard',
-      'organization',
-      'miembros',
-      'finance',
-      'expenses',
-      'accounting',
-    ]) {
+    for (const id of ['organization', 'miembros', 'finance', 'expenses', 'accounting']) {
       expect(items.find((item) => item.id === id)?.disabled).toBeFalsy();
     }
   });
@@ -102,11 +99,9 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
     const moduleLabels = modules.map((m) => m.label);
 
     expect(moduleLabels).toEqual([
-      'Tablero',
       'Tesorería',
       'Ingresos y Gastos',
       'Contabilidad',
-      'Presupuesto',
       'Comunidad',
       'Inventario',
       'Configuración',
@@ -122,10 +117,18 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
       'Efectivo',
     ]);
     expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/ingresos-gastos');
-    expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/audit');
+    expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/accounting');
+    expect(modules.find((m) => m.id === 'accounting')?.submodules.map((s) => s.id)).toEqual([
+      'accounting-hub',
+    ]);
     expect(modules.find((m) => m.id === 'comunidad')?.defaultTo).toBe('/app/miembros');
+    expect(modules.find((m) => m.id === 'comunidad')?.submodules.map((s) => s.id)).toEqual([
+      'miembros',
+      'calendar',
+    ]);
     expect(modules.find((m) => m.id === 'configuracion')?.defaultTo).toBe('/app/organization');
-    expect(modules.find((m) => m.id === 'budgets')?.isDisabled).toBe(true);
+    expect(modules.find((m) => m.id === 'budgets')).toBeUndefined();
+    expect(modules.find((m) => m.id === 'dashboard')).toBeUndefined();
     expect(modules.find((m) => m.id === 'inventory')?.isDisabled).toBe(true);
   });
 

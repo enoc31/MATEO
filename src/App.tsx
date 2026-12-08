@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Hourglass, Megaphone, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './components/NotificationProvider';
@@ -193,7 +193,7 @@ const SaasUsers = lazy(() =>
 );
 
 const MainAppContent: React.FC = () => {
-  const { profile, user, loading, logout, refreshProfile } = useAuth();
+  const { profile, activeOng, user, loading, logout, refreshProfile } = useAuth();
 
   if (loading) {
     return (
@@ -272,6 +272,32 @@ const MainAppContent: React.FC = () => {
     return <AccessDenied />;
   };
 
+  const OngOnlyRoute = ({ element }: { element: React.ReactNode }) => {
+    if (activeOng?.tipo_organizacion === 'ekklesia') {
+      return (
+        <div
+          className="card text-center"
+          style={{ textAlign: 'center', padding: '3rem', marginTop: '2rem' }}
+        >
+          <ShieldAlert size={48} color="#d97706" strokeWidth={1.5} />
+          <h3 style={{ color: 'var(--primary)', marginTop: '1rem', fontWeight: 700 }}>
+            Módulo no disponible para Mateo Ekklesia
+          </h3>
+          <p style={{ opacity: 0.85, fontSize: '0.92rem', marginTop: '0.5rem' }}>
+            Esta sección pertenece al flujo legado de ONG y está deshabilitada para organizaciones
+            tipo Ekklesia.
+          </p>
+          <div style={{ marginTop: '1.25rem' }}>
+            <Link to="/app/ingresos-gastos" className="btn btn-primary">
+              Ir a Ingresos y Gastos
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    return <>{element}</>;
+  };
+
   const renderContentWithSuspense = () => (
     <Suspense fallback={<SkeletonPageLoader />}>
       <Routes>
@@ -282,18 +308,22 @@ const MainAppContent: React.FC = () => {
         <Route
           path="dashboard"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'auditor',
-                'director',
-                'donante',
-              ]}
-              element={<Dashboard />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'auditor',
+                    'director',
+                    'donante',
+                  ]}
+                  element={<Dashboard />}
+                />
+              }
             />
           }
         />
@@ -309,49 +339,61 @@ const MainAppContent: React.FC = () => {
         <Route
           path="audit"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'auditor_iglesia',
-                'auditor',
-              ]}
-              element={<Audit />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'auditor_iglesia',
+                    'auditor',
+                  ]}
+                  element={<Audit />}
+                />
+              }
             />
           }
         />
         <Route
           path="budgets"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'auditor',
-                'director',
-              ]}
-              element={<BudgetsAndReports />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'auditor',
+                    'director',
+                  ]}
+                  element={<BudgetsAndReports />}
+                />
+              }
             />
           }
         />
         <Route
           path="field-entry"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'lider_ministerio',
-                'coordinador',
-                'director',
-              ]}
-              element={<MobileEntry />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'lider_ministerio',
+                    'coordinador',
+                    'director',
+                  ]}
+                  element={<MobileEntry />}
+                />
+              }
             />
           }
         />
@@ -377,26 +419,40 @@ const MainAppContent: React.FC = () => {
         <Route
           path="jornadas"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador']}
-              element={<JornadasManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'pastor',
+                    'director',
+                    'coordinador',
+                  ]}
+                  element={<JornadasManager />}
+                />
+              }
             />
           }
         />
         <Route
           path="requisitions"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'lider_ministerio',
-                'coordinador',
-                'director',
-              ]}
-              element={<RequisitionsManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'lider_ministerio',
+                    'coordinador',
+                    'director',
+                  ]}
+                  element={<RequisitionsManager />}
+                />
+              }
             />
           }
         />
@@ -412,17 +468,21 @@ const MainAppContent: React.FC = () => {
         <Route
           path="incomes"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'director',
-                'auditor',
-              ]}
-              element={<IncomesManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'director',
+                    'auditor',
+                  ]}
+                  element={<IncomesManager />}
+                />
+              }
             />
           }
         />
@@ -438,9 +498,13 @@ const MainAppContent: React.FC = () => {
         <Route
           path="catalog"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'director']}
-              element={<CustomCatalogManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={['administrador', 'admin_iglesia', 'director']}
+                  element={<CustomCatalogManager />}
+                />
+              }
             />
           }
         />
@@ -456,9 +520,13 @@ const MainAppContent: React.FC = () => {
         <Route
           path="create-project"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'director']}
-              element={<CreateProjectPage />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={['administrador', 'admin_iglesia', 'director']}
+                  element={<CreateProjectPage />}
+                />
+              }
             />
           }
         />
@@ -639,17 +707,21 @@ const MainAppContent: React.FC = () => {
           }
         />
         <Route path="importar-extracto" element={<ImportBankStatement />} />
-        <Route path="audit-detail" element={<AuditDetail />} />
+        <Route path="audit-detail" element={<OngOnlyRoute element={<AuditDetail />} />} />
         <Route
           path="budget-wizard"
           element={
-            <BudgetWizard
-              isOpen={true}
-              onClose={() => window.history.back()}
-              onSuccess={() => {
-                alert('Presupuesto guardado exitosamente.');
-                window.history.back();
-              }}
+            <OngOnlyRoute
+              element={
+                <BudgetWizard
+                  isOpen={true}
+                  onClose={() => window.history.back()}
+                  onSuccess={() => {
+                    alert('Presupuesto guardado exitosamente.');
+                    window.history.back();
+                  }}
+                />
+              }
             />
           }
         />

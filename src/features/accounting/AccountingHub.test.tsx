@@ -11,7 +11,10 @@ vi.mock('../../supabaseConfig', () => ({
 }));
 
 import { AccountingHubContent } from './AccountingHub';
+import { JournalLedgerTab } from './JournalLedgerTab';
 import { ekklesiaExpensesApi } from '../../services/ekklesiaExpensesApi';
+import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+import type { AsientoContable } from '../../services/ekklesiaAccountingTypes';
 
 describe('AccountingHub (Mateo Ekklesia)', () => {
   beforeEach(() => {
@@ -163,5 +166,155 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Presupuesto Ekklesia/i }));
     expect(screen.queryByRole('button', { name: /Asignar Presupuesto/i })).not.toBeInTheDocument();
+  });
+
+  it('shows 4 budget figures (Asignado, Comprometido, Ejecutado, Disponible) and creates partida budget', async () => {
+    const overview = await ekklesiaV2Api.getOverview('ong-sim');
+    const partida = overview.partidas[0];
+    const cajaCuenta =
+      overview.cuentas_pago.find((c) => c.tipo === 'caja') ?? overview.cuentas_pago[0];
+
+    // Create an advance to generate Comprometido = 125
+    await ekklesiaV2Api.createAdvance(
+      {
+        fecha: new Date().toISOString().slice(0, 10),
+        tercero_id: overview.terceros[0].id,
+        partida_id: partida.id,
+        descripcion: 'Anticipo ayuda alimentaria',
+        moneda_original: 'USD',
+        monto_original: 125,
+        tasa_bcv: null,
+        cuenta_pago_id: cajaCuenta.id,
+        referencia_bancaria: cajaCuenta.tipo === 'banco' ? 'REF-125' : null,
+        comprobante_caja: cajaCuenta.tipo === 'caja' ? 'COMP-125' : null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' },
+    );
+
+    render(
+      <AccountingHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        tipoOrganizacion="ekklesia"
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Contabilidad y Presupuesto/i }),
+    ).toBeInTheDocument();
+    // Legacy EEFF button is hidden in Ekklesia
+    expect(screen.queryByRole('button', { name: /EEFF/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Presupuesto Ekklesia/i }));
+    expect(await screen.findByTestId('ekklesia-budgets-tab')).toBeInTheDocument();
+
+    // Verify 5 KPIs and 4 table columns
+    expect(screen.getByText(/TOTAL COMPROMETIDO \(USD\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Asignado' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Comprometido' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Ejecutado' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Disponible' })).toBeInTheDocument();
+    expect(screen.getAllByText(/125[.,]00/).length).toBeGreaterThanOrEqual(1);
+
+    // Create new partida budget
+    fireEvent.click(screen.getByRole('button', { name: /Asignar Presupuesto/i }));
+    expect(screen.getByLabelText(/Partida de Presupuesto/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Alabanza, Misiones/i), {
+      target: { value: 'Misiones' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('500.00'), {
+      target: { value: '750' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Presupuesto/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/Misiones/i)).toBeInTheDocument();
+  });
+
+  it('displays and filters anticipo, aplicacion_anticipo, and devolucion_anticipo journal entries', () => {
+    const asientos: AsientoContable[] = [
+      {
+        id: 'as-1',
+        ong_id: 'ong-sim',
+        numero_asiento: 10,
+        fecha: '2026-12-07',
+        descripcion: 'Entrega anticipo ANT-0001',
+        tipo: 'anticipo',
+        origen_tipo: 'anticipo_ekklesia',
+        origen_id: 'ant-1',
+        asiento_reversa_id: null,
+        estado: 'contabilizado',
+        creado_por: 'u-tes',
+        lineas: [
+          {
+            id: 'l1',
+            asiento_id: 'as-1',
+            ong_id: 'ong-sim',
+            cuenta_id: 'c1',
+            cuenta_codigo: '1.1.06',
+            cuenta_nombre: 'Anticipos',
+            descripcion: 'Anticipo',
+            debe: 200,
+            haber: 0,
+          },
+          {
+            id: 'l2',
+            asiento_id: 'as-1',
+            ong_id: 'ong-sim',
+            cuenta_id: 'c2',
+            cuenta_codigo: '1.1.01',
+            cuenta_nombre: 'Caja USD',
+            descripcion: 'Salida caja',
+            debe: 0,
+            haber: 200,
+          },
+        ],
+      },
+      {
+        id: 'as-2',
+        ong_id: 'ong-sim',
+        numero_asiento: 11,
+        fecha: '2026-12-07',
+        descripcion: 'Aplicación anticipo a OP-2026-00001',
+        tipo: 'aplicacion_anticipo',
+        origen_tipo: 'anticipo_ekklesia',
+        origen_id: 'ant-1',
+        asiento_reversa_id: null,
+        estado: 'contabilizado',
+        creado_por: 'u-tes',
+        lineas: [],
+      },
+      {
+        id: 'as-3',
+        ong_id: 'ong-sim',
+        numero_asiento: 12,
+        fecha: '2026-12-07',
+        descripcion: 'Devolución saldo anticipo ANT-0001',
+        tipo: 'devolucion_anticipo',
+        origen_tipo: 'anticipo_ekklesia',
+        origen_id: 'ant-1',
+        asiento_reversa_id: null,
+        estado: 'contabilizado',
+        creado_por: 'u-adm',
+        lineas: [],
+      },
+    ];
+
+    render(<JournalLedgerTab asientos={asientos} />);
+
+    expect(screen.getByText('Entrega anticipo ANT-0001')).toBeInTheDocument();
+    expect(screen.getByText('Aplicación anticipo a OP-2026-00001')).toBeInTheDocument();
+    expect(screen.getByText('Devolución saldo anticipo ANT-0001')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filtrar por tipo de asiento'), {
+      target: { value: 'devolucion_anticipo' },
+    });
+
+    expect(screen.queryByText('Entrega anticipo ANT-0001')).not.toBeInTheDocument();
+    expect(screen.getByText('Devolución saldo anticipo ANT-0001')).toBeInTheDocument();
   });
 });

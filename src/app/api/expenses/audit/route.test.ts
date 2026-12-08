@@ -53,4 +53,22 @@ describe('expense audit endpoint', () => {
       expect.objectContaining({ estado: 'aprobado', auditado_por: 'user-a' }),
     );
   });
+
+  it('blocks legacy ONG audit endpoint with 403 for ekklesia organizations', async () => {
+    mocks.auth.mockResolvedValue({
+      userId: 'user-a',
+      ongId: 'iglesia-a',
+      tipoOrganizacion: 'ekklesia',
+      supabase: { from: () => ({ update: mocks.update }) },
+    });
+
+    const response = await POST(
+      request({ expenseId, estado: 'aprobado', comentarios: '', auditorId: 'user-a' }),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Módulo legado de ONG deshabilitado para Mateo Ekklesia.',
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 });

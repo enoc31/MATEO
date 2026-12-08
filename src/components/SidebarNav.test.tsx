@@ -9,7 +9,7 @@ describe('SidebarNav', () => {
 
   const defaultProps = {
     visibleModules: ekklesiaModules,
-    activeModuleId: 'dashboard',
+    activeModuleId: 'ingresos-gastos',
     isPinned: true,
     onTogglePin: vi.fn(),
     isMobileMenuOpen: false,
@@ -32,11 +32,11 @@ describe('SidebarNav', () => {
     expect(screen.getByText('Gerardo Herrera')).toBeInTheDocument();
     expect(screen.getByText('ADMINISTRADOR')).toBeInTheDocument();
     expect(screen.getByText('Panel de Apps')).toBeInTheDocument();
-    expect(screen.getByText('Tablero')).toBeInTheDocument();
+    expect(screen.queryByText('Tablero')).not.toBeInTheDocument();
+    expect(screen.queryByText('Presupuesto')).not.toBeInTheDocument();
     expect(screen.getByText('Tesorería')).toBeInTheDocument();
     expect(screen.getByText('Ingresos y Gastos')).toBeInTheDocument();
     expect(screen.getByText('Contabilidad')).toBeInTheDocument();
-    expect(screen.getByText('Presupuesto')).toBeInTheDocument();
     expect(screen.getByText('Comunidad')).toBeInTheDocument();
     expect(screen.getByText('Inventario')).toBeInTheDocument();
     expect(screen.getByText('Configuración')).toBeInTheDocument();

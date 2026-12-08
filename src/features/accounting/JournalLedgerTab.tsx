@@ -18,7 +18,15 @@ const TIPO_LABEL: Record<AsientoTipo, string> = {
   pago_cxp: 'Pago CxP',
   reversa: 'Reversa',
   manual: 'Manual',
+  anticipo: 'Anticipo',
+  aplicacion_anticipo: 'Aplicación Anticipo',
+  devolucion_anticipo: 'Devolución Anticipo',
 };
+
+function getTipoPillClass(tipo: AsientoTipo): string {
+  if (tipo === 'reversa' || tipo === 'devolucion_anticipo') return 'mdt-pill--pending';
+  return 'mdt-pill--baptized';
+}
 
 export const JournalLedgerTab: React.FC<JournalLedgerTabProps> = ({ asientos }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -86,6 +94,9 @@ export const JournalLedgerTab: React.FC<JournalLedgerTabProps> = ({ asientos }) 
               <option value="todos">Todos los tipos</option>
               <option value="gasto">Gasto</option>
               <option value="pago_cxp">Pago CxP</option>
+              <option value="anticipo">Anticipo</option>
+              <option value="aplicacion_anticipo">Aplicación Anticipo</option>
+              <option value="devolucion_anticipo">Devolución Anticipo</option>
               <option value="reversa">Reversa</option>
               <option value="manual">Manual</option>
             </select>
@@ -203,9 +214,7 @@ export const JournalLedgerTab: React.FC<JournalLedgerTabProps> = ({ asientos }) 
                           </div>
                         </td>
                         <td>
-                          <span
-                            className={`mdt-pill ${asiento.tipo === 'reversa' ? 'mdt-pill--pending' : 'mdt-pill--baptized'}`}
-                          >
+                          <span className={`mdt-pill ${getTipoPillClass(asiento.tipo)}`}>
                             <span className="mdt-pill-dot" />
                             {TIPO_LABEL[asiento.tipo]}
                           </span>
