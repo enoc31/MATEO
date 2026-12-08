@@ -114,7 +114,7 @@ test.describe('Next.js migration contracts', () => {
       ['incomes', /Registro de Diezmos y Ofrendas/],
       ['budgets', /Presupuestos Modelo UNDG/],
       ['finance', /^Ingresos$/],
-      ['expenses', /^Gastos$/],
+      ['expenses', /Gastos y Órdenes de Pago/],
     ];
     for (const [path, title] of routes) {
       await page.goto(`/app/${path}`);

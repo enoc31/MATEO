@@ -68,7 +68,7 @@ describe('SidebarNav', () => {
     expect(tesoreriaLink).toHaveClass('active');
 
     const ingresosGastosLink = screen.getByRole('link', { name: 'Ingresos y Gastos' });
-    expect(ingresosGastosLink).toHaveAttribute('href', '/app/finance');
+    expect(ingresosGastosLink).toHaveAttribute('href', '/app/ingresos-gastos');
   });
 
   it('toggles collapse button and marks disabled modules as aria-disabled', () => {
