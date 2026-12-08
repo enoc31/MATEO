@@ -3,22 +3,24 @@
 -- crosses tenants.
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(24);
 
 -- -----------------------------------------------------------------------------
 -- Structure: the batch no longer asks the single role.
 -- -----------------------------------------------------------------------------
+CREATE TEMP TABLE lote_a (tablename NAME PRIMARY KEY) ON COMMIT DROP;
+INSERT INTO lote_a (tablename) VALUES
+  ('categorias_gasto'), ('categorias_ingreso'), ('comprobantes_gasto'),
+  ('cuentas_receptoras_iglesia'), ('donaciones'), ('invitaciones'), ('ongs'),
+  ('partidas_gasto'), ('reportes_aportes'), ('solicitudes_gasto'), ('tasas_bcv'),
+  ('usuarios_perfiles');
+
 SELECT is(
   (
     SELECT COUNT(*)::int
     FROM pg_policies
     WHERE schemaname = 'public'
-      AND tablename IN (
-        'categorias_gasto', 'categorias_ingreso', 'comprobantes_gasto',
-        'cuentas_receptoras_iglesia', 'donaciones', 'invitaciones', 'ongs',
-        'partidas_gasto', 'reportes_aportes', 'solicitudes_gasto', 'tasas_bcv',
-        'usuarios_perfiles'
-      )
+      AND tablename IN (SELECT tablename FROM lote_a)
       AND COALESCE(qual, '') || COALESCE(with_check, '') LIKE '%get_user_role%'
   ),
   0,
@@ -31,29 +33,27 @@ SELECT is(
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
-      AND p.proname IN ('aprobar_reporte_aporte', 'rechazar_reporte_aporte')
-      AND p.prosrc LIKE '%get_user_role%'
+      AND p.proname IN ('aprobar_reporte_aporte', 'rechazar_reporte_aporte', 'check_requisition_rules')
+      AND p.prosrc ~ '(get_user_role|up\.rol)'
   ),
   0,
-  'Approving and rejecting a contribution report no longer call get_user_role()'
+  'The report functions and the requisition validator check no longer read the single role'
 );
 
+-- Checked per expression. The exact AND/OR shape of each policy was verified
+-- against the previous definitions when this batch was written.
 SELECT is(
   (
     SELECT COUNT(*)::int
-    FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename IN (
-        'categorias_gasto', 'categorias_ingreso', 'comprobantes_gasto',
-        'cuentas_receptoras_iglesia', 'donaciones', 'invitaciones', 'ongs',
-        'partidas_gasto', 'reportes_aportes', 'solicitudes_gasto', 'tasas_bcv',
-        'usuarios_perfiles'
-      )
-      AND COALESCE(qual, '') || COALESCE(with_check, '') ~ 'has_(any_)?role'
-      AND COALESCE(qual, '') || COALESCE(with_check, '') NOT LIKE '%get_user_ong_id()%'
+    FROM pg_policies p
+    CROSS JOIN LATERAL (VALUES (p.qual), (p.with_check)) AS e(expr)
+    WHERE p.schemaname = 'public'
+      AND p.tablename IN (SELECT tablename FROM lote_a)
+      AND e.expr ~ 'has_(any_)?role'
+      AND e.expr NOT LIKE '%get_user_ong_id()%'
   ),
   0,
-  'Every role check of the batch stays bound to the Usuario''s tenant'
+  'Every policy expression of the batch that checks a role also checks the Usuario''s tenant'
 );
 
 -- -----------------------------------------------------------------------------
@@ -113,8 +113,29 @@ INSERT INTO public.invitaciones (id, ong_id, email, token) VALUES
    'invitado-b@example.test', 'has-role-86-b');
 
 INSERT INTO public.beneficiarios (id, ong_id, nombre, apellido) VALUES
-  ('a9000000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086', 'Miembro', 'A'),
-  ('b9000000-0000-0000-0000-000000000086', 'b1000000-0000-0000-0000-000000000086', 'Miembro', 'B');
+  ('a9000000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086', 'Persona', 'A'),
+  ('b9000000-0000-0000-0000-000000000086', 'b1000000-0000-0000-0000-000000000086', 'Persona', 'B');
+
+-- Two ONG requisitions of A (s1, s2) on a project line item, requested by a3.
+INSERT INTO public.categorias_gasto (id, ong_id, nombre) VALUES
+  ('ac000000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086', 'Operación A');
+INSERT INTO public.partidas_gasto (id, ong_id, categoria_id, codigo, nombre) VALUES
+  ('ad000000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086',
+   'ac000000-0000-0000-0000-000000000086', 'HR86', 'Materiales');
+INSERT INTO public.proyectos (id, ong_id, nombre) VALUES
+  ('ae000000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086', 'Proyecto A');
+INSERT INTO public.proyectos_partidas (ong_id, proyecto_id, partida_id) VALUES
+  ('a1000000-0000-0000-0000-000000000086', 'ae000000-0000-0000-0000-000000000086',
+   'ad000000-0000-0000-0000-000000000086');
+INSERT INTO public.solicitudes_gasto (
+  id, ong_id, solicitante_id, proyecto_id, partida_id, monto_solicitado, motivo
+) VALUES
+  ('af100000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086',
+   'a3000000-0000-0000-0000-000000000086', 'ae000000-0000-0000-0000-000000000086',
+   'ad000000-0000-0000-0000-000000000086', 50, 'Materiales s1'),
+  ('af200000-0000-0000-0000-000000000086', 'a1000000-0000-0000-0000-000000000086',
+   'a3000000-0000-0000-0000-000000000086', 'ae000000-0000-0000-0000-000000000086',
+   'ad000000-0000-0000-0000-000000000086', 60, 'Materiales s2');
 
 SET LOCAL ROLE authenticated;
 
@@ -182,7 +203,17 @@ SELECT throws_ok(
 SELECT results_eq(
   $$SELECT id FROM public.beneficiarios ORDER BY id$$,
   $$VALUES ('a9000000-0000-0000-0000-000000000086'::text)$$,
-  'Secretario + Tesorero sees the members of their Iglesia, and none of another'
+  'Secretario + Tesorero sees only the Personas of their Iglesia (tenant check only, no role)'
+);
+
+SELECT results_eq(
+  $$WITH changed AS (
+      UPDATE public.solicitudes_gasto
+      SET validador_1_id = auth.uid(), estado = 'pendiente_aprobacion_2'
+      WHERE id = 'af100000-0000-0000-0000-000000000086' RETURNING 1
+    ) SELECT COUNT(*)::int FROM changed$$,
+  $$VALUES (1)$$,
+  'Secretario + Tesorero approves an ONG requisition as first validator'
 );
 
 SELECT is(
@@ -234,6 +265,36 @@ SELECT results_eq(
     ) SELECT COUNT(*)::int FROM changed$$,
   $$VALUES (0)$$,
   'Tesorero + Administrador cannot edit a Usuario of another Iglesia'
+);
+
+-- The second approval re-checks the first validator (a2), whose role rows
+-- a4 cannot read: the check must not depend on the caller's visibility.
+SELECT results_eq(
+  $$WITH changed AS (
+      UPDATE public.solicitudes_gasto
+      SET validador_2_id = auth.uid(), estado = 'aprobada_ejecucion'
+      WHERE id = 'af100000-0000-0000-0000-000000000086' RETURNING 1
+    ) SELECT COUNT(*)::int FROM changed$$,
+  $$VALUES (1)$$,
+  'A second validator approves after a first validator who holds the role as a second role'
+);
+
+SELECT throws_ok(
+  $$UPDATE public.solicitudes_gasto
+    SET validador_1_id = 'a3000000-0000-0000-0000-000000000086'
+    WHERE id = 'af200000-0000-0000-0000-000000000086'$$,
+  'P0001',
+  'El primer validador debe tener rol Administrador, Director, Tesorero o Pastor.',
+  'A Secretario alone cannot be a requisition validator'
+);
+
+SELECT throws_ok(
+  $$UPDATE public.solicitudes_gasto
+    SET validador_1_id = 'b2000000-0000-0000-0000-000000000086'
+    WHERE id = 'af200000-0000-0000-0000-000000000086'$$,
+  'P0001',
+  'El primer validador debe tener rol Administrador, Director, Tesorero o Pastor.',
+  'A Tesorero of another Iglesia cannot be a requisition validator'
 );
 
 -- -----------------------------------------------------------------------------

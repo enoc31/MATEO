@@ -2,18 +2,24 @@
 -- Políticas a has_role, lote A de 2: base, finanzas e ingresos (#86, ADR 0005)
 -- =============================================================================
 -- Every policy and command function of this batch that asked the single role
--- through get_user_role() now asks the role table through has_any_role().
+-- through get_user_role() now asks the role table through has_any_role(), and
+-- the ONG requisition validator check reads the role table too.
 -- With one role per Usuario the behaviour is identical; with several, an action
 -- is allowed when at least one of the Usuario's roles allows it.
 --
 -- ALTER POLICY keeps each policy's name, command and target roles, and only
--- swaps its expressions. Every role check stays inside
--- `ong_id = get_user_ong_id() AND (…)`; none is joined to the tenant with OR.
+-- swaps its expressions. Each role check stays ANDed with the Usuario's tenant
+-- (`ong_id = get_user_ong_id()`, or `id = …` on ongs), never joined to it with
+-- OR. The one exception is the self-edit branch of upd_perfiles_aislamiento,
+-- which is bound to the Usuario's own row and checks the tenant inside has_role.
 --
--- The platform super admin is still resolved by is_super_admin(). The functions
--- below use it in place of `get_user_role() = 'super_admin'`.
---
--- Lote B (Ekklesia expenses and accounting) is #111.
+-- Not in this batch:
+-- - is_super_admin() still reads the single role: super admin is a platform
+--   role, not an Iglesia role, and moves with the contract step (#89). The
+--   report functions below use it in place of `get_user_role() = 'super_admin'`.
+-- - Pastor and Líder de ministerio keep their Iglesia-wide access here; their
+--   Alcance (ADR 0005) arrives with #102.
+-- - Lote B (Ekklesia expenses and accounting) is #111.
 -- =============================================================================
 
 SET lock_timeout = '5s';
@@ -613,6 +619,73 @@ REVOKE ALL ON FUNCTION public.aprobar_reporte_aporte(UUID, NUMERIC, UUID) FROM P
 GRANT EXECUTE ON FUNCTION public.aprobar_reporte_aporte(UUID, NUMERIC, UUID) TO authenticated;
 REVOKE ALL ON FUNCTION public.rechazar_reporte_aporte(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.rechazar_reporte_aporte(UUID, TEXT) TO authenticated;
+
+-- -----------------------------------------------------------------------------
+-- ONG requisitions: who may be a validator
+-- -----------------------------------------------------------------------------
+-- A validator must hold an approving role in the requisition's Iglesia or ONG.
+-- The second approval re-checks the first validator, whose role rows the
+-- second one cannot read (usuario_roles only shows a Usuario their own roles),
+-- so the check now runs as SECURITY DEFINER and states the tenant itself.
+-- Before, RLS on usuarios_perfiles limited it to the caller's tenant, which the
+-- policies already require to be the requisition's. A trigger function cannot
+-- be called on its own, so SECURITY DEFINER exposes nothing new.
+CREATE OR REPLACE FUNCTION public.check_requisition_rules()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  -- trg_set_ong_id fires after this trigger, so on INSERT ong_id may still be empty.
+  v_ong_id UUID := COALESCE(NEW.ong_id, public.get_user_ong_id());
+BEGIN
+  IF NEW.validador_1_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1
+      FROM public.usuario_roles ur
+      JOIN public.usuarios_perfiles up ON up.id = ur.usuario_id
+      WHERE ur.usuario_id = NEW.validador_1_id
+        AND up.ong_id = v_ong_id
+        AND ur.ong_id = up.ong_id
+        AND ur.rol::text IN ('administrador', 'director', 'admin_iglesia', 'tesorero', 'pastor')
+    ) THEN
+      RAISE EXCEPTION 'El primer validador debe tener rol Administrador, Director, Tesorero o Pastor.';
+    END IF;
+
+    IF NEW.validador_1_id = NEW.solicitante_id THEN
+      RAISE EXCEPTION 'El solicitante no puede aprobar su propia solicitud.';
+    END IF;
+  END IF;
+
+  IF NEW.validador_2_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1
+      FROM public.usuario_roles ur
+      JOIN public.usuarios_perfiles up ON up.id = ur.usuario_id
+      WHERE ur.usuario_id = NEW.validador_2_id
+        AND up.ong_id = v_ong_id
+        AND ur.ong_id = up.ong_id
+        AND ur.rol::text IN ('administrador', 'director', 'admin_iglesia', 'tesorero', 'pastor')
+    ) THEN
+      RAISE EXCEPTION 'El segundo validador debe tener rol Administrador, Director, Tesorero o Pastor.';
+    END IF;
+
+    IF NEW.validador_2_id = NEW.solicitante_id THEN
+      RAISE EXCEPTION 'El solicitante no puede aprobar su propia solicitud.';
+    END IF;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.estado = 'rechazada'::public.requisition_status
+       AND NEW.estado <> 'rechazada'::public.requisition_status THEN
+      RAISE EXCEPTION 'No se puede modificar el estado de una solicitud ya rechazada.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
 
 RESET lock_timeout;
 RESET statement_timeout;
