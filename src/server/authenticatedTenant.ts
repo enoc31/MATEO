@@ -1,7 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { loadUserRoles } from '../services/userRoles';
 
 type TenantAuth =
-  { response: Response } | { supabase: SupabaseClient; userId: string; ongId: string };
+  | { response: Response }
+  | { supabase: SupabaseClient; userId: string; ongId: string; roles: string[] };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,7 +49,8 @@ export async function authenticatedTenant(
     ) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
-    return { supabase, userId: auth.user.id, ongId: resolvedOngId };
+    const roles = await loadUserRoles<string>(supabase, auth.user.id, profile.rol);
+    return { supabase, userId: auth.user.id, ongId: resolvedOngId, roles };
   } catch {
     return {
       response: Response.json(

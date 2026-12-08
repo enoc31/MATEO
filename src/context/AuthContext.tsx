@@ -3,6 +3,8 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabaseClient';
 import { isSimulationMode } from '../services/api';
 import { checkAndSyncBCVRate } from '../utils/bcvSync';
+import { resolveUserRoles } from '../utils/rolePermissions';
+import { loadUserRoles } from '../services/userRoles';
 
 export type UserRole =
   | 'administrador'
@@ -23,11 +25,17 @@ export interface UserProfile {
   id: string;
   email: string;
   nombre_completo: string;
+  /** Single role, kept while the expand–contract to several roles is in progress. */
   rol: UserRole;
+  /** Every Rol de sistema of the Usuario in their Iglesia u ONG (always includes `rol`). */
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
 }
+
+/** A usuarios_perfiles row as stored, before the Roles de sistema are resolved. */
+type StoredProfile = Omit<UserProfile, 'roles'>;
 
 interface AuthContextType {
   user: User | null;
@@ -112,7 +120,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               .single();
 
             if (!upsertError && upsertedData) {
-              const insertedProfile = upsertedData as UserProfile;
+              const storedProfile = upsertedData as StoredProfile;
+              const insertedProfile: UserProfile = {
+                ...storedProfile,
+                roles: resolveUserRoles(storedProfile.rol, null),
+              };
               setProfile(insertedProfile);
               setAuthError(null);
               // Fetch active ONG for the newly created profile
@@ -142,7 +154,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setProfile(null);
           setActiveOng(null);
         } else {
-          let profileData = data as UserProfile;
+          let profileData = data as StoredProfile;
           const metaRol = currentUser.user_metadata?.rol;
           const isSuperAdminEmail =
             currentUser.email?.toLowerCase() === 'gerardoh31@gmail.com' ||
@@ -195,7 +207,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               .then();
           }
 
-          setProfile(profileData);
+          setProfile({
+            ...profileData,
+            roles: await loadUserRoles(supabase, currentUser.id, profileData.rol),
+          });
           setAuthError(null);
 
           // Fetch active ONG
@@ -225,7 +240,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}');
       const mockProfile = profiles[currentUser.id];
       if (mockProfile) {
-        const profileData = mockProfile as UserProfile;
+        const storedProfile = mockProfile as StoredProfile;
+        const profileData: UserProfile = {
+          ...storedProfile,
+          roles: resolveUserRoles(storedProfile.rol, null),
+        };
         setProfile(profileData);
         setActiveOng({
           id: profileData.ong_id || '11111111-1111-1111-1111-111111111111',

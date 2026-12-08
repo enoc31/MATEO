@@ -61,6 +61,18 @@ async function main() {
           'tests/local-postgres/ekklesia-expenses-v2-check.sql',
         ],
       },
+      {
+        name: 'usuario-roles-backfill',
+        db: 'usuario_roles_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/usuario-roles-setup.sql',
+          // Applied twice: the backfill must stay idempotent on re-runs.
+          'supabase/migrations/20261207000000_usuario_roles_expand.sql',
+          'supabase/migrations/20261207000000_usuario_roles_expand.sql',
+          'tests/local-postgres/usuario-roles-check.sql',
+        ],
+      },
     ];
 
     for (const suite of suites) {

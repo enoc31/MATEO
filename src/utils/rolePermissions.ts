@@ -104,6 +104,40 @@ export const MEMBER_FINANCE_VIEW_ROLES = [
   'auditor',
 ] as const;
 
+/** Anything that carries the Roles de sistema of a Usuario (profile, BFF tenant). */
+export interface RoleHolder {
+  roles: readonly string[];
+}
+
+/**
+ * The Roles de sistema of a Usuario: the rows of the role table plus the single
+ * role while it still exists (expand–contract, ADR 0005). If the table cannot be
+ * read, the single role alone keeps today's behaviour.
+ */
+export function resolveUserRoles<R extends string>(
+  singleRole: R,
+  rows: ReadonlyArray<{ rol: R }> | null | undefined,
+): R[] {
+  const roles: R[] = [singleRole];
+  for (const row of rows ?? []) {
+    if (!roles.includes(row.rol)) roles.push(row.rol);
+  }
+  return roles;
+}
+
+/** True when the Usuario holds at least one of the allowed Roles de sistema. */
+export function hasAnyRole(
+  holder: RoleHolder | null | undefined,
+  allowed: Iterable<string>,
+): boolean {
+  if (!holder) return false;
+  const held = new Set(holder.roles);
+  for (const role of allowed) {
+    if (held.has(role)) return true;
+  }
+  return false;
+}
+
 export interface RoleOption {
   value: string;
   label: string;
