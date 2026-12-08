@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import type { BankTransaction, ExpenseReceipt, TasaBCV, Donation } from '../../services/api';
+import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+import type { PagoEkklesia } from '../../services/ekklesiaV2Types';
 import {
   computeReconciliationSuggestions,
   resolveBcvRateForDate,
@@ -47,7 +49,7 @@ export interface ReconciliationItem {
   descripcion: string;
   fecha: string;
   transaccion_id: string | null;
-  reference_object: ExpenseReceipt | Donation;
+  reference_object: ExpenseReceipt | Donation | PagoEkklesia;
 }
 
 type ReconciliationTab = 'sugerencias' | 'manual' | 'historial';
@@ -90,11 +92,15 @@ export const Reconciliation: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [txList, expList, ratesList, donationList] = await Promise.all([
+      const [txList, expList, ratesList, donationList, v2Overview] = await Promise.all([
         api.getBankTransactions(),
         api.getExpenses(),
         api.getTasasBCV(),
         api.getDonations(),
+        ekklesiaV2Api.getOverview().catch((err) => {
+          console.warn('No se pudieron cargar pagos de Tesorería Ekklesia v2:', err);
+          return null;
+        }),
       ]);
 
       setAllTransactions(txList);
@@ -109,6 +115,23 @@ export const Reconciliation: React.FC = () => {
           fecha: e.fecha_gasto,
           transaccion_id: e.transaccion_id,
           reference_object: e,
+        }));
+
+      const mappedTreasuryPayments: ReconciliationItem[] = (v2Overview?.pagos ?? [])
+        .filter((p) => p.estado !== 'reversado' && Boolean(p.referencia_bancaria))
+        .map((p) => ({
+          id: p.id,
+          tipo: 'gasto',
+          monto: p.monto_pagado_usd ?? p.monto_usd,
+          monto_original: p.monto_pagado_moneda ?? p.monto_original,
+          moneda: p.moneda_pago ?? p.moneda_original,
+          tasa_bcv: p.tasa_bcv_pago,
+          referencia: p.referencia_bancaria ?? null,
+          actor: p.tercero_nombre ?? null,
+          descripcion: `[PAGO OP] ${p.codigo ?? ''} ${p.cuenta_pago_nombre ?? ''}`.trim(),
+          fecha: p.fecha_pago,
+          transaccion_id: null,
+          reference_object: p,
         }));
 
       const mappedDonations: ReconciliationItem[] = donationList
@@ -127,8 +150,8 @@ export const Reconciliation: React.FC = () => {
           reference_object: d,
         }));
 
-      const unified = [...mappedExpenses, ...mappedDonations].sort((a, b) =>
-        b.fecha.localeCompare(a.fecha),
+      const unified = [...mappedExpenses, ...mappedTreasuryPayments, ...mappedDonations].sort(
+        (a, b) => b.fecha.localeCompare(a.fecha),
       );
       setReconciliationItems(unified);
       setTasas(ratesList);

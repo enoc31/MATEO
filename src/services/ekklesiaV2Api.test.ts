@@ -246,4 +246,224 @@ describe('ekklesiaV2Api', () => {
       }),
     );
   });
+
+  it('executes multi-OP and partial payments with FX differential, reverses payment, and keeps reference blocked', async () => {
+    const overview = await ekklesiaV2Api.getOverview('ong-sim');
+    const tipo = overview.tipos_gasto[0];
+    const tercero = overview.terceros[0];
+    const bancoVes = overview.cuentas_pago.find((c) => c.tipo === 'banco' && c.moneda === 'VES');
+    expect(bancoVes).toBeDefined();
+
+    const op1Res = await ekklesiaV2Api.registerDirectExpense(
+      {
+        tipo_gasto_id: tipo.id,
+        partida_id: tipo.partida_id,
+        tercero_id: tercero.id,
+        tercero_nombre: tercero.nombre,
+        descripcion: 'OP 1 tesoreria',
+        moneda_original: 'USD',
+        monto_original: 100,
+        tasa_bcv: null,
+        fecha_gasto: '2026-12-06',
+        documento: validDoc,
+        pagar_ahora: false,
+        cuenta_pago_id: null,
+        referencia_pago: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+
+    const op2Res = await ekklesiaV2Api.registerDirectExpense(
+      {
+        tipo_gasto_id: tipo.id,
+        partida_id: tipo.partida_id,
+        tercero_id: tercero.id,
+        tercero_nombre: tercero.nombre,
+        descripcion: 'OP 2 tesoreria',
+        moneda_original: 'USD',
+        monto_original: 60,
+        tasa_bcv: null,
+        fecha_gasto: '2026-12-06',
+        documento: validDoc,
+        pagar_ahora: false,
+        cuenta_pago_id: null,
+        referencia_pago: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+
+    // Pay 100 from OP1 and partial 30 from OP2, with VES rate giving FX diff
+    const payRes = await ekklesiaV2Api.executePayOp(
+      {
+        fecha_pago: '2026-12-07',
+        cuenta_pago_id: bancoVes!.id,
+        aplicaciones: [
+          { orden_pago_id: op1Res.orden_pago.id, monto_aplicado_usd: 100 },
+          { orden_pago_id: op2Res.orden_pago.id, monto_aplicado_usd: 30 },
+        ],
+        tasa_bcv_pago: 50,
+        referencia_bancaria: 'TRF-UNICA-77',
+        comprobante_caja: null,
+        monto_pagado_moneda: 6600, // 6600 / 50 = 132 USD => +2 USD FX diff
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+
+    expect(payRes.diferencial_cambiario_usd).toBe(2);
+    expect(payRes.aplicaciones).toHaveLength(2);
+
+    const afterPay = await ekklesiaV2Api.getOverview('ong-sim');
+    const op1After = afterPay.ordenes_pago.find((o) => o.id === op1Res.orden_pago.id);
+    const op2After = afterPay.ordenes_pago.find((o) => o.id === op2Res.orden_pago.id);
+    expect(op1After?.estado).toBe('pagada');
+    expect(op2After?.estado).toBe('parcialmente_pagada');
+    expect(op2After?.saldo_pendiente_usd).toBe(30);
+
+    // Reverse payment
+    const revRes = await ekklesiaV2Api.reversePayment(
+      payRes.pago.id,
+      { motivo: 'Rechazo bancario' },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+    expect(revRes.pago.estado).toBe('reversado');
+
+    const afterRev = await ekklesiaV2Api.getOverview('ong-sim');
+    expect(afterRev.ordenes_pago.find((o) => o.id === op1Res.orden_pago.id)?.estado).toBe(
+      'emitida',
+    );
+    expect(
+      afterRev.ordenes_pago.find((o) => o.id === op2Res.orden_pago.id)?.saldo_pendiente_usd,
+    ).toBe(60);
+
+    // Reusing reference from reversed payment must stay blocked
+    await expect(
+      ekklesiaV2Api.executePayOp(
+        {
+          fecha_pago: '2026-12-08',
+          cuenta_pago_id: bancoVes!.id,
+          aplicaciones: [{ orden_pago_id: op1Res.orden_pago.id, monto_aplicado_usd: 50 }],
+          tasa_bcv_pago: 50,
+          referencia_bancaria: 'TRF-UNICA-77',
+          comprobante_caja: null,
+          monto_pagado_moneda: null,
+        },
+        { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      ),
+    ).rejects.toThrow(/ya fue utilizada/i);
+  });
+
+  it('manages advances lifecycle: create, apply across partidas, and admin-only return', async () => {
+    const overview = await ekklesiaV2Api.getOverview('ong-sim');
+    const partidaA = overview.partidas[0];
+    const partidaB = overview.partidas[1];
+    const tipoB =
+      overview.tipos_gasto.find((t) => t.partida_id === partidaB.id) ?? overview.tipos_gasto[0];
+    const tercero = overview.terceros[0];
+    const cajaUsd = overview.cuentas_pago.find((c) => c.tipo === 'caja' && c.moneda === 'USD')!;
+
+    const advRes = await ekklesiaV2Api.createAdvance(
+      {
+        fecha: '2026-12-06',
+        descripcion: 'Anticipo actividades',
+        tercero_id: tercero.id,
+        partida_id: partidaA.id,
+        cuenta_pago_id: cajaUsd.id,
+        moneda_original: 'USD',
+        monto_original: 120,
+        tasa_bcv: null,
+        ministerio_o_fondo: 'General',
+        referencia_bancaria: null,
+        comprobante_caja: 'CAJ-ANT-1',
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+    expect(advRes.anticipo.saldo_por_rendir_usd).toBe(120);
+
+    const opB = await ekklesiaV2Api.registerDirectExpense(
+      {
+        tipo_gasto_id: tipoB.id,
+        partida_id: partidaB.id,
+        tercero_id: tercero.id,
+        tercero_nombre: tercero.nombre,
+        descripcion: 'OP en partida B',
+        moneda_original: 'USD',
+        monto_original: 70,
+        tasa_bcv: null,
+        fecha_gasto: '2026-12-06',
+        documento: validDoc,
+        pagar_ahora: false,
+        cuenta_pago_id: null,
+        referencia_pago: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+
+    const applyRes = await ekklesiaV2Api.applyAdvance(
+      advRes.anticipo.id,
+      {
+        fecha: '2026-12-07',
+        aplicaciones: [{ orden_pago_id: opB.orden_pago.id, monto_aplicado_usd: 70 }],
+      },
+      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+    );
+    expect(applyRes.cambio_partida).toBe(true);
+    expect(applyRes.anticipo.saldo_por_rendir_usd).toBe(50);
+
+    // Tesorero cannot return remaining balance
+    await expect(
+      ekklesiaV2Api.returnAdvance(
+        advRes.anticipo.id,
+        {
+          fecha: '2026-12-08',
+          cuenta_pago_id: cajaUsd.id,
+          referencia_bancaria: null,
+          comprobante_caja: 'CAJ-DEV-1',
+        },
+        { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      ),
+    ).rejects.toThrow(/Administrador/i);
+
+    const retRes = await ekklesiaV2Api.returnAdvance(
+      advRes.anticipo.id,
+      {
+        fecha: '2026-12-08',
+        cuenta_pago_id: cajaUsd.id,
+        referencia_bancaria: null,
+        comprobante_caja: 'CAJ-DEV-1',
+      },
+      { ongId: 'ong-sim', userId: 'u-adm', role: 'administrador' },
+    );
+    expect(retRes.anticipo.estado).toBe('devuelto');
+    expect(retRes.anticipo.saldo_por_rendir_usd).toBe(0);
+  });
+
+  it('saves/toggles payment accounts and computes TesoreriaDashboardData', async () => {
+    const cuentas = await ekklesiaV2Api.listPlanCuentasActivo11x('ong-sim');
+    expect(cuentas.length).toBeGreaterThan(0);
+
+    const saved = await ekklesiaV2Api.saveCuentaPago('ong-sim', {
+      nombre: 'Banco Exterior USD',
+      tipo: 'banco',
+      moneda: 'USD',
+      cuenta_contable_id: cuentas[0].id,
+      numero_cuenta: '0115-0001-22-00001111',
+    });
+    expect(saved.activa).toBe(true);
+
+    const toggled = await ekklesiaV2Api.toggleCuentaPago('ong-sim', saved.id, false);
+    expect(toggled.activa).toBe(false);
+
+    const dash = await ekklesiaV2Api.getTesoreriaDashboardData('mes_actual', 'ong-sim');
+    expect(dash.cuentas_saldo.length).toBeGreaterThan(0);
+    expect(dash.total_saldos_usd).toBeGreaterThan(0);
+    expect(dash.flujo_caja.entradas_usd).toBeGreaterThan(0);
+  });
 });

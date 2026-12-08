@@ -57,9 +57,11 @@ export interface CuentaPagoEkklesia {
   ong_id: string;
   tipo: CuentaPagoTipo;
   nombre: string;
+  medio_pago?: string | null;
   numero_cuenta: string | null;
   moneda: EkklesiaMoneda;
   cuenta_contable_id: string;
+  cuenta_receptora_id?: string | null;
   saldo_actual_usd: number;
   activa: boolean;
   created_at?: string;
@@ -157,21 +159,57 @@ export interface FirmaGasto {
   firmado_at: string;
 }
 
+export interface PagoAplicacionEkklesia {
+  id?: string;
+  pago_id?: string;
+  orden_pago_id: string;
+  numero_op?: string;
+  monto_aplicado_usd: number;
+  estado_op?: OrdenPagoEstado;
+}
+
 export interface PagoEkklesia {
   id: string;
   ong_id: string;
+  codigo?: string;
   gasto_id: string;
   orden_pago_id: string | null;
+  tercero_id?: string | null;
+  tercero_nombre?: string | null;
   cuenta_pago_id: string;
   cuenta_pago_nombre: string | null;
   fecha_pago: string;
   moneda_original: EkklesiaMoneda;
+  moneda_pago?: EkklesiaMoneda;
   monto_original: number;
+  monto_pagado_moneda?: number;
   tasa_bcv_pago: number | null;
   monto_usd: number;
+  monto_pagado_usd?: number;
+  diferencial_cambiario_usd?: number;
   referencia_pago: string;
+  referencia_bancaria?: string | null;
+  comprobante_caja?: string | null;
+  estado?: 'ejecutado' | 'reversado';
   asiento_pago_id: string | null;
+  asiento_reversa_id?: string | null;
   registrado_por: string | null;
+  ejecutado_por?: string | null;
+  reversado_por?: string | null;
+  reversado_at?: string | null;
+  motivo_reversa?: string | null;
+  aplicaciones?: PagoAplicacionEkklesia[];
+  created_at?: string;
+}
+
+export interface AnticipoAplicacionEkklesia {
+  id?: string;
+  anticipo_id: string;
+  orden_pago_id: string;
+  numero_op?: string;
+  monto_aplicado_usd: number;
+  cambio_partida?: boolean;
+  asiento_aplicacion_id?: string | null;
   created_at?: string;
 }
 
@@ -179,18 +217,35 @@ export interface AnticipoEkklesia {
   id: string;
   ong_id: string;
   codigo: string | null;
+  fecha?: string;
   tercero_id: string;
   tercero_nombre: string | null;
   partida_id: string;
+  partida_nombre?: string | null;
+  presupuesto_id?: string | null;
+  cuenta_pago_id?: string;
+  cuenta_pago_nombre?: string | null;
   descripcion: string;
   moneda_original: EkklesiaMoneda;
   monto_original: number;
   tasa_bcv: number | null;
   monto_usd: number;
   monto_rendido_usd: number;
+  monto_aplicado_usd?: number;
+  monto_devuelto_usd?: number;
   saldo_por_rendir_usd: number;
-  estado: 'pendiente' | 'parcial' | 'rendido' | 'devuelto';
+  referencia_bancaria?: string | null;
+  comprobante_caja?: string | null;
+  asiento_anticipo_id?: string | null;
+  asiento_devolucion_id?: string | null;
+  cuenta_devolucion_id?: string | null;
+  referencia_devolucion?: string | null;
+  comprobante_devolucion?: string | null;
+  en_sobregiro?: boolean;
+  justificacion_sobregiro?: string | null;
+  estado: 'pendiente' | 'parcial' | 'rendido' | 'devuelto' | 'activo' | 'aplicado_total';
   fecha_anticipo: string;
+  aplicaciones?: AnticipoAplicacionEkklesia[];
   created_at?: string;
 }
 
@@ -284,6 +339,53 @@ export interface RejectRequestV2Command {
   motivo: string;
 }
 
+export interface ExecutePayOpApplicationItem {
+  orden_pago_id: string;
+  monto_aplicado_usd: number;
+}
+
+export interface ExecutePayOpV2Command {
+  fecha_pago: string;
+  cuenta_pago_id: string;
+  aplicaciones: ExecutePayOpApplicationItem[];
+  tasa_bcv_pago: number | null;
+  referencia_bancaria: string | null;
+  comprobante_caja: string | null;
+  monto_pagado_moneda: number | null;
+}
+
+export interface ReversePayV2Command {
+  motivo: string;
+}
+
+export interface CreateAdvanceV2Command {
+  fecha: string;
+  descripcion: string;
+  tercero_id: string;
+  partida_id: string;
+  cuenta_pago_id: string;
+  moneda_original: EkklesiaMoneda;
+  monto_original: number;
+  tasa_bcv: number | null;
+  ministerio_o_fondo: string;
+  referencia_bancaria: string | null;
+  comprobante_caja: string | null;
+  autorizar_sobregiro: boolean;
+  justificacion_sobregiro: string | null;
+}
+
+export interface ApplyAdvanceV2Command {
+  fecha: string;
+  aplicaciones: ExecutePayOpApplicationItem[];
+}
+
+export interface ReturnAdvanceV2Command {
+  fecha: string;
+  cuenta_pago_id: string;
+  referencia_bancaria: string | null;
+  comprobante_caja: string | null;
+}
+
 export interface EkklesiaV2Overview {
   partidas: PartidaEkklesia[];
   tipos_gasto: TipoGastoEkklesia[];
@@ -336,6 +438,51 @@ export interface EkklesiaV2DashboardData {
   solicitudes_monto_usd: number;
   aportes_por_verificar: number;
   aportes_por_verificar_usd: number;
+}
+
+export interface TesoreriaCuentaSaldoResumen {
+  id: string;
+  nombre: string;
+  tipo: CuentaPagoTipo;
+  moneda: EkklesiaMoneda;
+  saldo_usd: number;
+}
+
+export interface TesoreriaOpPendienteResumen {
+  id: string;
+  numero_op: string;
+  tercero_nombre: string | null;
+  fecha_emision: string;
+  saldo_pendiente_usd: number;
+}
+
+export interface TesoreriaDashboardData {
+  periodo: DashboardPeriodo;
+  tasa_bcv: number;
+  cuentas_saldo: TesoreriaCuentaSaldoResumen[];
+  total_saldos_usd: number;
+  pagos_pendientes: {
+    cantidad: number;
+    monto_usd: number;
+    mas_antiguas: TesoreriaOpPendienteResumen[];
+  };
+  anticipos_por_aplicar: {
+    cantidad: number;
+    saldo_usd: number;
+  };
+  movimientos_sin_conciliar: {
+    cantidad: number;
+    monto_usd: number;
+  };
+  efectivo_caja: {
+    saldo_usd: number;
+    ultimo_arqueo_fecha: string | null;
+  };
+  flujo_caja: {
+    entradas_usd: number;
+    salidas_usd: number;
+    neto_usd: number;
+  };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -618,4 +765,150 @@ export function parseRejectRequestV2Command(input: unknown): RejectRequestV2Comm
   const obj = asRecord(input, 'Datos de rechazo inválidos.');
   const motivo = readRequiredString(obj, 'motivo', 'motivo de rechazo');
   return { motivo };
+}
+
+function parseOpApplications(raw: unknown): ExecutePayOpApplicationItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error('Debe indicar al menos una orden de pago.');
+  }
+  const seen = new Set<string>();
+  return raw.map((entry) => {
+    const item = asRecord(entry, 'Detalle de aplicación de orden de pago inválido.');
+    const orden_pago_id = readUuidOrNonEmptyId(item, 'orden_pago_id', 'orden de pago');
+    if (seen.has(orden_pago_id)) {
+      throw new Error(`Orden de pago duplicada en aplicaciones: ${orden_pago_id}.`);
+    }
+    seen.add(orden_pago_id);
+    const monto_aplicado_usd = readPositiveNumber(item, 'monto_aplicado_usd', 'monto aplicado USD');
+    return { orden_pago_id, monto_aplicado_usd };
+  });
+}
+
+function readOptionalPositiveNumber(
+  obj: Record<string, unknown>,
+  key: string,
+  label: string,
+): number | null {
+  const raw = obj[key];
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+    throw new Error(`El campo ${label} debe ser un número mayor que cero.`);
+  }
+  return roundV2Currency(raw);
+}
+
+export function parseExecutePayOpV2Command(input: unknown): ExecutePayOpV2Command {
+  const obj = asRecord(input, 'Datos de pago inválidos.');
+  const fecha_pago = readDate(obj, 'fecha_pago', 'pago');
+  const cuenta_pago_id = readUuidOrNonEmptyId(obj, 'cuenta_pago_id', 'cuenta de pago');
+  const aplicaciones = parseOpApplications(obj.aplicaciones);
+  const rawTasa = obj.tasa_bcv_pago;
+  const tasa_bcv_pago =
+    rawTasa === undefined || rawTasa === null
+      ? null
+      : typeof rawTasa === 'number' && Number.isFinite(rawTasa) && rawTasa > 0
+        ? rawTasa
+        : (() => {
+            throw new Error('La tasa BCV de pago debe ser un número mayor que cero.');
+          })();
+  const referencia_bancaria = readOptionalString(obj, 'referencia_bancaria');
+  const comprobante_caja = readOptionalString(obj, 'comprobante_caja');
+  if (!referencia_bancaria && !comprobante_caja) {
+    throw new Error('Debe indicar la referencia bancaria o el número de comprobante de caja.');
+  }
+  const monto_pagado_moneda = readOptionalPositiveNumber(
+    obj,
+    'monto_pagado_moneda',
+    'monto pagado en moneda de la cuenta',
+  );
+
+  return {
+    fecha_pago,
+    cuenta_pago_id,
+    aplicaciones,
+    tasa_bcv_pago,
+    referencia_bancaria,
+    comprobante_caja,
+    monto_pagado_moneda,
+  };
+}
+
+export function parseReversePayV2Command(input: unknown): ReversePayV2Command {
+  const obj = asRecord(input, 'Datos de reverso de pago inválidos.');
+  const motivo = readRequiredString(obj, 'motivo', 'motivo de reverso');
+  return { motivo };
+}
+
+export function parseCreateAdvanceV2Command(input: unknown): CreateAdvanceV2Command {
+  const obj = asRecord(input, 'Datos de anticipo inválidos.');
+  const fecha = readDate(obj, 'fecha', 'anticipo');
+  const descripcion = readRequiredString(obj, 'descripcion', 'descripción');
+  const tercero_id = readUuidOrNonEmptyId(obj, 'tercero_id', 'proveedor o beneficiario');
+  const partida_id = readUuidOrNonEmptyId(obj, 'partida_id', 'partida');
+  const cuenta_pago_id = readUuidOrNonEmptyId(obj, 'cuenta_pago_id', 'cuenta de pago');
+  const moneda_original = readMoneda(obj);
+  const monto_original = readPositiveNumber(obj, 'monto_original', 'monto');
+  const rawTasa = obj.tasa_bcv;
+  const tasa_bcv =
+    rawTasa === undefined || rawTasa === null
+      ? null
+      : typeof rawTasa === 'number' && Number.isFinite(rawTasa) && rawTasa > 0
+        ? rawTasa
+        : (() => {
+            throw new Error('La tasa BCV debe ser un número mayor que cero.');
+          })();
+  if (moneda_original === 'VES' && !tasa_bcv) {
+    throw new Error('La tasa BCV es obligatoria cuando la moneda del anticipo es VES.');
+  }
+  const ministerio_o_fondo = readOptionalString(obj, 'ministerio_o_fondo') ?? '';
+  const referencia_bancaria = readOptionalString(obj, 'referencia_bancaria');
+  const comprobante_caja = readOptionalString(obj, 'comprobante_caja');
+  if (!referencia_bancaria && !comprobante_caja) {
+    throw new Error('Debe indicar la referencia bancaria o el número de comprobante de caja.');
+  }
+  const autorizar_sobregiro = Boolean(obj.autorizar_sobregiro);
+  const justificacion_sobregiro = readOptionalString(obj, 'justificacion_sobregiro');
+  if (autorizar_sobregiro && !justificacion_sobregiro) {
+    throw new Error('Debe indicar la justificación del sobregiro presupuestario.');
+  }
+
+  return {
+    fecha,
+    descripcion,
+    tercero_id,
+    partida_id,
+    cuenta_pago_id,
+    moneda_original,
+    monto_original,
+    tasa_bcv,
+    ministerio_o_fondo,
+    referencia_bancaria,
+    comprobante_caja,
+    autorizar_sobregiro,
+    justificacion_sobregiro,
+  };
+}
+
+export function parseApplyAdvanceV2Command(input: unknown): ApplyAdvanceV2Command {
+  const obj = asRecord(input, 'Datos de aplicación de anticipo inválidos.');
+  const fecha = readDate(obj, 'fecha', 'aplicación');
+  const aplicaciones = parseOpApplications(obj.aplicaciones);
+  return { fecha, aplicaciones };
+}
+
+export function parseReturnAdvanceV2Command(input: unknown): ReturnAdvanceV2Command {
+  const obj = asRecord(input, 'Datos de devolución de anticipo inválidos.');
+  const fecha = readDate(obj, 'fecha', 'devolución');
+  const cuenta_pago_id = readUuidOrNonEmptyId(obj, 'cuenta_pago_id', 'cuenta de pago');
+  const referencia_bancaria = readOptionalString(obj, 'referencia_bancaria');
+  const comprobante_caja = readOptionalString(obj, 'comprobante_caja');
+  if (!referencia_bancaria && !comprobante_caja) {
+    throw new Error('Debe indicar la referencia bancaria o el número de comprobante de caja.');
+  }
+  return {
+    fecha,
+    cuenta_pago_id,
+    referencia_bancaria,
+    comprobante_caja,
+  };
 }

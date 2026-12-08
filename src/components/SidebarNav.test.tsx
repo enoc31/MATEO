@@ -63,7 +63,7 @@ describe('SidebarNav', () => {
     );
 
     const tesoreriaLink = screen.getByRole('link', { name: 'Tesorería' });
-    expect(tesoreriaLink).toHaveAttribute('href', '/app/reconciliation');
+    expect(tesoreriaLink).toHaveAttribute('href', '/app/tesoreria');
     expect(tesoreriaLink).toHaveAttribute('aria-current', 'page');
     expect(tesoreriaLink).toHaveClass('active');
 

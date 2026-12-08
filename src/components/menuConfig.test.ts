@@ -112,7 +112,15 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
       'Configuración',
     ]);
 
-    expect(modules.find((m) => m.id === 'tesoreria')?.defaultTo).toBe('/app/reconciliation');
+    expect(modules.find((m) => m.id === 'tesoreria')?.defaultTo).toBe('/app/tesoreria');
+    expect(modules.find((m) => m.id === 'tesoreria')?.submodules.map((s) => s.label)).toEqual([
+      'Tablero',
+      'Pagos pendientes',
+      'Anticipos',
+      'Cuentas de pago',
+      'Bancos',
+      'Efectivo',
+    ]);
     expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/ingresos-gastos');
     expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/audit');
     expect(modules.find((m) => m.id === 'comunidad')?.defaultTo).toBe('/app/miembros');
