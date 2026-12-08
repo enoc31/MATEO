@@ -56,7 +56,12 @@ export const EkklesiaRegisterExpenseContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
   corregirGastoId?: string | null;
-}> = ({ navigate, actor, corregirGastoId = null }) => {
+  search?: string;
+}> = ({ navigate, actor, corregirGastoId: corregirGastoIdProp = null, search }) => {
+  const corregirGastoId = useMemo(
+    () => corregirGastoIdProp || (search ? new URLSearchParams(search).get('corregir') : null),
+    [corregirGastoIdProp, search],
+  );
   const role = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId;
   const isLeader = role === 'lider_ministerio';
