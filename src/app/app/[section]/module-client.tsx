@@ -9,6 +9,7 @@ import { AccessDenied } from '../../../App';
 import { ModuleHub } from '../../../components/ModuleHub';
 import { BudgetWizard } from '../../../features/budgets/BudgetWizard';
 import WorkspaceGuard from '../workspace-guard';
+import type { EkklesiaV2ActorContext } from '../../../services/ekklesiaV2Api';
 import type { MigratedSection } from './sections';
 
 function Accounting() {
@@ -55,7 +56,11 @@ const modules: Record<
   MigratedSection,
   {
     roles: readonly string[];
-    component: ComponentType<{ navigate: (path: string | number) => void; search: string }>;
+    component: ComponentType<{
+      navigate: (path: string | number) => void;
+      search: string;
+      actor?: EkklesiaV2ActorContext;
+    }>;
   }
 > = {
   'create-project': {
@@ -336,7 +341,7 @@ const modules: Record<
     ],
     component: lazy(() =>
       import('../../../features/expenses/IngresosGastosDashboardPage').then((m) => ({
-        default: m.IngresosGastosDashboardPage,
+        default: m.IngresosGastosDashboardContent,
       })),
     ),
   },
@@ -352,7 +357,7 @@ const modules: Record<
     ],
     component: lazy(() =>
       import('../../../features/treasury/TesoreriaDashboardPage').then((m) => ({
-        default: m.TesoreriaDashboardPage,
+        default: m.TesoreriaDashboardContent,
       })),
     ),
   },
@@ -360,7 +365,7 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
     component: lazy(() =>
       import('../../../features/treasury/PagosPendientesPage').then((m) => ({
-        default: m.PagosPendientesPage,
+        default: m.PagosPendientesContent,
       })),
     ),
   },
@@ -368,7 +373,7 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
     component: lazy(() =>
       import('../../../features/treasury/AnticiposPage').then((m) => ({
-        default: m.AnticiposPage,
+        default: m.AnticiposContent,
       })),
     ),
   },
@@ -376,7 +381,7 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
     component: lazy(() =>
       import('../../../features/treasury/CuentasPagoPage').then((m) => ({
-        default: m.CuentasPagoPage,
+        default: m.CuentasPagoContent,
       })),
     ),
   },
@@ -384,7 +389,7 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio'],
     component: lazy(() =>
       import('../../../features/expenses/EkklesiaRegisterExpensePage').then((m) => ({
-        default: m.EkklesiaRegisterExpensePage,
+        default: m.EkklesiaRegisterExpenseContent,
       })),
     ),
   },
@@ -392,7 +397,7 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero'],
     component: lazy(() =>
       import('../../../features/expenses/EkklesiaExpensesConfigPage').then((m) => ({
-        default: m.EkklesiaExpensesConfigPage,
+        default: m.EkklesiaExpensesConfigContent,
       })),
     ),
   },
@@ -425,13 +430,18 @@ function Module({ section }: { section: MigratedSection }) {
   const search = searchParams.toString();
   const navigate = (path: string | number) =>
     typeof path === 'number' ? window.history.go(path) : router.push(path);
-  const { profile } = useAuth();
+  const { profile, activeOng } = useAuth();
   const { component: Component, roles } = modules[section];
+  const actor: EkklesiaV2ActorContext = {
+    userId: profile?.id ?? null,
+    role: profile?.rol ?? 'tesorero',
+    ongId: activeOng?.id ?? profile?.ong_id ?? null,
+  };
   return (
     <LayoutContent pathname={`/app/${section}`} navigate={navigate} nativeLinks>
       <Suspense fallback={<SkeletonPageLoader />}>
         {profile && roles.includes(profile.rol) ? (
-          <Component navigate={navigate} search={search ? `?${search}` : ''} />
+          <Component navigate={navigate} search={search ? `?${search}` : ''} actor={actor} />
         ) : (
           <AccessDenied />
         )}
