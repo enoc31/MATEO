@@ -19,9 +19,11 @@ import type {
   UpsertPlanCuentaCommand,
   UpsertPresupuestoEkklesiaCommand,
 } from '../../services/ekklesiaAccountingTypes';
+import type { PartidaEkklesia, PresupuestoPartidaV2 } from '../../services/ekklesiaV2Types';
 import { ekklesiaExpensesApi, type EkklesiaActorContext } from '../../services/ekklesiaExpensesApi';
+import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
 import { ChartOfAccountsTab } from './ChartOfAccountsTab';
-import { EkklesiaBudgetsTab } from './EkklesiaBudgetsTab';
+import { EkklesiaBudgetsTab, type SavePresupuestoPartidaCommand } from './EkklesiaBudgetsTab';
 import { JournalLedgerTab } from './JournalLedgerTab';
 
 type AccountingTab = 'libro_diario' | 'plan_cuentas' | 'presupuesto';
@@ -39,13 +41,21 @@ export const AccountingHub: React.FC = () => {
     [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
   );
 
-  return <AccountingHubContent navigate={navigate} actor={actor} />;
+  return (
+    <AccountingHubContent
+      navigate={navigate}
+      actor={actor}
+      tipoOrganizacion={activeOng?.tipo_organizacion}
+    />
+  );
 };
 
 export const AccountingHubContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaActorContext;
-}> = ({ navigate, actor }) => {
+  tipoOrganizacion?: 'ong' | 'ekklesia';
+}> = ({ navigate, actor, tipoOrganizacion }) => {
+  const isEkklesia = tipoOrganizacion === 'ekklesia';
   const resolvedRole = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
   const canManage =
@@ -62,6 +72,8 @@ export const AccountingHubContent: React.FC<{
   const [asientos, setAsientos] = useState<AsientoContable[]>([]);
   const [cuentas, setCuentas] = useState<PlanCuentaEkklesia[]>([]);
   const [presupuestos, setPresupuestos] = useState<PresupuestoEkklesia[]>([]);
+  const [partidas, setPartidas] = useState<PartidaEkklesia[]>([]);
+  const [presupuestosV2, setPresupuestosV2] = useState<PresupuestoPartidaV2[]>([]);
 
   const showFeedback = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ msg, type });
@@ -72,14 +84,22 @@ export const AccountingHubContent: React.FC<{
     setLoading(true);
     setLoadError(null);
     try {
-      const [cuentasList, presupuestosList, asientosList] = await Promise.all([
+      const [cuentasList, presupuestosList, asientosList, v2Overview] = await Promise.all([
         ekklesiaExpensesApi.getPlanCuentas(actorOngId),
         ekklesiaExpensesApi.getPresupuestos(actorOngId),
         ekklesiaExpensesApi.getAsientos(actorOngId),
+        ekklesiaV2Api.getOverview(actorOngId).catch((err) => {
+          console.warn('No se pudo cargar resumen v2 de presupuestos por partida:', err);
+          return null;
+        }),
       ]);
       setCuentas(cuentasList);
       setPresupuestos(presupuestosList);
       setAsientos(asientosList);
+      if (v2Overview) {
+        setPartidas(v2Overview.partidas);
+        setPresupuestosV2(v2Overview.presupuestos);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al cargar el módulo de contabilidad.';
       setLoadError(msg);
@@ -103,6 +123,12 @@ export const AccountingHubContent: React.FC<{
     await ekklesiaExpensesApi.upsertPresupuesto(actorOngId, cmd);
     await loadData();
     showFeedback(`Presupuesto para período ${cmd.periodo} guardado correctamente.`);
+  };
+
+  const handleSavePartidaBudget = async (cmd: SavePresupuestoPartidaCommand) => {
+    await ekklesiaV2Api.savePresupuestoPartida(actorOngId, cmd);
+    await loadData();
+    showFeedback(`Presupuesto por partida para período ${cmd.periodo} guardado correctamente.`);
   };
 
   const tabs: Array<{ id: AccountingTab; label: string; icon: React.ReactNode }> = [
@@ -164,19 +190,21 @@ export const AccountingHubContent: React.FC<{
           >
             <Landmark size={15} /> Conciliación
           </button>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => navigate('/app/audit')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              fontSize: '0.84rem',
-            }}
-          >
-            <FileBarChart2 size={15} /> EEFF <ArrowRight size={13} />
-          </button>
+          {!isEkklesia && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => navigate('/app/audit')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontSize: '0.84rem',
+              }}
+            >
+              <FileBarChart2 size={15} /> EEFF <ArrowRight size={13} />
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-outline"
@@ -280,9 +308,12 @@ export const AccountingHubContent: React.FC<{
           {activeTab === 'presupuesto' && (
             <EkklesiaBudgetsTab
               presupuestos={presupuestos}
+              presupuestosV2={presupuestosV2}
+              partidas={partidas}
               cuentas={cuentas}
               canManage={canManage}
               onSaveBudget={handleSaveBudget}
+              onSavePartidaBudget={handleSavePartidaBudget}
             />
           )}
         </>

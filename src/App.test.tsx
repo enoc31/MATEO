@@ -57,4 +57,36 @@ describe('Security & Access Control (App.tsx)', () => {
     const accessDeniedMsg = await screen.findByText(/Acceso Denegado/i);
     expect(accessDeniedMsg).toBeInTheDocument();
   });
+
+  it.each(['/app/requisitions', '/app/budgets', '/app/dashboard'])(
+    'debería bloquear la ruta ONG %s para organizaciones tipo ekklesia',
+    async (pathname) => {
+      (AuthContextModule.useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
+        user: { id: '123', email_confirmed_at: '2026-01-01T00:00:00Z' },
+        profile: { rol: 'administrador', aprobado: true },
+        activeOng: { id: 'iglesia-1', nombre: 'Iglesia Test', tipo_organizacion: 'ekklesia' },
+        loading: false,
+      });
+
+      Object.defineProperty(window, 'location', {
+        value: {
+          search: '',
+          pathname,
+          href: `http://localhost${pathname}`,
+          origin: 'http://localhost',
+        },
+        writable: true,
+      });
+
+      render(<App />);
+
+      expect(
+        await screen.findByText(/Módulo no disponible para Mateo Ekklesia/i),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Ir a Ingresos y Gastos/i })).toHaveAttribute(
+        'href',
+        '/app/ingresos-gastos',
+      );
+    },
+  );
 });

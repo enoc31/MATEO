@@ -3,7 +3,13 @@ import { loadUserRoles } from '../services/userRoles';
 
 type TenantAuth =
   | { response: Response }
-  | { supabase: SupabaseClient; userId: string; ongId: string; roles: string[] };
+  | {
+      supabase: SupabaseClient;
+      userId: string;
+      ongId: string;
+      roles: string[];
+      tipoOrganizacion?: string;
+    };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -31,7 +37,7 @@ export async function authenticatedTenant(
       return { response: Response.json({ error: 'Sesión inválida' }, { status: 401 }) };
     const { data: profile, error: profileError } = await supabase
       .from('usuarios_perfiles')
-      .select('ong_id, rol, aprobado')
+      .select('ong_id, rol, aprobado, ongs(tipo_organizacion)')
       .eq('id', auth.user.id)
       .single();
     const requestedOngId = request.headers.get('x-ong-id')?.trim() || '';
@@ -49,8 +55,18 @@ export async function authenticatedTenant(
     ) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
+    const rawOngs = (
+      profile as {
+        ongs?: { tipo_organizacion?: string } | Array<{ tipo_organizacion?: string }> | null;
+      }
+    ).ongs;
+    const tipoOrganizacion = Array.isArray(rawOngs)
+      ? rawOngs[0]?.tipo_organizacion
+      : rawOngs && typeof rawOngs === 'object'
+        ? rawOngs.tipo_organizacion
+        : undefined;
     const roles = await loadUserRoles<string>(supabase, auth.user.id, profile.rol);
-    return { supabase, userId: auth.user.id, ongId: resolvedOngId, roles };
+    return { supabase, userId: auth.user.id, ongId: resolvedOngId, roles, tipoOrganizacion };
   } catch {
     return {
       response: Response.json(

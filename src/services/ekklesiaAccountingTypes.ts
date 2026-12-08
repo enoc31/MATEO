@@ -1,7 +1,14 @@
 export type CuentaTipo = 'activo' | 'pasivo' | 'patrimonio' | 'ingreso' | 'gasto';
 export type CuentaNaturaleza = 'deudora' | 'acreedora';
 export type PeriodoTipo = 'mensual' | 'anual';
-export type AsientoTipo = 'gasto' | 'pago_cxp' | 'reversa' | 'manual';
+export type AsientoTipo =
+  | 'gasto'
+  | 'pago_cxp'
+  | 'reversa'
+  | 'manual'
+  | 'anticipo'
+  | 'aplicacion_anticipo'
+  | 'devolucion_anticipo';
 export type AsientoEstado = 'contabilizado' | 'anulado';
 export type GastoModalidadPago = 'contado' | 'por_pagar';
 export type MonedaEkklesia = 'USD' | 'VES';

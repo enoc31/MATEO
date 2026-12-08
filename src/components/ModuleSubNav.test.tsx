@@ -42,17 +42,17 @@ describe('ModuleSubNav', () => {
     expect(screen.getByRole('link', { name: 'Miembros y Comunidad' })).toHaveClass(
       'msn-tab--active',
     );
-    const estructura = screen.getByText('Estructura y Ministerios').closest('span.msn-tab');
-    expect(estructura).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getAllByText('Próx.').length).toBe(2);
+    const calendario = screen.getByText('Calendario').closest('span.msn-tab');
+    expect(calendario).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getAllByText('Próx.').length).toBe(1);
   });
 
   it('does not render when the module has fewer than 2 submodules', () => {
-    const dashboard = ekklesiaModules.find((m) => m.id === 'dashboard')!;
+    const accounting = ekklesiaModules.find((m) => m.id === 'accounting')!;
 
     const { container } = render(
       <MemoryRouter>
-        <ModuleSubNav module={dashboard} currentPath="dashboard" />
+        <ModuleSubNav module={accounting} currentPath="accounting" />
       </MemoryRouter>,
     );
 

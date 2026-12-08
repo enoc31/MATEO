@@ -6,14 +6,43 @@ import type {
   PresupuestoEkklesia,
   UpsertPresupuestoEkklesiaCommand,
 } from '../../services/ekklesiaAccountingTypes';
+import type { PartidaEkklesia, PresupuestoPartidaV2 } from '../../services/ekklesiaV2Types';
 import { formatUsd } from '../../utils/formatters';
 import '../../components/DataTable.css';
 
+export interface SavePresupuestoPartidaCommand {
+  id?: string;
+  partida_id: string;
+  tipo_periodo: PeriodoTipo;
+  periodo: string;
+  ministerio_o_fondo: string;
+  monto_asignado: number;
+}
+
 export interface EkklesiaBudgetsTabProps {
   presupuestos: PresupuestoEkklesia[];
+  presupuestosV2?: PresupuestoPartidaV2[];
+  partidas?: PartidaEkklesia[];
   cuentas: PlanCuentaEkklesia[];
   canManage: boolean;
   onSaveBudget: (cmd: UpsertPresupuestoEkklesiaCommand) => Promise<void>;
+  onSavePartidaBudget?: (cmd: SavePresupuestoPartidaCommand) => Promise<void>;
+}
+
+interface UnifiedBudgetRow {
+  id: string;
+  source: 'v2' | 'legacy';
+  partidaId?: string;
+  cuentaGastoId?: string;
+  codigo: string;
+  nombre: string;
+  tipoPeriodo: PeriodoTipo;
+  periodo: string;
+  ministerioOFondo: string;
+  montoAsignado: number;
+  montoComprometido: number;
+  montoEjecutado: number;
+  disponible: number;
 }
 
 function getBarColor(pct: number): string {
@@ -24,15 +53,20 @@ function getBarColor(pct: number): string {
 
 export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
   presupuestos,
+  presupuestosV2 = [],
+  partidas = [],
   cuentas,
   canManage,
   onSaveBudget,
+  onSavePartidaBudget,
 }) => {
   const [periodoFilter, setPeriodoFilter] = useState('todos');
   const [searchTerm, setSearchTerm] = useState('');
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [editingSource, setEditingSource] = useState<'v2' | 'legacy'>('v2');
+  const [partidaId, setPartidaId] = useState('');
   const [cuentaGastoId, setCuentaGastoId] = useState('');
   const [tipoPeriodo, setTipoPeriodo] = useState<PeriodoTipo>('mensual');
   const [periodo, setPeriodo] = useState(() => new Date().toISOString().slice(0, 7));
@@ -42,48 +76,104 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const cuentaById = useMemo(() => new Map(cuentas.map((c) => [c.id, c])), [cuentas]);
+  const partidaById = useMemo(() => new Map(partidas.map((p) => [p.id, p])), [partidas]);
+  const activePartidas = useMemo(() => partidas.filter((p) => p.activa), [partidas]);
   const budgetableAccounts = useMemo(
     () => cuentas.filter((c) => c.activa && c.es_imputable && c.tipo === 'gasto'),
     [cuentas],
   );
 
+  const unifiedRows = useMemo<UnifiedBudgetRow[]>(() => {
+    const v2Rows: UnifiedBudgetRow[] = presupuestosV2.map((p) => {
+      const partida = partidaById.get(p.partida_id);
+      const comprometido = Number(p.monto_comprometido ?? 0);
+      const ejecutado = Number(p.monto_ejecutado ?? 0);
+      const asignado = Number(p.monto_asignado ?? 0);
+      return {
+        id: p.id,
+        source: 'v2',
+        partidaId: p.partida_id,
+        codigo: partida?.codigo ?? p.partida_codigo ?? 'P',
+        nombre: partida?.nombre ?? p.partida_nombre ?? p.partida_id,
+        tipoPeriodo: p.tipo_periodo,
+        periodo: p.periodo,
+        ministerioOFondo: p.ministerio_o_fondo ?? '',
+        montoAsignado: asignado,
+        montoComprometido: comprometido,
+        montoEjecutado: ejecutado,
+        disponible: asignado - comprometido - ejecutado,
+      };
+    });
+
+    const legacyRows: UnifiedBudgetRow[] = presupuestos.map((p) => {
+      const cta = cuentaById.get(p.cuenta_gasto_id);
+      const ejecutado = Number(p.monto_ejecutado ?? 0);
+      const asignado = Number(p.monto_asignado ?? 0);
+      return {
+        id: p.id,
+        source: 'legacy',
+        cuentaGastoId: p.cuenta_gasto_id,
+        codigo: cta?.codigo ?? '5.x',
+        nombre: cta?.nombre ?? p.cuenta_gasto_id,
+        tipoPeriodo: p.tipo_periodo,
+        periodo: p.periodo,
+        ministerioOFondo: p.ministerio_o_fondo ?? '',
+        montoAsignado: asignado,
+        montoComprometido: 0,
+        montoEjecutado: ejecutado,
+        disponible: asignado - ejecutado,
+      };
+    });
+
+    return [...v2Rows, ...legacyRows];
+  }, [presupuestosV2, presupuestos, partidaById, cuentaById]);
+
   const periodos = useMemo(() => {
     const set = new Set<string>();
-    presupuestos.forEach((p) => set.add(p.periodo));
+    unifiedRows.forEach((p) => set.add(p.periodo));
     return Array.from(set).sort().reverse();
-  }, [presupuestos]);
+  }, [unifiedRows]);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return presupuestos.filter((p) => {
+    return unifiedRows.filter((p) => {
       if (periodoFilter !== 'todos' && p.periodo !== periodoFilter) return false;
       if (q) {
-        const cta = cuentaById.get(p.cuenta_gasto_id);
-        const hay =
-          `${cta?.codigo ?? ''} ${cta?.nombre ?? ''} ${p.ministerio_o_fondo} ${p.periodo}`.toLowerCase();
+        const hay = `${p.codigo} ${p.nombre} ${p.ministerioOFondo} ${p.periodo}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [presupuestos, periodoFilter, searchTerm, cuentaById]);
+  }, [unifiedRows, periodoFilter, searchTerm]);
 
   const totalAsignado = useMemo(
-    () => filtered.reduce((s, p) => s + p.monto_asignado, 0),
+    () => filtered.reduce((s, p) => s + p.montoAsignado, 0),
+    [filtered],
+  );
+  const totalComprometido = useMemo(
+    () => filtered.reduce((s, p) => s + p.montoComprometido, 0),
     [filtered],
   );
   const totalEjecutado = useMemo(
-    () => filtered.reduce((s, p) => s + p.monto_ejecutado, 0),
+    () => filtered.reduce((s, p) => s + p.montoEjecutado, 0),
     [filtered],
   );
-  const saldoDisponible = totalAsignado - totalEjecutado;
-  const countSobregiro = useMemo(
-    () => filtered.filter((p) => p.monto_ejecutado > p.monto_asignado).length,
-    [filtered],
-  );
+  const saldoDisponible = totalAsignado - totalComprometido - totalEjecutado;
+  const countSobregiro = useMemo(() => filtered.filter((p) => p.disponible < 0).length, [filtered]);
+
+  const usePartidaMode = activePartidas.length > 0 && Boolean(onSavePartidaBudget);
 
   const openCreateModal = () => {
     setEditingId(undefined);
-    setCuentaGastoId(budgetableAccounts[0]?.id ?? '');
+    if (usePartidaMode) {
+      setEditingSource('v2');
+      setPartidaId(activePartidas[0]?.id ?? '');
+      setCuentaGastoId('');
+    } else {
+      setEditingSource('legacy');
+      setPartidaId('');
+      setCuentaGastoId(budgetableAccounts[0]?.id ?? '');
+    }
     setTipoPeriodo('mensual');
     setPeriodo(new Date().toISOString().slice(0, 7));
     setMinisterioOFondo('');
@@ -92,13 +182,15 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
     setShowModal(true);
   };
 
-  const openEditModal = (item: PresupuestoEkklesia) => {
+  const openEditModal = (item: UnifiedBudgetRow) => {
     setEditingId(item.id);
-    setCuentaGastoId(item.cuenta_gasto_id);
-    setTipoPeriodo(item.tipo_periodo);
+    setEditingSource(item.source);
+    setPartidaId(item.partidaId ?? activePartidas[0]?.id ?? '');
+    setCuentaGastoId(item.cuentaGastoId ?? budgetableAccounts[0]?.id ?? '');
+    setTipoPeriodo(item.tipoPeriodo);
     setPeriodo(item.periodo);
-    setMinisterioOFondo(item.ministerio_o_fondo);
-    setMontoAsignado(String(item.monto_asignado));
+    setMinisterioOFondo(item.ministerioOFondo);
+    setMontoAsignado(String(item.montoAsignado));
     setErrorMsg(null);
     setShowModal(true);
   };
@@ -106,7 +198,10 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const num = Number(montoAsignado);
-    if (!cuentaGastoId || !Number.isFinite(num) || num < 0) {
+    const isPartidaTarget = editingSource === 'v2' && Boolean(onSavePartidaBudget);
+    const targetId = isPartidaTarget ? partidaId : cuentaGastoId;
+
+    if (!targetId || !Number.isFinite(num) || num < 0) {
       setErrorMsg('Ingrese un monto asignado válido (>= 0).');
       return;
     }
@@ -126,14 +221,25 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      await onSaveBudget({
-        id: editingId,
-        cuenta_gasto_id: cuentaGastoId,
-        tipo_periodo: tipoPeriodo,
-        periodo: periodo.trim(),
-        ministerio_o_fondo: ministerioOFondo.trim(),
-        monto_asignado: num,
-      });
+      if (isPartidaTarget && onSavePartidaBudget) {
+        await onSavePartidaBudget({
+          id: editingId,
+          partida_id: partidaId,
+          tipo_periodo: tipoPeriodo,
+          periodo: periodo.trim(),
+          ministerio_o_fondo: ministerioOFondo.trim(),
+          monto_asignado: num,
+        });
+      } else {
+        await onSaveBudget({
+          id: editingId,
+          cuenta_gasto_id: cuentaGastoId,
+          tipo_periodo: tipoPeriodo,
+          periodo: periodo.trim(),
+          ministerio_o_fondo: ministerioOFondo.trim(),
+          monto_asignado: num,
+        });
+      }
       setShowModal(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo guardar el presupuesto.');
@@ -148,7 +254,7 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: '0.9rem',
         }}
       >
@@ -159,7 +265,7 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
           <div
             className="font-numeric"
             style={{
-              fontSize: '1.4rem',
+              fontSize: '1.35rem',
               fontWeight: 800,
               color: 'var(--primary)',
               marginTop: '0.2rem',
@@ -171,11 +277,33 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
 
         <div className="card" style={{ padding: '1rem' }}>
           <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 700 }}>
+            TOTAL COMPROMETIDO (USD)
+          </div>
+          <div
+            className="font-numeric"
+            style={{
+              fontSize: '1.35rem',
+              fontWeight: 800,
+              color: '#b45309',
+              marginTop: '0.2rem',
+            }}
+          >
+            {formatUsd(totalComprometido)}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '1rem' }}>
+          <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 700 }}>
             TOTAL EJECUTADO (USD)
           </div>
           <div
             className="font-numeric"
-            style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', marginTop: '0.2rem' }}
+            style={{
+              fontSize: '1.35rem',
+              fontWeight: 800,
+              color: '#0f172a',
+              marginTop: '0.2rem',
+            }}
           >
             {formatUsd(totalEjecutado)}
           </div>
@@ -188,7 +316,7 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
           <div
             className="font-numeric"
             style={{
-              fontSize: '1.4rem',
+              fontSize: '1.35rem',
               fontWeight: 800,
               color: saldoDisponible < 0 ? '#dc2626' : '#059669',
               marginTop: '0.2rem',
@@ -205,7 +333,7 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
           <div
             className="font-numeric"
             style={{
-              fontSize: '1.4rem',
+              fontSize: '1.35rem',
               fontWeight: 800,
               color: countSobregiro > 0 ? '#dc2626' : '#64748b',
               marginTop: '0.2rem',
@@ -228,7 +356,7 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
               <input
                 type="text"
                 className="mdt-search-input"
-                placeholder="Buscar cuenta 5.x o ministerio..."
+                placeholder="Buscar partida o ministerio..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 aria-label="Buscar presupuesto"
@@ -274,8 +402,8 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
             <Scale size={36} style={{ margin: '0 auto 0.6rem', opacity: 0.35 }} />
             <p style={{ fontWeight: 700, margin: 0 }}>No hay presupuestos configurados</p>
             <p style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
-              Asigna montos mensuales o anuales a las cuentas de gasto 5.x.x para activar el control
-              presupuestario.
+              Asigna montos mensuales o anuales a las partidas de presupuesto para activar el
+              control presupuestario.
             </p>
           </div>
         ) : (
@@ -283,56 +411,62 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
             <table className="mdt-table">
               <thead>
                 <tr>
-                  <th>Cuenta de Gasto (5.x.x)</th>
+                  <th>Partida de Presupuesto</th>
                   <th>Período / Ministerio</th>
                   <th className="mdt-align-right">Asignado</th>
+                  <th className="mdt-align-right">Comprometido</th>
                   <th className="mdt-align-right">Ejecutado</th>
                   <th className="mdt-align-right">Disponible</th>
-                  <th style={{ minWidth: '170px' }}>Ejecución</th>
+                  <th style={{ minWidth: '170px' }}>Uso Presupuestario</th>
                   {canManage && <th className="mdt-align-right">Acciones</th>}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((item) => {
-                  const cta = cuentaById.get(item.cuenta_gasto_id);
-                  const saldo = item.monto_asignado - item.monto_ejecutado;
+                  const totalConsumido = item.montoComprometido + item.montoEjecutado;
                   const pct =
-                    item.monto_asignado > 0
-                      ? (item.monto_ejecutado / item.monto_asignado) * 100
-                      : item.monto_ejecutado > 0
+                    item.montoAsignado > 0
+                      ? (totalConsumido / item.montoAsignado) * 100
+                      : totalConsumido > 0
                         ? 100.1
                         : 0;
-                  const isOverdraft = item.monto_ejecutado > item.monto_asignado;
+                  const isOverdraft = item.disponible < 0;
                   const barColor = getBarColor(pct);
 
                   return (
-                    <tr key={item.id} className="mdt-row">
+                    <tr key={`${item.source}-${item.id}`} className="mdt-row">
                       <td>
                         <div className="mdt-primary-text">
                           <span className="font-numeric" style={{ color: 'var(--primary)' }}>
-                            {cta?.codigo ?? '5.x'}
+                            {item.codigo}
                           </span>{' '}
-                          {cta?.nombre ?? item.cuenta_gasto_id}
+                          {item.nombre}
                         </div>
                       </td>
                       <td>
                         <div className="mdt-primary-text font-numeric">{item.periodo}</div>
                         <div className="mdt-secondary-text">
-                          {item.tipo_periodo === 'mensual' ? 'Mensual' : 'Anual'} ·{' '}
-                          {item.ministerio_o_fondo || 'Presupuesto General'}
+                          {item.tipoPeriodo === 'mensual' ? 'Mensual' : 'Anual'} ·{' '}
+                          {item.ministerioOFondo || 'Presupuesto General'}
                         </div>
                       </td>
                       <td className="mdt-align-right mdt-nowrap font-numeric">
-                        {formatUsd(item.monto_asignado)}
-                      </td>
-                      <td className="mdt-align-right mdt-nowrap font-numeric">
-                        {formatUsd(item.monto_ejecutado)}
+                        {formatUsd(item.montoAsignado)}
                       </td>
                       <td
                         className="mdt-align-right mdt-nowrap font-numeric"
-                        style={{ fontWeight: 700, color: saldo < 0 ? '#dc2626' : '#059669' }}
+                        style={{ color: '#b45309', fontWeight: 600 }}
                       >
-                        {formatUsd(saldo)}
+                        {formatUsd(item.montoComprometido)}
+                      </td>
+                      <td className="mdt-align-right mdt-nowrap font-numeric">
+                        {formatUsd(item.montoEjecutado)}
+                      </td>
+                      <td
+                        className="mdt-align-right mdt-nowrap font-numeric"
+                        style={{ fontWeight: 700, color: isOverdraft ? '#dc2626' : '#059669' }}
+                      >
+                        {formatUsd(item.disponible)}
                       </td>
                       <td>
                         <div style={{ display: 'grid', gap: '0.25rem' }}>
@@ -475,22 +609,45 @@ export const EkklesiaBudgetsTab: React.FC<EkklesiaBudgetsTabProps> = ({
               </div>
             )}
 
-            <label style={{ display: 'grid', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}>
-              Cuenta de Gasto (5.x.x)
-              <select
-                className="form-control"
-                value={cuentaGastoId}
-                onChange={(e) => setCuentaGastoId(e.target.value)}
-                disabled={Boolean(editingId)}
-                required
+            {editingSource === 'v2' && onSavePartidaBudget ? (
+              <label
+                style={{ display: 'grid', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}
               >
-                {budgetableAccounts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.codigo} — {c.nombre}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Partida de Presupuesto
+                <select
+                  className="form-control"
+                  value={partidaId}
+                  onChange={(e) => setPartidaId(e.target.value)}
+                  disabled={Boolean(editingId)}
+                  required
+                >
+                  {activePartidas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.codigo} — {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label
+                style={{ display: 'grid', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}
+              >
+                Cuenta de Gasto (5.x.x)
+                <select
+                  className="form-control"
+                  value={cuentaGastoId}
+                  onChange={(e) => setCuentaGastoId(e.target.value)}
+                  disabled={Boolean(editingId)}
+                  required
+                >
+                  {budgetableAccounts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} — {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
               <label

@@ -1234,22 +1234,32 @@ export const ekklesiaV2Api = {
   async upsertPresupuestoPartida(
     ongId: string,
     payload: {
+      id?: string;
       partida_id: string;
       tipo_periodo: 'mensual' | 'anual';
       periodo: string;
+      ministerio_o_fondo?: string;
       monto_asignado: number;
     },
   ): Promise<PresupuestoPartidaV2> {
     if (!Number.isFinite(payload.monto_asignado) || payload.monto_asignado < 0) {
       throw new Error('El monto asignado debe ser mayor o igual a cero.');
     }
+    const minNorm = (payload.ministerio_o_fondo ?? '').trim();
     if (supabaseConfig.isSimulationMode) {
       const state = readSimState(ongId);
       const partida = state.partidas.find((p) => p.id === payload.partida_id);
       const existing = state.presupuestos.find(
-        (b) => b.partida_id === payload.partida_id && b.periodo === payload.periodo,
+        (b) =>
+          (payload.id && b.id === payload.id) ||
+          (b.partida_id === payload.partida_id &&
+            b.periodo === payload.periodo &&
+            (b.ministerio_o_fondo ?? '') === minNorm),
       );
       if (existing) {
+        existing.tipo_periodo = payload.tipo_periodo;
+        existing.periodo = payload.periodo;
+        existing.ministerio_o_fondo = minNorm;
         existing.monto_asignado = roundV2Currency(payload.monto_asignado);
         existing.saldo_disponible = roundV2Currency(
           existing.monto_asignado - existing.monto_ejecutado - existing.monto_comprometido,
@@ -1265,6 +1275,7 @@ export const ekklesiaV2Api = {
         partida_nombre: partida?.nombre,
         tipo_periodo: payload.tipo_periodo,
         periodo: payload.periodo,
+        ministerio_o_fondo: minNorm,
         monto_asignado: roundV2Currency(payload.monto_asignado),
         monto_comprometido: 0,
         monto_ejecutado: 0,
@@ -1291,6 +1302,20 @@ export const ekklesiaV2Api = {
       .single();
     if (error || !data) throw new Error(error?.message || 'No se pudo actualizar el presupuesto.');
     return data as PresupuestoPartidaV2;
+  },
+
+  async savePresupuestoPartida(
+    ongId: string,
+    payload: {
+      id?: string;
+      partida_id: string;
+      tipo_periodo: 'mensual' | 'anual';
+      periodo: string;
+      ministerio_o_fondo?: string;
+      monto_asignado: number;
+    },
+  ): Promise<PresupuestoPartidaV2> {
+    return this.upsertPresupuestoPartida(ongId, payload);
   },
 
   async upsertPoliticaFirmas(

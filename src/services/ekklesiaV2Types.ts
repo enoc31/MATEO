@@ -257,6 +257,7 @@ export interface PresupuestoPartidaV2 {
   partida_nombre?: string;
   tipo_periodo: 'mensual' | 'anual';
   periodo: string;
+  ministerio_o_fondo?: string;
   monto_asignado: number;
   monto_comprometido: number;
   monto_ejecutado: number;
