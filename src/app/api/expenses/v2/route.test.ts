@@ -74,6 +74,10 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(body).toHaveProperty('partidas');
     expect(body).toHaveProperty('politica_firmas');
     expect(body.tasa_bcv_actual).toBe(52.5);
+    expect(mocks.from).toHaveBeenCalledWith('presupuestos_ekklesia');
+    expect(mocks.from).toHaveBeenCalledWith('firmas_gasto');
+    expect(mocks.from).not.toHaveBeenCalledWith('presupuestos_partidas_v2');
+    expect(mocks.from).not.toHaveBeenCalledWith('firmas_gasto_ekklesia');
   });
 
   it('POST /direct validates payload and calls registrar_gasto_directo_v2', async () => {
