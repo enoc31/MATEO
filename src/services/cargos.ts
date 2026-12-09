@@ -184,9 +184,15 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     datos.activas
       .filter((a) => a.unidadId === unidadId)
       .sort((a, b) => orden(a) - orden(b) || nombre(a).localeCompare(nombre(b), 'es'));
-  const cargosDePersona = (personaId: string) =>
-    datos.activas.filter((a) => a.personaId === personaId).sort((a, b) => orden(a) - orden(b));
-  const conCargo = new Set(datos.activas.map((a) => a.personaId));
+  // Built once: the navigator asks for every Persona on every keystroke.
+  const porPersona = new Map<string, Asignacion[]>();
+  for (const a of datos.activas) {
+    porPersona.set(a.personaId, [...(porPersona.get(a.personaId) ?? []), a]);
+  }
+  for (const suyas of porPersona.values()) suyas.sort((a, b) => orden(a) - orden(b));
+  const visibles = datos.personas
+    .filter((p) => porPersona.has(p.id))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
   return {
     datos,
@@ -201,11 +207,8 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     personasConCargo: (unidadId) => (datos.leeTodas ? integrantes(unidadId).length : null),
     cargoActivo: (personaId, unidadId) =>
       datos.activas.find((a) => a.personaId === personaId && a.unidadId === unidadId),
-    personasVisibles: () =>
-      datos.personas
-        .filter((p) => conCargo.has(p.id))
-        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
-    cargosDePersona,
+    personasVisibles: () => [...visibles],
+    cargosDePersona: (personaId) => [...(porPersona.get(personaId) ?? [])],
   };
 }
 

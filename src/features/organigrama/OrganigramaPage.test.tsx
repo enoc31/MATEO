@@ -1212,11 +1212,42 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     );
     await waitFor(() => expect(resaltadas()).toEqual([]));
     expect(within(navigator()).queryByRole('region')).not.toBeInTheDocument();
+    // The card went away with the focus: it goes back to her row.
+    expect(within(lista).getByRole('button', { name: /^Pedro Salazar/ })).toHaveFocus();
 
     fireEvent.click(within(lista).getByRole('button', { name: /^Lucía Fernández/ }));
     await waitFor(() => expect(resaltadas()).toHaveLength(2));
     fireEvent.click(within(navigator()).getByRole('tab', { name: 'Unidades' }));
     await waitFor(() => expect(resaltadas()).toEqual([]));
+  });
+
+  it('forgets a Persona whose last Cargo ends while she is chosen', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    const lista = await abrirPersonas();
+    fireEvent.click(within(lista).getByRole('button', { name: /^Sofía Herrera/ }));
+    fireEvent.click(
+      within(navigator()).getByRole('button', { name: 'Miembro en Ministerio de Jóvenes' }),
+    );
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+
+    fireEvent.click(
+      within(detalle).getByRole('button', { name: 'Terminar el Cargo de Sofía Herrera (Miembro)' }),
+    );
+    const terminar = within(detalle).getByRole('form', { name: 'Terminar Cargo' });
+    fireEvent.click(within(terminar).getByRole('button', { name: 'Terminar Cargo' }));
+    await within(detalle).findByText('El Cargo de Miembro de Sofía Herrera terminó hoy.');
+    expect(resaltadas()).toEqual([]);
+
+    // A new Cargo does not light her up again: nobody chose her since.
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Asignar Cargo' }));
+    const asignar = within(detalle).getByRole('form', { name: 'Asignar Cargo' });
+    fireEvent.change(within(asignar).getByLabelText('Persona'), { target: { value: 'herrera' } });
+    fireEvent.click(await within(asignar).findByRole('button', { name: /^Sofía Herrera/ }));
+    fireEvent.click(within(asignar).getByRole('radio', { name: 'Miembro' }));
+    fireEvent.click(within(asignar).getByRole('button', { name: 'Asignar Cargo' }));
+    await within(detalle).findByText('Sofía Herrera ahora es Miembro en Ministerio de Jóvenes.');
+    expect(resaltadas()).toEqual([]);
+    expect(within(navigator()).queryByRole('region')).not.toBeInTheDocument();
   });
 
   it('moves between the tabs with the arrow keys', async () => {

@@ -1,10 +1,11 @@
 import React, { useId, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 import { AvataresDeLideres } from './Avatares';
 import { resumenCargos, textoPersonas } from './cargosTexto';
 import { tipoMeta, unidadLabel } from './chartUi';
+import { BuscadorDelNavegador } from './OrgNavigator';
 
 /** The leaders' avatars a row of the navigator shows. */
 const AVATARES_EN_FILA = 3;
@@ -105,16 +106,7 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
 
   return (
     <>
-      <div className="org-search">
-        <Search size={16} aria-hidden="true" />
-        <input
-          type="search"
-          placeholder="Buscar Unidad…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Buscar Unidad"
-        />
-      </div>
+      <BuscadorDelNavegador etiqueta="Buscar Unidad" valor={query} onCambio={setQuery} />
       {tree ? (
         <ul className="org-tree">{tree}</ul>
       ) : (

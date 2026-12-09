@@ -21,7 +21,7 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
   const { cargos } = ui;
   // Highlighted for the Persona chosen in the navigator (#99), with her Cargo here.
   const cargoResaltado = ui.resaltadas.get(u.id);
-  const cargoId = `${resumenId}-persona`;
+  const cargoResaltadoId = `${resumenId}-persona`;
   const classes = [
     'org-box',
     tonoClase(ui.org, u),
@@ -40,7 +40,7 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
           <span className="org-box-cargo" aria-hidden="true">
             {cargoResaltado}
           </span>
-          <span id={cargoId} className="org-sr">
+          <span id={cargoResaltadoId} className="org-sr">
             {`${ui.personaResaltada ?? 'La Persona elegida'} es ${cargoResaltado}.`}
           </span>
         </>
@@ -50,8 +50,9 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
         className="org-box-main"
         aria-label={unidadLabel(u.nombre, tipo, u.archivada)}
         aria-describedby={
-          [cargoResaltado ? cargoId : null, cargos ? resumenId : null].filter(Boolean).join(' ') ||
-          undefined
+          [cargoResaltado ? cargoResaltadoId : null, cargos ? resumenId : null]
+            .filter(Boolean)
+            .join(' ') || undefined
         }
         aria-pressed={u.id === ui.focusUnit}
         onClick={() => ui.abrir(u.id)}

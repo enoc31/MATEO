@@ -86,7 +86,7 @@
 
 .org-tabs button {
   flex: 1;
-  min-height: 36px;
+  min-height: 44px;
   border: 0;
   border-radius: 999px;
   background: none;
@@ -199,8 +199,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border: 0;
   border-radius: 8px;
@@ -211,6 +211,22 @@
 
 .org-persona-cerrar:hover {
   background: var(--org-surface);
+}
+
+.org-persona-cargo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .org-search {
@@ -329,6 +345,7 @@
 .org-row-main:focus-visible,
 .org-persona:focus-visible,
 .org-persona-cerrar:focus-visible,
+.org-persona-cargo:focus-visible,
 .org-tabs button:focus-visible,
 .org-zoom button:focus-visible,
 .org-box-main:focus-visible,
@@ -1087,6 +1104,17 @@
   .org-chip:has(input:checked) {
     outline: 2px solid CanvasText;
     outline-offset: 2px;
+  }
+
+  /* Backgrounds and shadows are dropped: the Persona's Unidades and her row keep an outline. */
+  .org-box.is-persona:not(.is-focus) {
+    outline: 3px dashed CanvasText;
+    outline-offset: 3px;
+  }
+
+  .org-persona.is-selected {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
   }
 }
 

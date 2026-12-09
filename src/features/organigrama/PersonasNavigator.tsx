@@ -1,9 +1,10 @@
-import React, { useId, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import React, { useId, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import type { CargosDeIglesia, PersonaCargo } from '../../services/cargos';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import type { Organizacion } from '../../services/organizacion';
 import { textoCargos } from './cargosTexto';
+import { BuscadorDelNavegador } from './OrgNavigator';
 
 interface PersonasNavigatorProps {
   org: Organizacion;
@@ -19,7 +20,8 @@ interface PersonasNavigatorProps {
 /**
  * The Personas tab of the navigator (#99): who serves, by name, with her
  * Condición and how many Cargos she has. Choosing one highlights her Unidades
- * in the chart, and her card lists her Cargos, each opening its Unidad.
+ * in the chart, and her card, under the list so the list does not move,
+ * names her Cargos, each opening its Unidad.
  */
 export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
   org,
@@ -29,6 +31,8 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
   onAbrirUnidad,
 }) => {
   const [query, setQuery] = useState('');
+  const filas = useRef(new Map<string, HTMLButtonElement>());
+  const busquedaRef = useRef<HTMLInputElement>(null);
   if (!cargos) {
     return <p className="org-empty">Sin los Cargos no se puede ver quién sirve en cada Unidad.</p>;
   }
@@ -41,32 +45,21 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
   const persona = personas.find((p) => p.id === elegida);
   const unidadesResaltadas = persona ? cargos.cargosDePersona(persona.id).length : 0;
 
+  /** The card goes away: the focus goes back to her row, or to the search when she is not listed. */
+  const cerrarTarjeta = () => {
+    const fila = persona ? filas.current.get(persona.id) : undefined;
+    (fila ?? busquedaRef.current)?.focus();
+    onElegir(null);
+  };
+
   return (
     <>
-      {persona && (
-        <TarjetaDePersona
-          org={org}
-          cargos={cargos}
-          persona={persona}
-          onCerrar={() => onElegir(null)}
-          onAbrirUnidad={onAbrirUnidad}
-        />
-      )}
-      <p className="org-sr" role="status">
-        {persona
-          ? `${persona.nombre}: ${unidadesResaltadas === 1 ? '1 Unidad resaltada' : `${unidadesResaltadas} Unidades resaltadas`} en el organigrama.`
-          : ''}
-      </p>
-      <div className="org-search">
-        <Search size={16} aria-hidden="true" />
-        <input
-          type="search"
-          placeholder="Buscar Persona…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Buscar Persona"
-        />
-      </div>
+      <BuscadorDelNavegador
+        etiqueta="Buscar Persona"
+        valor={query}
+        onCambio={setQuery}
+        inputRef={busquedaRef}
+      />
       {!cargos.datos.leeTodas && (
         <p className="org-empty">Por ahora ves a quienes tienen un Cargo de liderazgo.</p>
       )}
@@ -75,6 +68,10 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
           {encontradas.map((p) => (
             <li key={p.id}>
               <button
+                ref={(boton) => {
+                  if (boton) filas.current.set(p.id, boton);
+                  else filas.current.delete(p.id);
+                }}
                 type="button"
                 className={`org-persona ${p.id === elegida ? 'is-selected' : ''}`}
                 aria-pressed={p.id === elegida}
@@ -93,6 +90,20 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
         <p className="org-empty">
           {q ? 'Ninguna Persona se llama así.' : 'Nadie tiene un Cargo activo todavía.'}
         </p>
+      )}
+      <p className="org-sr" role="status">
+        {persona
+          ? `${persona.nombre}: ${unidadesResaltadas === 1 ? '1 Unidad resaltada' : `${unidadesResaltadas} Unidades resaltadas`} en el organigrama.`
+          : ''}
+      </p>
+      {persona && (
+        <TarjetaDePersona
+          org={org}
+          cargos={cargos}
+          persona={persona}
+          onCerrar={cerrarTarjeta}
+          onAbrirUnidad={onAbrirUnidad}
+        />
       )}
     </>
   );
@@ -133,7 +144,7 @@ function TarjetaDePersona({
           <li key={a.id}>
             <button
               type="button"
-              className="org-modal-enlace"
+              className="org-persona-cargo"
               onClick={() => onAbrirUnidad(a.unidadId)}
             >
               {cargos.nombreDeCargo(a.cargoId)} en {org.unidad(a.unidadId)?.nombre ?? 'una Unidad'}

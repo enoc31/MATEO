@@ -1,6 +1,14 @@
-import React, { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import React, {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { Search } from 'lucide-react';
 
-type Pestana = 'unidades' | 'personas';
+export type Pestana = 'unidades' | 'personas';
 
 const PESTANAS: readonly { id: Pestana; texto: string }[] = [
   { id: 'unidades', texto: 'Unidades' },
@@ -8,10 +16,8 @@ const PESTANAS: readonly { id: Pestana; texto: string }[] = [
 ];
 
 interface OrgNavigatorProps {
-  /** The tree of Unidades. */
-  unidades: ReactNode;
-  /** Who serves (#99). */
-  personas: ReactNode;
+  /** The panel of each tab: the tree of Unidades and who serves (#99). */
+  paneles: Record<Pestana, ReactNode>;
   /** The tab shown changed: leaving Personas ends what it highlighted. */
   onCambiarPestana: (pestana: Pestana) => void;
 }
@@ -20,11 +26,7 @@ interface OrgNavigatorProps {
  * Left navigator of the Organigrama: the Unidades and the Personas tabs. Both
  * panels stay mounted, so each keeps its search while the other is shown.
  */
-export const OrgNavigator: React.FC<OrgNavigatorProps> = ({
-  unidades,
-  personas,
-  onCambiarPestana,
-}) => {
+export const OrgNavigator: React.FC<OrgNavigatorProps> = ({ paneles, onCambiarPestana }) => {
   const [activa, setActiva] = useState<Pestana>('unidades');
   const id = useId();
   const tabs = useRef(new Map<Pestana, HTMLButtonElement>());
@@ -83,9 +85,37 @@ export const OrgNavigator: React.FC<OrgNavigatorProps> = ({
           aria-labelledby={`${id}-tab-${p.id}`}
           hidden={p.id !== activa}
         >
-          {p.id === 'unidades' ? unidades : personas}
+          {paneles[p.id]}
         </div>
       ))}
     </aside>
   );
 };
+
+/** The search box of a tab of the navigator. */
+export function BuscadorDelNavegador({
+  etiqueta,
+  valor,
+  onCambio,
+  inputRef,
+}: {
+  /** «Buscar Unidad»: its accessible name, and its placeholder with «…». */
+  etiqueta: string;
+  valor: string;
+  onCambio: (valor: string) => void;
+  inputRef?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <div className="org-search">
+      <Search size={16} aria-hidden="true" />
+      <input
+        ref={inputRef}
+        type="search"
+        placeholder={`${etiqueta}…`}
+        value={valor}
+        onChange={(e) => onCambio(e.target.value)}
+        aria-label={etiqueta}
+      />
+    </div>
+  );
+}

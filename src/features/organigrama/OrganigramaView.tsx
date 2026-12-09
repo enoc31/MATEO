@@ -24,7 +24,7 @@ import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
 import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
-import { OrgNavigator } from './OrgNavigator';
+import { OrgNavigator, type Pestana } from './OrgNavigator';
 import { PersonasNavigator } from './PersonasNavigator';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
@@ -154,57 +154,67 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     setDetalle(id);
   };
 
+  /** Shows Unidades of that Organigrama: their paths expanded, their boxes framed together. */
+  const mostrarUnidades = (
+    organizacion: Organizacion,
+    ids: ReadonlySet<string>,
+    encuadre: FrameZoom,
+  ) => {
+    const next = new Set(expanded);
+    for (const id of ids) {
+      for (const ancestro of organizacion.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    }
+    setExpanded(next);
+    const boxes = layoutOrg(organizacion, next, showArchived, convencion).nodes.filter((n) =>
+      ids.has(n.id),
+    );
+    frameRect(rf, canvasRef.current, boundsOf(boxes), encuadre);
+  };
+
   /** Opens a Unidad of that Organigrama: its path expanded, its box focused and framed. */
   const enfocarEn = (organizacion: Organizacion, id: string) => {
     abrirDetalle(id);
-    const next = new Set(expanded);
-    for (const ancestro of organizacion.ruta(id).slice(0, -1)) next.add(ancestro.id);
-    setExpanded(next);
-    const box = layoutOrg(organizacion, next, showArchived, convencion).nodes.filter(
-      (n) => n.id === id,
-    );
     // Centred, at the current zoom or close enough to read it.
     const zoom = Math.max(rf.getZoom(), START_ZOOM);
-    frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });
+    mostrarUnidades(organizacion, new Set([id]), { min: zoom, max: zoom, padding: 0 });
   };
 
   const selectUnit = (id: string) => enfocarEn(org, id);
 
-  const datosDeCargos = cargos?.datos ?? null;
+  const cargosDeIglesia = cargos?.datos ?? null;
+  const cargosElegidos =
+    personaElegida && cargosDeIglesia ? cargosDeIglesia.cargosDePersona(personaElegida) : [];
+  // Her last Cargo ended: she is no longer chosen, so a new Cargo does not light her up again.
+  if (personaElegida && cargosDeIglesia && cargosElegidos.length === 0) {
+    setPersonaElegida(null);
+  }
   const resaltadas = new Map(
-    personaElegida && datosDeCargos
-      ? datosDeCargos
-          .cargosDePersona(personaElegida)
-          .map((a) => [a.unidadId, datosDeCargos.nombreDeCargo(a.cargoId)] as const)
-      : [],
+    cargosElegidos.map(
+      (a) => [a.unidadId, cargosDeIglesia?.nombreDeCargo(a.cargoId) ?? ''] as const,
+    ),
   );
 
   /** Highlights the Unidades of a Persona: their paths expanded, all of them framed at once. */
   const elegirPersona = (personaId: string | null) => {
     setPersonaElegida(personaId);
-    if (!personaId || !datosDeCargos) return;
-    const suyas = new Set(datosDeCargos.cargosDePersona(personaId).map((a) => a.unidadId));
-    if (suyas.size === 0) return;
-    const next = new Set(expanded);
-    for (const id of suyas) {
-      for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
-    }
-    setExpanded(next);
-    const boxes = layoutOrg(org, next, showArchived, convencion).nodes.filter((n) =>
-      suyas.has(n.id),
-    );
-    frameRect(rf, canvasRef.current, boundsOf(boxes), FIT_PERSONA);
+    if (!personaId || !cargosDeIglesia) return;
+    const suyas = new Set(cargosDeIglesia.cargosDePersona(personaId).map((a) => a.unidadId));
+    if (suyas.size > 0) mostrarUnidades(org, suyas, FIT_PERSONA);
+  };
+
+  const alCambiarPestana = (pestana: Pestana) => {
+    if (pestana !== 'personas') setPersonaElegida(null);
   };
 
   const chartUi: ChartUi = {
     org,
-    cargos: datosDeCargos,
+    cargos: cargosDeIglesia,
     focusUnit,
     expanded,
     showArchived,
     resaltadas,
     personaResaltada: personaElegida
-      ? (datosDeCargos?.nombreDePersona(personaElegida) ?? null)
+      ? (cargosDeIglesia?.nombreDePersona(personaElegida) ?? null)
       : null,
     toggle,
     abrir: abrirDetalle,
@@ -250,29 +260,29 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
       <div className="org-body">
         <OrgNavigator
-          unidades={
-            <UnidadesNavigator
-              org={org}
-              cargos={datosDeCargos}
-              expanded={expanded}
-              showArchived={showArchived}
-              focusUnit={focusUnit}
-              onToggle={toggle}
-              onSelect={selectUnit}
-            />
-          }
-          personas={
-            <PersonasNavigator
-              org={org}
-              cargos={datosDeCargos}
-              elegida={personaElegida}
-              onElegir={elegirPersona}
-              onAbrirUnidad={selectUnit}
-            />
-          }
-          onCambiarPestana={(pestana) => {
-            if (pestana !== 'personas') setPersonaElegida(null);
+          paneles={{
+            unidades: (
+              <UnidadesNavigator
+                org={org}
+                cargos={cargosDeIglesia}
+                expanded={expanded}
+                showArchived={showArchived}
+                focusUnit={focusUnit}
+                onToggle={toggle}
+                onSelect={selectUnit}
+              />
+            ),
+            personas: (
+              <PersonasNavigator
+                org={org}
+                cargos={cargosDeIglesia}
+                elegida={personaElegida}
+                onElegir={elegirPersona}
+                onAbrirUnidad={selectUnit}
+              />
+            ),
           }}
+          onCambiarPestana={alCambiarPestana}
         />
 
         <section className="org-main" aria-label="Organigrama">
