@@ -48,6 +48,17 @@ export const BANCOS_VENEZUELA: string[] = [
 
 export const ADMIN_ROLES = ['administrador', 'admin_iglesia'] as const;
 
+/** Every Rol de sistema of an Iglesia (ADR 0005), including the legacy Administrador General. */
+export const IGLESIA_SYSTEM_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'lider_ministerio',
+  'auditor_iglesia',
+  'secretario',
+] as const;
+
 export const FINANCE_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -83,6 +94,21 @@ export const EXPENSE_APPROVE_ROLES = [
   'director',
 ] as const;
 
+/** Who changes the Unidades of the Organigrama: sub-Unidades, names and Tipos (#93). */
+export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
+
+/**
+ * The Roles globales (GLOSSARY.md): their Alcance is always the whole Iglesia.
+ * They read every Cargo of the Iglesia, not only those of leadership (#96).
+ */
+export const GLOBAL_ROLES = [
+  'admin_iglesia',
+  'administrador',
+  'secretario',
+  'tesorero',
+  'auditor_iglesia',
+] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -93,6 +119,9 @@ export const MEMBER_MANAGE_ROLES = [
   'coordinador',
   'auxiliar_campo',
 ] as const;
+
+/** Who gives or changes a Persona's Condición de membresía (#95). */
+export const CONDICION_MANAGE_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
 
 export const MEMBER_FINANCE_VIEW_ROLES = [
   'administrador',
