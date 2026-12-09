@@ -146,6 +146,11 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(await findBox('Ministerio de Jóvenes')).toBeInTheDocument();
     expect(await findBox('Consejo de Ancianos')).toBeInTheDocument();
     await expectNoBox('Adolescentes');
+    expect(
+      within(chart()).getByRole('button', {
+        name: 'Mostrar 1 sub-unidad de Ministerio de Evangelismo',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('shows the Convención above the root, as information that opens nothing', async () => {
@@ -216,6 +221,60 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
 
     expect(await findBox('Discipulado de Adolescentes')).toHaveAttribute('aria-pressed', 'true');
     expect(await findBox('Adolescentes')).toBeInTheDocument();
+  });
+
+  it('the Secretario moves a Unidad with its branch, and the chart frames it where it landed', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+    fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' }), {
+      target: { value: 'adolescentes' },
+    });
+    fireEvent.click(within(navigator()).getByRole('button', { name: 'Adolescentes, Ministerio' }));
+    const detalle = await screen.findByRole('dialog', { name: 'Adolescentes' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Mover' }));
+    const destino = within(detalle).getByLabelText('Nueva Unidad superior');
+    const opciones = within(destino)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    // Only valid destinations: not where it is, not archived, not inside its own branch.
+    expect(opciones).toContain('Iglesia Bautista Emanuel');
+    expect(opciones).toContain('Ministerio de Alabanza › Coro');
+    expect(opciones).not.toContain('Ministerio de Jóvenes');
+    expect(opciones).not.toContain('Comité Pro-Templo');
+    expect(opciones.some((o) => o?.includes('Discipulado'))).toBe(false);
+    expect(within(detalle).getByText(/Se mueve con todas sus sub-Unidades/)).toBeInTheDocument();
+
+    fireEvent.change(destino, { target: { value: 'demo-u-alabanza' } });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Mover' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Adolescentes ahora está bajo Ministerio de Alabanza.',
+    );
+    const ruta = within(detalle).getByRole('navigation', { name: 'Ruta desde la raíz' });
+    expect(
+      within(ruta).getByRole('button', { name: 'Ministerio de Alabanza' }),
+    ).toBeInTheDocument();
+    expect(await findBox('Adolescentes')).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(chart()).getByRole('button', {
+        name: /^Ocultar las sub-unidades de Ministerio de Alabanza/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks where to move the Unidad before moving it', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    const mover = vi.spyOn(organizacionApi, 'moverUnidad');
+    await openOrganigrama();
+    fireEvent.click(await findBox('Comité de Finanzas'));
+    const detalle = await screen.findByRole('dialog', { name: 'Comité de Finanzas' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Mover' }));
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Mover' }));
+
+    expect(within(detalle).getByRole('alert')).toHaveTextContent('Elige la nueva Unidad superior.');
+    expect(mover).not.toHaveBeenCalled();
   });
 
   it('while searching, shows every match with its path and nothing to fold', async () => {
@@ -309,6 +368,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(within(raiz).getByRole('button', { name: 'Agregar sub-Unidad' })).toBeInTheDocument();
     expect(within(raiz).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
     expect(within(raiz).queryByRole('button', { name: 'Cambiar Tipo' })).not.toBeInTheDocument();
+    expect(within(raiz).queryByRole('button', { name: 'Mover' })).not.toBeInTheDocument();
     expect(within(raiz).getByText(/La raíz lleva el nombre de la Iglesia/)).toBeInTheDocument();
 
     fireEvent.click(within(raiz).getByRole('button', { name: 'Comité de Finanzas' }));

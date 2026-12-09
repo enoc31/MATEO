@@ -40,7 +40,7 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
           aria-label={
             isOpen
               ? `Ocultar las sub-unidades de ${u.nombre}`
-              : `Mostrar ${kids.length} sub-unidades de ${u.nombre}`
+              : `Mostrar ${kids.length} ${kids.length === 1 ? 'sub-unidad' : 'sub-unidades'} de ${u.nombre}`
           }
           onClick={() => ui.toggle(u.id)}
         >

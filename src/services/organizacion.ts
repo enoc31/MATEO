@@ -99,7 +99,46 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
-/** The Unidad to rename or retype. Throws `mensajeSiEsRaiz` for the root, which allows neither. */
+/**
+ * Why the Unidad cannot move below that one, or null when it can: the root
+ * does not move, and no Unidad lands inside its own branch or below an
+ * archived Unidad. The same rules the database applies.
+ */
+export function validarMovimiento(
+  org: Organizacion,
+  unidadId: string,
+  destinoId: string,
+): string | null {
+  const unidad = org.unidad(unidadId);
+  if (!unidad) return UNIDAD_NO_ENCONTRADA;
+  if (unidad.parentId === null) return 'La raíz de la Iglesia no se mueve.';
+  const destino = org.unidad(destinoId);
+  if (!destino) return 'Elige una Unidad superior del Organigrama de tu Iglesia.';
+  if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
+    return 'Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.';
+  }
+  if (destino.archivada) return 'Una Unidad archivada no admite sub-Unidades nuevas.';
+  return null;
+}
+
+/**
+ * Where a Unidad can move, in the order of the tree: every Unidad outside its
+ * own branch that is not archived, but the one it already hangs from.
+ */
+export function destinosDeMovimiento(org: Organizacion, unidadId: string): Unidad[] {
+  const unidad = org.unidad(unidadId);
+  if (!unidad || unidad.parentId === null) return [];
+  const destinos: Unidad[] = [];
+  const recorrer = (u: Unidad) => {
+    if (u.id === unidad.id) return; // its own branch
+    if (!u.archivada && u.id !== unidad.parentId) destinos.push(u);
+    for (const hijo of org.hijos(u.id, true)) recorrer(hijo);
+  };
+  recorrer(org.raiz);
+  return destinos;
+}
+
+/** The Unidad to rename, retype or move. Throws `mensajeSiEsRaiz` for the root, which allows none. */
 function unidadNoRaiz(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
   const unidad = org.unidad(unidadId);
   if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
@@ -118,7 +157,8 @@ function asegurarPermiso(actor: ActorOrganizacion): void {
 
 /**
  * The message for a refused write. The rules of the Organigrama raise their
- * message with HINT 'organigrama'; any other refusal gets a generic one.
+ * message with HINT 'organigrama' (check_violation, or no_data_found for a
+ * Unidad that is not there); any other refusal gets a generic one.
  */
 function mensajeDeEscritura(error: {
   code?: string;
@@ -126,7 +166,7 @@ function mensajeDeEscritura(error: {
   hint?: string | null;
 }): string {
   if (error.code === '42501') return SIN_PERMISO_ORGANIGRAMA;
-  if (error.code === '23514' && error.hint === 'organigrama' && error.message) {
+  if (error.hint === 'organigrama' && error.message) {
     return error.message;
   }
   return 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.';
@@ -385,5 +425,36 @@ export const organizacionApi = {
     const rechazo = validarTipoUnidad(org, tipoId);
     if (rechazo) throw new Error(rechazo);
     return guardarCambio(iglesia, org, { ...unidad, tipoId }, { tipo_unidad_id: tipoId });
+  },
+
+  /**
+   * Moves a Unidad below another one; its whole branch moves with it. In the
+   * database it is one atomic command (mover_unidad), one move at a time per
+   * Iglesia. Moving it where it already is changes nothing.
+   */
+  async moverUnidad(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    unidadId: string,
+    destinoId: string,
+    actor: ActorOrganizacion,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const rechazo = validarMovimiento(org, unidadId, destinoId);
+    if (rechazo) throw new Error(rechazo);
+    const unidad = unidadNoRaiz(org, unidadId, 'La raíz de la Iglesia no se mueve.');
+    if (unidad.parentId === destinoId) return org;
+
+    if (supabaseConfig.isSimulationMode) {
+      const unidades = conUnidad(org.unidades, { ...unidad, parentId: destinoId });
+      guardarDemo(iglesia, unidades, org.tipos);
+      return crearOrganizacion(unidades, org.tipos);
+    }
+
+    const { data, error } = await supabase
+      .rpc('mover_unidad', { p_unidad_id: unidadId, p_destino_id: destinoId })
+      .single<UnidadRow>();
+    if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+    return crearOrganizacion(conUnidad(org.unidades, deFila(data)), org.tipos);
   },
 };

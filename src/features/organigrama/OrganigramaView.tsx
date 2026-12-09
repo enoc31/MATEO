@@ -141,16 +141,19 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     setDetalle(id);
   };
 
-  const selectUnit = (id: string) => {
+  /** Opens a Unidad of that Organigrama: its path expanded, its box focused and framed. */
+  const enfocarEn = (o: Organizacion, id: string) => {
     abrirDetalle(id);
     const next = new Set(expanded);
-    for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    for (const ancestro of o.ruta(id).slice(0, -1)) next.add(ancestro.id);
     setExpanded(next);
-    const box = layoutOrg(org, next, showArchived, convencion).nodes.filter((n) => n.id === id);
+    const box = layoutOrg(o, next, showArchived, convencion).nodes.filter((n) => n.id === id);
     // Centred, at the current zoom or close enough to read it.
     const zoom = Math.max(rf.getZoom(), START_ZOOM);
     frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });
   };
+
+  const selectUnit = (id: string) => enfocarEn(org, id);
 
   const chartUi: ChartUi = {
     org,
@@ -165,8 +168,15 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   const editorQueExpande: EditorOrganigrama | null = editor && {
     ...editor,
     agregarSubunidad: async (nueva) => {
-      await editor.agregarSubunidad(nueva);
+      const cambiada = await editor.agregarSubunidad(nueva);
       setExpanded((prev) => new Set(prev).add(nueva.padreId));
+      return cambiada;
+    },
+    // The moved Unidad is framed where it landed, its new path open (#94).
+    moverUnidad: async (unidadId, destinoId) => {
+      const movida = await editor.moverUnidad(unidadId, destinoId);
+      enfocarEn(movida, unidadId);
+      return movida;
     },
   };
 

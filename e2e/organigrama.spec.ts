@@ -189,6 +189,38 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
       await expect(nav.getByRole('button', { name: 'Danza, Ministerio' })).toBeVisible();
     });
 
+    test('el Administrador mueve una Unidad con su rama y el organigrama la encuadra donde quedó', async ({
+      page,
+    }) => {
+      const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
+      await nav.getByRole('searchbox', { name: 'Buscar Unidad' }).fill('adolescentes');
+      await nav.getByRole('button', { name: 'Adolescentes, Ministerio', exact: true }).click();
+      const detalle = page.getByRole('dialog', { name: 'Adolescentes' });
+      await detalle.getByRole('button', { name: 'Mover' }).click();
+      await detalle
+        .getByLabel('Nueva Unidad superior')
+        .selectOption({ label: 'Ministerio de Alabanza' });
+      await detalle.getByRole('button', { name: 'Mover' }).click();
+
+      await expect(detalle.getByRole('status')).toHaveText(
+        'Adolescentes ahora está bajo Ministerio de Alabanza.',
+      );
+      await detalle.getByRole('button', { name: 'Cerrar' }).click();
+
+      const movida = box(page, 'Adolescentes');
+      await expect(movida).toHaveAttribute('aria-pressed', 'true');
+      await expectInsideCanvas(page, movida);
+      // Its branch came along, below it, and Alabanza is its Unidad superior now.
+      const alabanza = await box(page, 'Ministerio de Alabanza').boundingBox();
+      const adolescentes = await movida.boundingBox();
+      if (!alabanza || !adolescentes) throw new Error('The boxes are not on screen');
+      expect(adolescentes.y).toBeGreaterThan(alabanza.y + alabanza.height);
+      await expect(
+        chart(page).getByRole('button', { name: 'Mostrar 1 sub-unidad de Adolescentes' }),
+      ).toBeVisible();
+      await expectEveryLineDrawn(page);
+    });
+
     test('la rueda hace zoom y el doble clic no', async ({ page }) => {
       const zoomLabel = page
         .getByRole('toolbar', { name: 'Vista del organigrama' })

@@ -5,15 +5,17 @@ const config = vi.hoisted(() => ({
   anonKey: 'placeholder-anon-key',
   isSimulationMode: true,
 }));
-const supabase = vi.hoisted(() => ({ from: vi.fn() }));
+const supabase = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
 vi.mock('../supabaseClient', () => ({ supabase }));
 
 import {
   SIN_PERMISO_ORGANIGRAMA,
   crearOrganizacion,
+  destinosDeMovimiento,
   organizacionApi,
   puedeEditarEstructura,
+  validarMovimiento,
   type TipoUnidad,
   type Unidad,
 } from './organizacion';
@@ -401,5 +403,141 @@ describe('Unidades del Organigrama with Supabase', () => {
     await expect(
       organizacionApi.cambiarTipo(IGLESIA, org, 'u-jov', 't-min', SECRETARIO),
     ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+  });
+});
+
+// ── Moving a Unidad (#94) ─────────────────────────────────────────────────────────────
+// raíz ─┬─ Alabanza
+//       ├─ Jóvenes ── Adolescentes ── Células
+//       └─ Pro-Templo (archivada)
+const ARBOL = crearOrganizacion(
+  [
+    ...UNIDADES.filter((u) => u.id === 'u-raiz' || u.id === 'u-jov'),
+    { id: 'u-ado', nombre: 'Adolescentes', tipoId: 't-min', parentId: 'u-jov', archivada: false },
+    { id: 'u-cel', nombre: 'Células', tipoId: 't-min', parentId: 'u-ado', archivada: false },
+    { id: 'u-ala', nombre: 'Alabanza', tipoId: 't-min', parentId: 'u-raiz', archivada: false },
+    { id: 'u-pro', nombre: 'Pro-Templo', tipoId: 't-min', parentId: 'u-raiz', archivada: true },
+  ],
+  TIPOS,
+);
+const ids = (unidades: Unidad[]) => unidades.map((u) => u.id);
+
+describe('Moving a Unidad in the simulation', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('offers every Unidad outside its own branch that is not archived, but the one it hangs from', () => {
+    expect(ids(destinosDeMovimiento(ARBOL, 'u-ado'))).toEqual(['u-raiz', 'u-ala']);
+    expect(ids(destinosDeMovimiento(ARBOL, 'u-jov'))).toEqual(['u-ala']);
+    expect(destinosDeMovimiento(ARBOL, 'u-raiz')).toEqual([]);
+  });
+
+  it('refuses the root, its own branch, an archived Unidad and a Unidad it does not know', () => {
+    expect(validarMovimiento(ARBOL, 'u-ado', 'u-ala')).toBeNull();
+    expect(validarMovimiento(ARBOL, 'u-raiz', 'u-ala')).toBe('La raíz de la Iglesia no se mueve.');
+    const dentro = 'Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.';
+    expect(validarMovimiento(ARBOL, 'u-jov', 'u-jov')).toBe(dentro);
+    expect(validarMovimiento(ARBOL, 'u-jov', 'u-cel')).toBe(dentro);
+    expect(validarMovimiento(ARBOL, 'u-ado', 'u-pro')).toBe(
+      'Una Unidad archivada no admite sub-Unidades nuevas.',
+    );
+    expect(validarMovimiento(ARBOL, 'u-ado', 'otra-iglesia')).toBe(
+      'Elige una Unidad superior del Organigrama de tu Iglesia.',
+    );
+    expect(validarMovimiento(ARBOL, 'no-existe', 'u-ala')).toBe(
+      'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
+    );
+  });
+
+  it('moves a Unidad with its whole branch, and keeps it', async () => {
+    const movida = await organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-ala', SECRETARIO);
+
+    expect(ids(movida.ruta('u-cel'))).toEqual(['u-raiz', 'u-ala', 'u-ado', 'u-cel']);
+    expect(movida.hijos('u-jov', true)).toEqual([]);
+    const guardada = await organizacionApi.cargar(IGLESIA);
+    expect(ids(guardada.ruta('u-cel'))).toEqual(['u-raiz', 'u-ala', 'u-ado', 'u-cel']);
+  });
+
+  it('changes nothing when the Unidad already hangs from there', async () => {
+    await expect(
+      organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-jov', ADMINISTRADOR),
+    ).resolves.toBe(ARBOL);
+  });
+
+  it('refuses a move against the rules, and any move to the other Roles de sistema', async () => {
+    await expect(
+      organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-jov', 'u-cel', SECRETARIO),
+    ).rejects.toThrow('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
+    await expect(
+      organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-ala', { roles: ['pastor'] }),
+    ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+  });
+});
+
+describe('Moving a Unidad with Supabase', () => {
+  beforeEach(() => {
+    config.isSimulationMode = false;
+  });
+
+  afterEach(() => {
+    config.isSimulationMode = true;
+    supabase.rpc.mockReset();
+  });
+
+  function rpcResponde(respuesta: { data: unknown; error: unknown }) {
+    supabase.rpc.mockReturnValue({ single: () => Promise.resolve(respuesta) });
+  }
+
+  it('moves with the atomic command of the database, and shows the Unidad where it landed', async () => {
+    rpcResponde({
+      data: {
+        id: 'u-ado',
+        nombre: 'Adolescentes',
+        tipo_unidad_id: 't-min',
+        unidad_superior_id: 'u-ala',
+        archivada_at: null,
+      },
+      error: null,
+    });
+
+    const movida = await organizacionApi.moverUnidad(
+      IGLESIA,
+      ARBOL,
+      'u-ado',
+      'u-ala',
+      ADMINISTRADOR,
+    );
+
+    expect(supabase.rpc).toHaveBeenCalledWith('mover_unidad', {
+      p_unidad_id: 'u-ado',
+      p_destino_id: 'u-ala',
+    });
+    expect(ids(movida.ruta('u-cel'))).toEqual(['u-raiz', 'u-ala', 'u-ado', 'u-cel']);
+  });
+
+  it('explains a move the database refuses', async () => {
+    const mover = () => organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-ala', SECRETARIO);
+
+    rpcResponde({
+      data: null,
+      error: {
+        code: 'P0002',
+        message: 'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
+        hint: 'organigrama',
+      },
+    });
+    await expect(mover()).rejects.toThrow(
+      'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
+    );
+
+    rpcResponde({ data: null, error: { code: '42501', message: 'Solo el Administrador…' } });
+    await expect(mover()).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+
+    rpcResponde({
+      data: null,
+      error: { code: '57014', message: 'canceling statement due to lock timeout' },
+    });
+    await expect(mover()).rejects.toThrow(
+      'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.',
+    );
   });
 });
