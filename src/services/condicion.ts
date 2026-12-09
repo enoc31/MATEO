@@ -1,6 +1,8 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import { CONDICION_MANAGE_ROLES, hasAnyRole } from '../utils/rolePermissions';
+import { nombreDeAutor, nombresDeAutores } from './autores';
+import { terminarCargosDePersonaDemo } from './cargos';
 
 /**
  * Condición de membresía (#95) of an Iglesia's Persona: its rules, the
@@ -93,6 +95,7 @@ export interface ActorCondicion {
 /** The Persona as the directory has it. */
 export interface PersonaCondicion {
   id: string;
+  ong_id?: string;
   condicion?: Condicion;
   motivo_inactividad?: MotivoInactividad | null;
   created_at: string;
@@ -180,6 +183,7 @@ export const condicionApi = {
       if (!historial.some((c) => c.persona_id === personaId)) {
         historial.push(cambioInicial(persona));
       }
+      const eraActiva = condicionDe(persona) !== 'inactivo';
       persona.condicion = nueva.condicion;
       persona.motivo_inactividad = nueva.motivo;
       historial.push({
@@ -192,6 +196,10 @@ export const condicionApi = {
       });
       localStorage.setItem(PERSONAS_KEY, JSON.stringify(personas));
       localStorage.setItem(HISTORIAL_KEY, JSON.stringify(historial));
+      // As the database does: an Inactiva Persona leaves all their Cargos today.
+      if (nueva.condicion === 'inactivo' && eraActiva && persona.ong_id) {
+        terminarCargosDePersonaDemo(persona.ong_id, personaId, actor.nombre);
+      }
       return;
     }
 
@@ -232,28 +240,14 @@ export const condicionApi = {
     }
     const filas = (data ?? []) as HistorialRow[];
 
-    const autores = [...new Set(filas.map((f) => f.autor).filter((a): a is string => !!a))];
-    const nombres = new Map<string, string>();
-    if (autores.length > 0) {
-      const perfiles = await supabase
-        .from('usuarios_perfiles')
-        .select('id, nombre_completo')
-        .in('id', autores);
-      // Without the names the history still shows; the author reads «Usuario de la Iglesia».
-      if (perfiles.error) {
-        console.warn('Could not read the names of the history authors:', perfiles.error);
-      }
-      for (const p of (perfiles.data ?? []) as { id: string; nombre_completo: string | null }[]) {
-        if (p.nombre_completo) nombres.set(p.id, p.nombre_completo);
-      }
-    }
+    const nombres = await nombresDeAutores(filas.map((f) => f.autor));
 
     return filas.map((f) => ({
       id: f.id,
       condicion: f.condicion,
       motivo: f.motivo_inactividad,
       desde: f.desde,
-      autorNombre: f.autor ? (nombres.get(f.autor) ?? 'Usuario de la Iglesia') : null,
+      autorNombre: nombreDeAutor(nombres, f.autor),
     }));
   },
 };

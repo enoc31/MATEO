@@ -97,6 +97,15 @@ export const EXPENSE_APPROVE_ROLES = [
 /** Who changes the Unidades of the Organigrama: sub-Unidades, names and Tipos (#93). */
 export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
 
+/** The global Roles, who read every Cargo of the Iglesia and not only those of leadership (#96). */
+export const ASIGNACIONES_READ_ALL_ROLES = [
+  'admin_iglesia',
+  'administrador',
+  'secretario',
+  'tesorero',
+  'auditor_iglesia',
+] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',

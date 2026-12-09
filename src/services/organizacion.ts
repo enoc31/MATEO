@@ -60,7 +60,7 @@ export interface NuevaSubunidad {
 
 export const SIN_PERMISO_ORGANIGRAMA =
   'Solo el Administrador o el Secretario cambian las Unidades del Organigrama.';
-const UNIDAD_NO_ENCONTRADA = 'No encontramos esa Unidad en el Organigrama de tu Iglesia.';
+export const UNIDAD_NO_ENCONTRADA = 'No encontramos esa Unidad en el Organigrama de tu Iglesia.';
 /** The longest name of a Unidad, as the database allows it. */
 export const NOMBRE_MAXIMO_UNIDAD = 120;
 
