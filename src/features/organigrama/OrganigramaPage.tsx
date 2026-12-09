@@ -1,0 +1,228 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ReactFlowProvider } from '@xyflow/react';
+import { useAuth } from '../../context/AuthContext';
+import {
+  cargosApi,
+  puedeAsignarCargos,
+  type ActorCargos,
+  type CargosDeIglesia,
+  type PersonaBuscada,
+} from '../../services/cargos';
+import { cargarConvencion, type Convencion } from '../../services/convencion';
+import {
+  iglesiaDe,
+  organizacionApi,
+  puedeEditarEstructura,
+  type ActorOrganizacion,
+  type IglesiaRef,
+  type Organizacion,
+} from '../../services/organizacion';
+import type { EditorDeCargos } from './CargosDeUnidad';
+import { OrganigramaView } from './OrganigramaView';
+import type { EditorOrganigrama } from './UnidadDetalle';
+
+type Carga =
+  | { estado: 'cargando' }
+  | { estado: 'error'; mensaje: string }
+  | {
+      estado: 'listo';
+      org: Organizacion;
+      convencion: Convencion | null;
+      avisoConvencion: string | null;
+      cargos: CargosDeIglesia | null;
+      avisoCargos: string | null;
+    };
+
+type LecturaConvencion = Pick<
+  Extract<Carga, { estado: 'listo' }>,
+  'convencion' | 'avisoConvencion'
+>;
+
+/** The Convención is reference data: if it cannot be read, the Organigrama shows without it. */
+async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
+  try {
+    return { convencion: await cargarConvencion(iglesiaId), avisoConvencion: null };
+  } catch (err) {
+    console.warn('No se pudo cargar la Convención:', err);
+    return {
+      convencion: null,
+      avisoConvencion:
+        'No pudimos cargar la Convención de la Iglesia. El Organigrama se muestra sin ella.',
+    };
+  }
+}
+
+type LecturaCargos = Pick<Extract<Carga, { estado: 'listo' }>, 'cargos' | 'avisoCargos'>;
+
+/** Without its Cargos the Organigrama still shows its Unidades, and says so. */
+async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promise<LecturaCargos> {
+  try {
+    return { cargos: await cargosApi.cargar(iglesia, { roles }), avisoCargos: null };
+  } catch (err) {
+    console.warn('No se pudieron cargar los Cargos:', err);
+    return {
+      cargos: null,
+      avisoCargos:
+        'No pudimos cargar los Cargos de la Iglesia. El Organigrama se muestra sin líderes ni Personas.',
+    };
+  }
+}
+
+/** The commands on the Unidades of the Organigrama on screen; each change replaces it. */
+function crearEditor(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  actor: ActorOrganizacion,
+  onCambio: (org: Organizacion) => void,
+): EditorOrganigrama {
+  const aplicar = async (cambio: Promise<Organizacion>) => {
+    const nueva = await cambio;
+    onCambio(nueva);
+    return nueva;
+  };
+  return {
+    agregarSubunidad: (nueva) =>
+      aplicar(organizacionApi.agregarSubunidad(iglesia, org, nueva, actor)),
+    renombrar: (unidadId, nombre) =>
+      aplicar(organizacionApi.renombrar(iglesia, org, unidadId, nombre, actor)),
+    cambiarTipo: (unidadId, tipoId) =>
+      aplicar(organizacionApi.cambiarTipo(iglesia, org, unidadId, tipoId, actor)),
+    moverUnidad: (unidadId, destinoId) =>
+      aplicar(organizacionApi.moverUnidad(iglesia, org, unidadId, destinoId, actor)),
+  };
+}
+
+/** The commands on the Cargos on screen (#96); each change replaces them. */
+function crearEditorCargos(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  cargos: CargosDeIglesia,
+  actor: ActorCargos,
+  buscarPersonas: (texto: string) => Promise<PersonaBuscada[]>,
+  onCambio: (cargos: CargosDeIglesia) => void,
+): EditorDeCargos {
+  return {
+    asignar: async (nueva) => onCambio(await cargosApi.asignar(iglesia, org, cargos, nueva, actor)),
+    terminar: async (asignacionId) =>
+      onCambio(await cargosApi.terminar(iglesia, cargos, asignacionId, actor)),
+    buscarPersonas,
+  };
+}
+
+/**
+ * «Estructura y Ministerios»: the Iglesia's Organigrama (#91). The Administrador
+ * and the Secretario also change its structure from the detail of a Unidad (#93).
+ */
+export const OrganigramaPage: React.FC = () => {
+  const { activeOng, profile } = useAuth();
+  const activa = iglesiaDe(activeOng);
+  const iglesiaId = activa?.id;
+  const iglesiaNombre = activa?.nombre ?? '';
+  const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
+  const iglesia = useMemo<IglesiaRef | null>(
+    () => (iglesiaId ? { id: iglesiaId, nombre: iglesiaNombre } : null),
+    [iglesiaId, iglesiaNombre],
+  );
+  // The roles as a value, so a new profile object with the same roles reads nothing again.
+  const rolesClave = (profile?.roles ?? []).join(',');
+  const roles = useMemo(() => (rolesClave ? rolesClave.split(',') : []), [rolesClave]);
+
+  const cargar = useCallback(async () => {
+    if (!iglesia) return;
+    setCarga({ estado: 'cargando' });
+    try {
+      const [org, lectura, lecturaCargos] = await Promise.all([
+        organizacionApi.cargar(iglesia),
+        leerConvencion(iglesia.id),
+        leerCargos(iglesia, roles),
+      ]);
+      setCarga({ estado: 'listo', org, ...lectura, ...lecturaCargos });
+    } catch (err) {
+      setCarga({
+        estado: 'error',
+        mensaje: err instanceof Error ? err.message : 'No se pudo cargar el Organigrama.',
+      });
+    }
+  }, [iglesia, roles]);
+
+  const cargarHistorial = useCallback(
+    (unidadId: string) =>
+      iglesia
+        ? cargosApi.historial(iglesia, unidadId, { roles })
+        : Promise.reject(new Error('El Organigrama está disponible para las Iglesias.')),
+    [iglesia, roles],
+  );
+
+  // Stable, so the search of the form does not start again on every render.
+  const buscarPersonas = useCallback(
+    (texto: string) =>
+      iglesia ? cargosApi.buscarPersonas(iglesia, texto) : Promise.resolve<PersonaBuscada[]>([]),
+    [iglesia],
+  );
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  if (!iglesia) {
+    return (
+      <div className="card org-state">
+        <h2>Estructura y Ministerios</h2>
+        <p>El Organigrama está disponible para las Iglesias.</p>
+      </div>
+    );
+  }
+
+  if (carga.estado === 'cargando') {
+    return (
+      <div className="org-state" role="status">
+        Cargando el Organigrama…
+      </div>
+    );
+  }
+
+  if (carga.estado === 'error') {
+    return (
+      <div className="org-state org-state--error" role="alert">
+        <p>{carga.mensaje}</p>
+        <button type="button" className="btn btn-primary" onClick={() => void cargar()}>
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  const editor =
+    profile && puedeEditarEstructura(profile)
+      ? crearEditor(iglesia, carga.org, profile, (org) =>
+          setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
+        )
+      : null;
+
+  const { cargos } = carga;
+  const editorCargos =
+    profile && cargos && puedeAsignarCargos(profile)
+      ? crearEditorCargos(
+          iglesia,
+          carga.org,
+          cargos,
+          { nombre: profile.nombre_completo, roles: profile.roles },
+          buscarPersonas,
+          (nuevos) =>
+            setCarga((antes) => (antes.estado === 'listo' ? { ...antes, cargos: nuevos } : antes)),
+        )
+      : null;
+
+  return (
+    <ReactFlowProvider>
+      <OrganigramaView
+        org={carga.org}
+        convencion={carga.convencion}
+        avisoConvencion={carga.avisoConvencion}
+        cargos={cargos && { datos: cargos, historial: cargarHistorial, editor: editorCargos }}
+        avisoCargos={carga.avisoCargos}
+        editor={editor}
+      />
+    </ReactFlowProvider>
+  );
+};

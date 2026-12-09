@@ -1,8 +1,11 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
+import type { Condicion, MotivoInactividad } from './condicion';
+import { personasDemoIglesia } from './personasDemo';
 export type { UserRole };
 import { uploadToGCS } from './storage';
+import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
 import { postAuthenticated } from './bffClient';
 
 // Interfaces del Dominio
@@ -166,6 +169,9 @@ export interface Beneficiary {
   areas_ministeriales?: (
     'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN'
   )[];
+  /** Condición de membresía of an Iglesia's Persona (#95); changed only through condicionApi. */
+  condicion?: Condicion;
+  motivo_inactividad?: MotivoInactividad | null;
 }
 
 export interface ExpenseReceipt {
@@ -239,6 +245,9 @@ export interface UpdateOngParams {
   telefono?: string | null;
   direccion?: string | null;
   sitio_web?: string | null;
+  /** The Convención the Iglesia answers to (#92); both null when there is none. */
+  convencion_nombre?: string | null;
+  convencion_contacto?: string | null;
 }
 
 export interface Ong {
@@ -255,6 +264,8 @@ export interface Ong {
   tipo_organizacion?: 'ong' | 'ekklesia';
   trial_ends_at?: string | null;
   created_at?: string;
+  convencion_nombre?: string | null;
+  convencion_contacto?: string | null;
 }
 
 export interface Invitation {
@@ -271,6 +282,31 @@ export interface Invitation {
 }
 
 export const isSimulationMode = supabaseConfig.isSimulationMode;
+
+/** The organizations of a fresh simulation: the historical ONG and the Iglesia. */
+function simulatedOngsSeed(): Ong[] {
+  const created_at = new Date().toISOString();
+  return [
+    {
+      id: SIMULATED_ONG.id,
+      nombre: 'Convención Nacional Bautista de Venezuela',
+      logo_url: SIMULATED_ONG.logo_url,
+      created_at,
+    },
+    {
+      id: SIMULATED_IGLESIA.id,
+      nombre: SIMULATED_IGLESIA.nombre,
+      logo_url: SIMULATED_IGLESIA.logo_url,
+      tipo_organizacion: 'ekklesia',
+      created_at,
+      pais: 'Venezuela',
+      direccion:
+        'Av. Principal de Ejemplo, Parroquia Candelaria, Municipio Libertador, Estado Distrito Capital, Venezuela',
+      convencion_nombre: SIMULATED_CONVENCION.nombre,
+      convencion_contacto: SIMULATED_CONVENCION.contacto,
+    },
+  ];
+}
 
 // =========================================================================
 // MOCK DATA PARA MODO SIMULACIÓN (INSPIRADO EN CNBV)
@@ -827,7 +863,10 @@ const initLocalStorage = () => {
   localStorage.setItem('cnbv_tasas_bcv', JSON.stringify(tasas));
 
   if (!localStorage.getItem('cnbv_beneficiaries')) {
-    localStorage.setItem('cnbv_beneficiaries', JSON.stringify(INITIAL_BENEFICIARIES));
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify([...INITIAL_BENEFICIARIES, ...personasDemoIglesia()]),
+    );
   }
 };
 
@@ -2194,7 +2233,7 @@ export const api = {
     let rawList: Beneficiary[];
     if (!isSimulationMode) {
       const SELECT_COLUMNS =
-        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, cargo_eclesiastico, areas_ministeriales';
+        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, cargo_eclesiastico, areas_ministeriales, condicion, motivo_inactividad';
 
       let query = supabase
         .from('beneficiarios')
@@ -2362,6 +2401,13 @@ export const api = {
         fecha_membresia: beneficiary.fecha_membresia,
         cargo_eclesiastico: beneficiary.cargo_eclesiastico,
         areas_ministeriales: beneficiary.areas_ministeriales,
+        // Only an Administrador or a Secretario may give other than Visitante (RLS trigger).
+        ...(beneficiary.condicion
+          ? {
+              condicion: beneficiary.condicion,
+              motivo_inactividad: beneficiary.motivo_inactividad ?? null,
+            }
+          : {}),
       };
 
       let { error } = await supabase.from('beneficiarios').insert([fullDbPayload]);
@@ -2495,19 +2541,13 @@ export const api = {
       if (error) throw error;
       return data as Ong[];
     } else {
-      let ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
-      if (ongs.length === 0) {
-        ongs = [
-          {
-            id: '11111111-1111-1111-1111-111111111111',
-            nombre: 'Convención Nacional Bautista de Venezuela',
-            logo_url: 'https://cnbv.org/wp-content/uploads/2020/09/logo-cnbv.jpg',
-            created_at: new Date().toISOString(),
-          },
-        ];
-        localStorage.setItem('cnbv_ongs', JSON.stringify(ongs));
-      }
-      return ongs;
+      const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
+      // Saved lists from older versions lack the Iglesia: add whatever is missing.
+      const faltantes = simulatedOngsSeed().filter((s) => !ongs.some((o) => o.id === s.id));
+      if (faltantes.length === 0) return ongs;
+      const completas = [...ongs, ...faltantes];
+      localStorage.setItem('cnbv_ongs', JSON.stringify(completas));
+      return completas;
     }
   },
 
@@ -2516,7 +2556,7 @@ export const api = {
       const { data, error } = await supabase
         .from('ongs')
         .select(
-          'id, nombre, logo_url, tipo_organizacion, plan, estado, created_at, trial_ends_at, rif_identificacion, pais, telefono, direccion, sitio_web',
+          'id, nombre, logo_url, tipo_organizacion, plan, estado, created_at, trial_ends_at, rif_identificacion, pais, telefono, direccion, sitio_web, convencion_nombre, convencion_contacto',
         )
         .eq('id', id)
         .maybeSingle();
