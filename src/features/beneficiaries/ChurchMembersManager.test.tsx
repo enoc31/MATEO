@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ChurchMembersManager } from './ChurchMembersManager';
 import { api, type Beneficiary } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
+import { cargosApi } from '../../services/cargos';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 
@@ -95,8 +96,10 @@ async function openNewPersonaForm() {
 
 describe('ChurchMembersManager', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     sessionStorage.clear();
+    vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(new Map());
     vi.mocked(api.getBeneficiaries).mockResolvedValue(PERSONAS);
     vi.mocked(api.saveBeneficiary).mockImplementation(async (b) => ({
       ...b,
@@ -121,6 +124,47 @@ describe('ChurchMembersManager', () => {
     fireEvent.change(searchInput, { target: { value: 'Ricardo' } });
 
     expect(screen.getByText(/Ricardo Flores/i)).toBeInTheDocument();
+  });
+
+  it('shows each Persona’s Cargos, read only, linked to the Organigrama on their Unidad', async () => {
+    signIn(['pastor']);
+    const activos = vi
+      .spyOn(cargosApi, 'activosPorPersona')
+      .mockResolvedValue(
+        new Map([
+          [
+            'mem-1',
+            [{ id: 'a-1', cargo: 'Pastor', unidad: 'Iglesia Central', unidadId: 'u-raiz' }],
+          ],
+        ]),
+      );
+    render(<ChurchMembersManager />);
+
+    const lista = await screen.findByRole('list', { name: 'Cargos de Ricardo Flores' });
+    expect(lista.closest('table')).not.toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Cargos' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pastor en Iglesia Central' })).toHaveAttribute(
+      'href',
+      '/app/estructura?unidad=u-raiz',
+    );
+    expect(screen.getAllByText('Sin Cargos').length).toBeGreaterThan(0);
+    expect(activos).toHaveBeenCalledWith(
+      { id: IGLESIA_ID, nombre: 'Primera Iglesia Bautista de Los Teques' },
+      expect.objectContaining({ roles: ['pastor'] }),
+    );
+  });
+
+  it('says once when the Cargos cannot be read, and still shows the directory', async () => {
+    signIn(['secretario']);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(cargosApi, 'activosPorPersona').mockRejectedValue(new Error('sin red'));
+    render(<ChurchMembersManager />);
+
+    expect(
+      await screen.findByText(/No pudimos leer los Cargos de las Personas/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.getAllByText('Cargos no disponibles').length).toBeGreaterThan(0);
   });
 
   it('shows each Persona’s Condición and filters by it', async () => {

@@ -22,6 +22,9 @@ import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { MemberProfileModal } from './MemberProfileModal';
 import { MembersDataTable } from './MembersDataTable';
+import { CargosDePersona } from './CargosDePersona';
+import { useCargosDelDirectorio } from './useCargosDelDirectorio';
+import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { SkeletonMembers } from '../../components/SkeletonMembers';
 import { LocationSelector } from '../../components/LocationSelector';
@@ -44,6 +47,8 @@ export const ChurchMembersManager: React.FC = () => {
   const puedeGestionar = puedeGestionarCondicion(profile);
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
+  // The Cargos of each Persona (#99), read again whenever the directory is.
+  const cargosDelDirectorio = useCargosDelDirectorio(iglesiaDe(activeOng), profile, members);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('list');
   const [screenMode, setScreenMode] = useState<'directory' | 'form'>('directory');
@@ -1571,6 +1576,13 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
+      {cargosDelDirectorio?.estado === 'error' && (
+        <p className="cargos-persona-aviso" role="status">
+          No pudimos leer los Cargos de las Personas. El directorio se muestra sin ellos; recarga la
+          página para intentarlo de nuevo.
+        </p>
+      )}
+
       {/* VISTA 1: LISTA TABULAR */}
       {viewMode === 'list' &&
         (loading && members.length === 0 ? (
@@ -1599,6 +1611,7 @@ export const ChurchMembersManager: React.FC = () => {
             onPageSizeChange={setPageSize}
             currentPage={currentPage}
             onPageChange={setCurrentPage}
+            cargos={cargosDelDirectorio}
             onViewProfile={(member) => {
               setSelectedMember(member);
               setIsProfileModalOpen(true);
@@ -1783,6 +1796,16 @@ export const ChurchMembersManager: React.FC = () => {
                           </span>
                         </div>
 
+                        {cargosDelDirectorio && (
+                          <div className="cargos-persona-tarjeta">
+                            <CargosDePersona
+                              cargos={cargosDelDirectorio}
+                              personaId={member.id}
+                              nombre={`${member.nombre} ${member.apellido}`}
+                            />
+                          </div>
+                        )}
+
                         {/* Datos de contacto */}
                         <div
                           style={{
@@ -1899,6 +1922,7 @@ export const ChurchMembersManager: React.FC = () => {
       {/* Modal Ficha 360° del Miembro */}
       <MemberProfileModal
         member={selectedMember}
+        cargos={cargosDelDirectorio}
         isOpen={isProfileModalOpen}
         onClose={() => {
           setIsProfileModalOpen(false);

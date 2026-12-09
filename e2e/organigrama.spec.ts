@@ -293,6 +293,54 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
       await expectEveryLineDrawn(page);
     });
 
+    test('el Administrador asigna un Cargo en una Unidad y se ve en ella y en el directorio, con enlace de vuelta', async ({
+      page,
+    }) => {
+      const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
+      await nav.getByRole('button', { name: 'Ministerio de Damas, Ministerio' }).click();
+      const detalle = page.getByRole('dialog', { name: 'Ministerio de Damas' });
+      await detalle.getByRole('button', { name: 'Asignar Cargo' }).click();
+      const form = detalle.getByRole('form', { name: 'Asignar Cargo' });
+      await form.getByLabel('Persona').fill('torres');
+      await form.getByRole('button', { name: /^Javier Torres/ }).click();
+      // The chips hide their radio: the Cargo is chosen by its label.
+      await form.getByText('Miembro', { exact: true }).click();
+      await form.getByRole('button', { name: 'Asignar Cargo' }).click();
+
+      await expect(detalle.getByRole('status')).toHaveText(
+        'Javier Torres ahora es Miembro en Ministerio de Damas.',
+      );
+      await expect(detalle.getByRole('region', { name: /^Integrantes/ })).toContainText(
+        'Javier Torres',
+      );
+
+      // The directory shows it, read only; its link opens the Organigrama on that Unidad.
+      await page.goto('/app/miembros');
+      const javier = page.getByRole('row', { name: /Javier Torres/ });
+      const enlace = javier.getByRole('link', { name: 'Miembro en Ministerio de Damas' });
+      await expect(enlace).toBeVisible();
+      await enlace.click();
+
+      await expect(page).toHaveURL(/\/app\/estructura\?unidad=demo-u-damas$/);
+      await expect(page.getByRole('dialog', { name: 'Ministerio de Damas' })).toBeVisible();
+      await expect(box(page, 'Ministerio de Damas')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    test('elegir una Persona en la pestaña Personas resalta y encuadra todas sus Unidades', async ({
+      page,
+    }) => {
+      const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
+      await nav.getByRole('tab', { name: 'Personas' }).click();
+      await nav.getByRole('button', { name: /^Carmen Díaz/ }).click();
+
+      const suyas = page.locator('.org-box.is-persona');
+      await expect(suyas).toHaveCount(2);
+      await expect(suyas.locator('.org-box-cargo')).toHaveText(['Líder', 'Colíder'], {
+        useInnerText: true,
+      });
+      await expectInsideCanvas(page, suyas);
+    });
+
     test('elegir una Unidad en el navegador expande su camino y la encuadra', async ({ page }) => {
       const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
       await nav.getByRole('searchbox', { name: 'Buscar Unidad' }).fill('discipulado');

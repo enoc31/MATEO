@@ -557,3 +557,8 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* The Cargos of each Persona (#99): wide enough that a Cargo and its Unidad read on a line or two. */
+.mdt-cargos {
+  min-width: 14rem;
+}
