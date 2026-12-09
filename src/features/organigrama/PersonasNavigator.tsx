@@ -18,10 +18,10 @@ interface PersonasNavigatorProps {
 }
 
 /**
- * The Personas tab of the navigator (#99): who serves, by name, with her
- * Condición and how many Cargos she has. Choosing one highlights her Unidades
- * in the chart, and her card, under the list so the list does not move,
- * names her Cargos, each opening its Unidad.
+ * The Personas tab of the navigator (#99): the Personas the Usuario sees, by
+ * name, with her Condición and how many Cargos she has. Choosing one
+ * highlights her Unidades in the chart, and her card, under the list so the
+ * list does not move, names her Cargos, each opening its Unidad.
  */
 export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
   org,
@@ -44,6 +44,11 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
     : personas;
   const persona = personas.find((p) => p.id === elegida);
   const unidadesResaltadas = persona ? cargos.cargosDePersona(persona.id).length : 0;
+  const anuncio = !persona
+    ? ''
+    : unidadesResaltadas === 0
+      ? `${persona.nombre} no tiene Cargos activos: ninguna Unidad resaltada.`
+      : `${persona.nombre}: ${unidadesResaltadas === 1 ? '1 Unidad resaltada' : `${unidadesResaltadas} Unidades resaltadas`} en el organigrama.`;
 
   /** The card goes away: the focus goes back to her row, or to the search when she is not listed. */
   const cerrarTarjeta = () => {
@@ -64,7 +69,7 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
         <p className="org-empty">Por ahora ves a quienes tienen un Cargo de liderazgo.</p>
       )}
       {encontradas.length > 0 ? (
-        <ul className="org-personas" aria-label="Personas que sirven">
+        <ul className="org-personas" aria-label="Personas">
           {encontradas.map((p) => (
             <li key={p.id}>
               <button
@@ -88,13 +93,15 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
         </ul>
       ) : (
         <p className="org-empty">
-          {q ? 'Ninguna Persona se llama así.' : 'Nadie tiene un Cargo activo todavía.'}
+          {q
+            ? 'Ninguna Persona se llama así.'
+            : cargos.datos.leeTodas
+              ? 'La Iglesia todavía no tiene Personas en su directorio.'
+              : 'Nadie tiene un Cargo de liderazgo todavía.'}
         </p>
       )}
       <p className="org-sr" role="status">
-        {persona
-          ? `${persona.nombre}: ${unidadesResaltadas === 1 ? '1 Unidad resaltada' : `${unidadesResaltadas} Unidades resaltadas`} en el organigrama.`
-          : ''}
+        {anuncio}
       </p>
       {persona && (
         <TarjetaDePersona
@@ -124,6 +131,7 @@ function TarjetaDePersona({
   onAbrirUnidad: (unidadId: string) => void;
 }) {
   const tituloId = useId();
+  const suyos = cargos.cargosDePersona(persona.id);
   return (
     <section className="org-persona-tarjeta" aria-labelledby={tituloId}>
       <div className="org-persona-tarjeta-cabeza">
@@ -139,19 +147,24 @@ function TarjetaDePersona({
         </button>
       </div>
       <span className="org-condicion">{CONDICION_ETIQUETA[persona.condicion]}</span>
-      <ul aria-label={`Cargos de ${persona.nombre}`}>
-        {cargos.cargosDePersona(persona.id).map((a) => (
-          <li key={a.id}>
-            <button
-              type="button"
-              className="org-persona-cargo"
-              onClick={() => onAbrirUnidad(a.unidadId)}
-            >
-              {cargos.nombreDeCargo(a.cargoId)} en {org.unidad(a.unidadId)?.nombre ?? 'una Unidad'}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {suyos.length === 0 ? (
+        <p className="org-persona-sin-cargos">Sin Cargos activos.</p>
+      ) : (
+        <ul aria-label={`Cargos de ${persona.nombre}`}>
+          {suyos.map((a) => (
+            <li key={a.id}>
+              <button
+                type="button"
+                className="org-persona-cargo"
+                onClick={() => onAbrirUnidad(a.unidadId)}
+              >
+                {cargos.nombreDeCargo(a.cargoId)} en{' '}
+                {org.unidad(a.unidadId)?.nombre ?? 'una Unidad'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

@@ -195,6 +195,12 @@
   list-style: none;
 }
 
+.org-persona-sin-cargos {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+}
+
 .org-persona-cerrar {
   display: inline-flex;
   align-items: center;

@@ -184,8 +184,12 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   const cargosDeIglesia = cargos?.datos ?? null;
   const cargosElegidos =
     personaElegida && cargosDeIglesia ? cargosDeIglesia.cargosDePersona(personaElegida) : [];
-  // Her last Cargo ended: she is no longer chosen, so a new Cargo does not light her up again.
-  if (personaElegida && cargosDeIglesia && cargosElegidos.length === 0) {
+  // No longer listed, she is no longer chosen, so a new Cargo does not light her up again.
+  if (
+    personaElegida &&
+    cargosDeIglesia &&
+    !cargosDeIglesia.personasVisibles().some((p) => p.id === personaElegida)
+  ) {
     setPersonaElegida(null);
   }
   const resaltadas = new Map(

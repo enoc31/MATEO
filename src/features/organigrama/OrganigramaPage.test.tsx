@@ -1114,7 +1114,7 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
   async function abrirPersonas() {
     await openOrganigrama();
     fireEvent.click(within(navigator()).getByRole('tab', { name: 'Personas' }));
-    return within(navigator()).getByRole('list', { name: 'Personas que sirven' });
+    return within(navigator()).getByRole('list', { name: 'Personas' });
   }
 
   /** The boxes highlighted, by name: the order of the DOM says nothing. */
@@ -1123,21 +1123,25 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
       .map((box) => box.getAttribute('aria-label') ?? '')
       .sort((a, b) => a.localeCompare(b, 'es'));
 
-  it('lists who serves, by name, with her Condición and how many Cargos she has', async () => {
+  it('lists every Persona of the Iglesia, by name, with her Condición and how many Cargos she has', async () => {
     inOrganization('ekklesia', ['secretario']);
     const lista = await abrirPersonas();
 
     const filas = within(lista).getAllByRole('button');
+    // Miguel and Rosa have no Cargo now, and are Inactivas: they are listed too.
     expect(filas.map((f) => f.querySelector('.org-persona-nombre')?.textContent)).toEqual([
       'Andrés Rojas',
       'Carmen Díaz',
       'Javier Torres',
       'Lucía Fernández',
+      'Miguel Paredes',
       'Pedro Salazar',
+      'Rosa Villalobos',
       'Sofía Herrera',
     ]);
     expect(filas[0]).toHaveTextContent('Andrés RojasCongregante2 Cargos');
     expect(filas[2]).toHaveTextContent('Javier TorresVisitante1 Cargo');
+    expect(filas[4]).toHaveTextContent('Miguel ParedesInactivoSin Cargos');
 
     fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Persona' }), {
       target: { value: 'fer' },
@@ -1221,7 +1225,22 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     await waitFor(() => expect(resaltadas()).toEqual([]));
   });
 
-  it('forgets a Persona whose last Cargo ends while she is chosen', async () => {
+  it('chooses a Persona without Cargos: nothing lights up, and her card says why', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    const lista = await abrirPersonas();
+
+    fireEvent.click(within(lista).getByRole('button', { name: /^Miguel Paredes/ }));
+
+    const tarjeta = within(navigator()).getByRole('region', { name: 'Miguel Paredes' });
+    expect(tarjeta).toHaveTextContent('Inactivo');
+    expect(tarjeta).toHaveTextContent('Sin Cargos activos.');
+    expect(within(navigator()).getByRole('status')).toHaveTextContent(
+      'Miguel Paredes no tiene Cargos activos: ninguna Unidad resaltada.',
+    );
+    expect(resaltadas()).toEqual([]);
+  });
+
+  it('keeps a Persona chosen when her last Cargo ends, and lights up her next one', async () => {
     inOrganization('ekklesia', ['secretario']);
     const lista = await abrirPersonas();
     fireEvent.click(within(lista).getByRole('button', { name: /^Sofía Herrera/ }));
@@ -1237,8 +1256,11 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     fireEvent.click(within(terminar).getByRole('button', { name: 'Terminar Cargo' }));
     await within(detalle).findByText('El Cargo de Miembro de Sofía Herrera terminó hoy.');
     expect(resaltadas()).toEqual([]);
+    expect(within(navigator()).getByRole('region', { name: 'Sofía Herrera' })).toHaveTextContent(
+      'Sin Cargos activos.',
+    );
 
-    // A new Cargo does not light her up again: nobody chose her since.
+    // Still chosen, her new Cargo lights up.
     fireEvent.click(within(detalle).getByRole('button', { name: 'Asignar Cargo' }));
     const asignar = within(detalle).getByRole('form', { name: 'Asignar Cargo' });
     fireEvent.change(within(asignar).getByLabelText('Persona'), { target: { value: 'herrera' } });
@@ -1246,8 +1268,10 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     fireEvent.click(within(asignar).getByRole('radio', { name: 'Miembro' }));
     fireEvent.click(within(asignar).getByRole('button', { name: 'Asignar Cargo' }));
     await within(detalle).findByText('Sofía Herrera ahora es Miembro en Ministerio de Jóvenes.');
-    expect(resaltadas()).toEqual([]);
-    expect(within(navigator()).queryByRole('region')).not.toBeInTheDocument();
+    expect(resaltadas()).toEqual(['Ministerio de Jóvenes, Ministerio']);
+    expect(
+      within(navigator()).getByRole('button', { name: 'Miembro en Ministerio de Jóvenes' }),
+    ).toBeInTheDocument();
   });
 
   it('moves between the tabs with the arrow keys', async () => {

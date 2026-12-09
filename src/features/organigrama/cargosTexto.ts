@@ -26,8 +26,9 @@ export function textoPersonas(cuantas: number): string {
   return cuantas === 1 ? '1 Persona' : `${cuantas} Personas`;
 }
 
-/** «2 Cargos» or «1 Cargo». */
+/** «2 Cargos», «1 Cargo» or «Sin Cargos». */
 export function textoCargos(cuantos: number): string {
+  if (cuantos === 0) return 'Sin Cargos';
   return cuantos === 1 ? '1 Cargo' : `${cuantos} Cargos`;
 }
 
