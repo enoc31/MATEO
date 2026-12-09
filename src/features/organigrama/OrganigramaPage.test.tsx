@@ -1329,3 +1329,111 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('OrganigramaPage: the catalogs (simulation)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(personasDemoIglesia().map((p) => ({ ...p, ong_id: 'iglesia-1' }))),
+    );
+    inOrganization('ekklesia', ['secretario']);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function abrirCatalogos() {
+    await openOrganigrama();
+    // A click focuses the button in a browser; jsdom needs it said.
+    const boton = screen.getByRole('button', { name: 'Catálogos' });
+    boton.focus();
+    fireEvent.click(boton);
+    return screen.getByRole('dialog', { name: 'Catálogos del Organigrama' });
+  }
+
+  async function cerrarCatalogos(catalogos: HTMLElement) {
+    fireEvent.click(within(catalogos).getByRole('button', { name: 'Cerrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }
+
+  it('is only for the Administrador and the Secretario', async () => {
+    inOrganization('ekklesia', ['pastor', 'tesorero']);
+    await openOrganigrama();
+
+    expect(screen.queryByRole('button', { name: 'Catálogos' })).not.toBeInTheDocument();
+  });
+
+  it('a new Tipo de unidad is offered at once to a new sub-Unidad', async () => {
+    const catalogos = await abrirCatalogos();
+    // The demo's Unidades use Ministerio: it is not deleted.
+    expect(
+      within(catalogos).queryByRole('button', { name: 'Borrar Ministerio' }),
+    ).not.toBeInTheDocument();
+    const form = within(catalogos).getByRole('form', { name: 'Agregar Tipo de unidad' });
+    fireEvent.change(within(form).getByLabelText('Nuevo Tipo de unidad'), {
+      target: { value: 'Célula' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar' }));
+    expect(
+      await within(catalogos).findByText('«Célula» se agregó al final del catálogo.'),
+    ).toBeInTheDocument();
+    await cerrarCatalogos(catalogos);
+    expect(screen.getByRole('button', { name: 'Catálogos' })).toHaveFocus();
+
+    fireEvent.click(await findBox('Ministerio de Alabanza'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Alabanza' });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const nueva = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+
+    expect(
+      within(within(nueva).getByLabelText('Tipo de unidad')).getByRole('option', {
+        name: 'Célula',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('a deactivated Cargo is not offered any more, and who has it keeps it', async () => {
+    const catalogos = await abrirCatalogos();
+    fireEvent.click(within(catalogos).getByRole('tab', { name: 'Cargos' }));
+    fireEvent.click(within(catalogos).getByRole('button', { name: 'Desactivar Colíder' }));
+    expect(await within(catalogos).findByText(/«Colíder» se desactivó/)).toBeInTheDocument();
+    await cerrarCatalogos(catalogos);
+
+    fireEvent.click(await findBox('Ministerio de Jóvenes'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    const lideres = within(detalle).getByRole('region', { name: 'Líderes' });
+    expect(lideres).toHaveTextContent('Carmen Díaz');
+    expect(lideres).toHaveTextContent('Colíder');
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Asignar Cargo' }));
+    const form = within(detalle).getByRole('form', { name: 'Asignar Cargo' });
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'salazar' } });
+    fireEvent.click(await within(form).findByRole('button', { name: /^Pedro Salazar/ }));
+    expect(within(form).getByRole('radio', { name: 'Líder' })).toBeInTheDocument();
+    expect(within(form).queryByRole('radio', { name: 'Colíder' })).not.toBeInTheDocument();
+  });
+
+  it('marking a Cargo in use of leadership warns first, and its Personas lead their Unidades', async () => {
+    const catalogos = await abrirCatalogos();
+    fireEvent.click(within(catalogos).getByRole('tab', { name: 'Cargos' }));
+
+    fireEvent.click(
+      within(catalogos).getByRole('button', { name: 'Marcar de liderazgo a Anciano' }),
+    );
+    const aviso = within(catalogos).getByRole('group', { name: 'Liderazgo de Anciano' });
+    expect(aviso).toHaveTextContent('Hoy lo tiene 1 Persona.');
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Marcar de liderazgo' }));
+    expect(
+      await within(catalogos).findByText('«Anciano» ahora es de liderazgo.'),
+    ).toBeInTheDocument();
+    await cerrarCatalogos(catalogos);
+
+    fireEvent.click(await findBox('Consejo de Ancianos'));
+    const detalle = await screen.findByRole('dialog', { name: 'Consejo de Ancianos' });
+    expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(
+      'Pedro Salazar',
+    );
+  });
+});

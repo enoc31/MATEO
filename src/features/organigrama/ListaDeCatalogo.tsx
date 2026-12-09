@@ -208,7 +208,7 @@ export function ListaDeCatalogo({
                     type="button"
                     className="btn btn-outline"
                     data-control="liderazgo"
-                    aria-label={`${e.liderazgo ? 'Quitar la marca de liderazgo a' : 'Marcar de liderazgo a'} ${e.nombre}`}
+                    aria-label={`${e.liderazgo ? 'Quitar liderazgo a' : 'Marcar de liderazgo a'} ${e.nombre}`}
                     disabled={ocupado}
                     aria-expanded={abierta?.tipo === 'liderazgo'}
                     onClick={() => {
@@ -225,7 +225,7 @@ export function ListaDeCatalogo({
                       );
                     }}
                   >
-                    {e.liderazgo ? 'Quitar liderazgo' : 'De liderazgo'}
+                    {e.liderazgo ? 'Quitar liderazgo' : 'Marcar de liderazgo'}
                   </button>
                 )}
                 <button
@@ -352,7 +352,7 @@ export function ListaDeCatalogo({
                       {abierta.tipo === 'borrar'
                         ? `Borrar ${elemento}`
                         : e.liderazgo
-                          ? 'Quitar la marca'
+                          ? 'Quitar liderazgo'
                           : 'Marcar de liderazgo'}
                     </button>
                     <button

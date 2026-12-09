@@ -177,7 +177,7 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
       expect(catalogos.cargos?.cambiar).toHaveBeenCalledWith('c-anciano', { liderazgo: true }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar la marca de liderazgo a Líder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar liderazgo a Líder' }));
     expect(screen.getByRole('group', { name: 'Liderazgo de Líder' })).toHaveTextContent(
       'Si «Líder» deja de ser de liderazgo, ya no se verán como líderes',
     );
