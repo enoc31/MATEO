@@ -3,7 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IngresosGastosCards } from '../../components/ekklesiaDashboard/IngresosGastosCards';
-import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import {
+  actorRoleHolder,
+  ekklesiaV2Api,
+  type EkklesiaV2ActorContext,
+} from '../../services/ekklesiaV2Api';
+import { isMinistryLeaderOnly } from '../../utils/rolePermissions';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
 
 export const IngresosGastosDashboardPage: React.FC = () => {
@@ -12,10 +17,10 @@ export const IngresosGastosDashboardPage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
   return <IngresosGastosDashboardContent navigate={navigate} actor={actor} />;
 };
@@ -24,9 +29,8 @@ export const IngresosGastosDashboardContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
-  const role = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId;
-  const isLeader = role === 'lider_ministerio';
+  const isLeader = isMinistryLeaderOnly(actorRoleHolder(actor));
 
   const [periodo, setPeriodo] = useState<DashboardPeriodo>('mes_actual');
   const [data, setData] = useState<EkklesiaV2DashboardData | null>(null);

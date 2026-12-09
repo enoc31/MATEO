@@ -11,6 +11,7 @@ import { BudgetWizard } from '../../../features/budgets/BudgetWizard';
 import WorkspaceGuard from '../workspace-guard';
 import type { EkklesiaV2ActorContext } from '../../../services/ekklesiaV2Api';
 import type { MigratedSection } from './sections';
+import { hasAnyRole } from '../../../utils/rolePermissions';
 
 function Accounting() {
   const { profile } = useAuth();
@@ -20,7 +21,7 @@ function Accounting() {
       title="Contabilidad"
       description="Conciliación bancaria y estados financieros de la iglesia."
       statusNote="Módulo en consolidación: hoy reúne las pantallas existentes."
-      userRole={profile?.rol}
+      userRoles={profile?.roles}
       links={[
         {
           to: '/app/reconciliation',
@@ -434,13 +435,13 @@ function Module({ section }: { section: MigratedSection }) {
   const { component: Component, roles } = modules[section];
   const actor: EkklesiaV2ActorContext = {
     userId: profile?.id ?? null,
-    role: profile?.rol ?? 'tesorero',
+    roles: profile?.roles ?? ['tesorero'],
     ongId: activeOng?.id ?? profile?.ong_id ?? null,
   };
   return (
     <LayoutContent pathname={`/app/${section}`} navigate={navigate} nativeLinks>
       <Suspense fallback={<SkeletonPageLoader />}>
-        {profile && roles.includes(profile.rol) ? (
+        {profile && hasAnyRole(profile, roles) ? (
           <Component navigate={navigate} search={search ? `?${search}` : ''} actor={actor} />
         ) : (
           <AccessDenied />

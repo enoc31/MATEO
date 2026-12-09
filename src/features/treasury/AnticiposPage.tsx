@@ -2,7 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, Plus, Undo2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import {
+  actorRoleHolder,
+  ekklesiaV2Api,
+  type EkklesiaV2ActorContext,
+} from '../../services/ekklesiaV2Api';
+import { EKKLESIA_EXPENSE_MANAGE_ROLES, hasAnyRole } from '../../utils/rolePermissions';
 import {
   roundV2Currency,
   type AnticipoEkklesia,
@@ -19,10 +24,10 @@ export const AnticiposPage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
   return <AnticiposContent navigate={navigate} actor={actor} />;
 };
@@ -31,10 +36,9 @@ export const AnticiposContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
-  const role = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId;
-  const canManage = ['administrador', 'admin_iglesia', 'tesorero', 'super_admin'].includes(role);
-  const canReturn = ADMIN_RETURN_ROLES.has(role);
+  const canManage = hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES);
+  const canReturn = hasAnyRole(actorRoleHolder(actor), ADMIN_RETURN_ROLES);
 
   const [overview, setOverview] = useState<EkklesiaV2Overview | null>(null);
   const [loading, setLoading] = useState(true);

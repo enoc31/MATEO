@@ -17,6 +17,7 @@ import type { Project, Donation, Donante } from '../../services/api';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import { generateCashIntakeActPdf } from '../../utils/cashIntakeActPdf';
 import { useAuth } from '../../context/AuthContext';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
@@ -186,7 +187,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
             Diezmos, ofrendas y aportes confirmados por proyecto y feligrés
           </p>
         </div>
-        {['administrador', 'director'].includes(profile?.rol || '') && (
+        {hasAnyRole(profile, ['administrador', 'director']) && (
           <div style={{ display: 'flex', gap: '0.75rem' }}>
             <button
               className="btn btn-outline"
@@ -658,7 +659,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                           </span>
                           {!d.transaccion_id &&
                             d.medio_pago === 'efectivo' &&
-                            ['administrador', 'director'].includes(profile?.rol || '') && (
+                            hasAnyRole(profile, ['administrador', 'director']) && (
                               <button
                                 onClick={() => handleReconcileCash(d)}
                                 className="btn btn-secondary"

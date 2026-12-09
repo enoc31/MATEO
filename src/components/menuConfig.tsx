@@ -19,6 +19,7 @@ import {
   Settings,
   Banknote,
 } from 'lucide-react';
+import { hasAnyRole } from '../utils/rolePermissions';
 
 export type OrganizationType = 'ong' | 'ekklesia';
 export type NavigationSectionGroup = 'principal' | 'operacion' | 'gestion';
@@ -791,17 +792,19 @@ export const getNavigationModules = (
   tipoOrganizacion === 'ekklesia' ? getEkklesiaNavigationModules() : getOngNavigationModules();
 
 /**
- * Filtra los módulos y submódulos visibles para el rol actual y calcula la ruta
- * por defecto (primer submódulo habilitado) para abrir al pulsar el módulo en el sidebar.
+ * Filtra los módulos y submódulos visibles para los Roles de sistema del Usuario
+ * (basta con que uno de ellos tenga acceso) y calcula la ruta por defecto (primer
+ * submódulo habilitado) para abrir al pulsar el módulo en el sidebar.
  */
 export const getVisibleNavigationModules = (
   tipoOrganizacion: OrganizationType | undefined,
-  userRole: string,
+  userRoles: readonly string[],
 ): ResolvedNavigationModule[] => {
   const result: ResolvedNavigationModule[] = [];
+  const holder = { roles: userRoles };
 
   for (const mod of getNavigationModules(tipoOrganizacion)) {
-    if (!mod.roles.includes(userRole)) continue;
+    if (!hasAnyRole(holder, mod.roles)) continue;
 
     if (mod.submodules.length === 0) {
       const isDisabled = Boolean(mod.disabled);
@@ -813,7 +816,7 @@ export const getVisibleNavigationModules = (
       continue;
     }
 
-    const visibleSubmodules = mod.submodules.filter((sub) => sub.roles.includes(userRole));
+    const visibleSubmodules = mod.submodules.filter((sub) => hasAnyRole(holder, sub.roles));
     if (visibleSubmodules.length === 0) continue;
 
     const firstEnabled = visibleSubmodules.find((sub) => !sub.disabled);

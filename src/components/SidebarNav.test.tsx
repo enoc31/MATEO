@@ -5,7 +5,7 @@ import { SidebarNav } from './SidebarNav';
 import { getVisibleNavigationModules } from './menuConfig';
 
 describe('SidebarNav', () => {
-  const ekklesiaModules = getVisibleNavigationModules('ekklesia', 'administrador');
+  const ekklesiaModules = getVisibleNavigationModules('ekklesia', ['administrador']);
 
   const defaultProps = {
     visibleModules: ekklesiaModules,

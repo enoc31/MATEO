@@ -7,6 +7,7 @@ import { RequisitionForm } from './RequisitionForm';
 import { RequisitionDetailsModal } from './RequisitionDetailsModal';
 import { InternalControlModal } from '../../components/InternalControlModal';
 import { ProcessFlowchart } from '../../components/ProcessFlowchart';
+import { hasAnyRole, hasOnlyRoles, hasRole } from '../../utils/rolePermissions';
 
 export const RequisitionsManager: React.FC = () => {
   const { profile } = useAuth();
@@ -36,16 +37,21 @@ export const RequisitionsManager: React.FC = () => {
 
   if (!profile) return null;
 
-  const isAuditorOrAdmin = [
+  const isAuditorOrAdmin = hasAnyRole(profile, [
     'administrador',
     'admin_iglesia',
     'tesorero',
     'pastor',
     'director',
-  ].includes(profile.rol);
+  ]);
 
-  // Filtrar según rol: coordinadores, líderes de ministerio y auxiliares de campo solo ven las suyas
-  const myRequisitions = ['coordinador', 'lider_ministerio', 'auxiliar_campo'].includes(profile.rol)
+  // Coordinadores, líderes de ministerio y auxiliares de campo solo ven las suyas,
+  // salvo que otro de sus roles vea todas
+  const myRequisitions = hasOnlyRoles(profile, [
+    'coordinador',
+    'lider_ministerio',
+    'auxiliar_campo',
+  ])
     ? requisitions.filter((r) => r.solicitante_id === profile.id)
     : requisitions;
 
@@ -158,7 +164,7 @@ export const RequisitionsManager: React.FC = () => {
           >
             📖 Manual COSO
           </button>
-          {[
+          {hasAnyRole(profile, [
             'coordinador',
             'lider_ministerio',
             'auxiliar_campo',
@@ -166,7 +172,7 @@ export const RequisitionsManager: React.FC = () => {
             'pastor',
             'tesorero',
             'admin_iglesia',
-          ].includes(profile.rol) && (
+          ]) && (
             <button
               className="btn btn-primary"
               onClick={() => setShowCreateForm(true)}
@@ -241,7 +247,7 @@ export const RequisitionsManager: React.FC = () => {
             No se encontraron solicitudes
           </div>
           <p style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
-            {profile.rol === 'coordinador'
+            {hasRole(profile, 'coordinador')
               ? 'Prueba creando una nueva solicitud pulsando el botón superior.'
               : 'No hay solicitudes pendientes en esta categoría.'}
           </p>

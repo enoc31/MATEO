@@ -2,6 +2,11 @@ import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import { getAuthenticated, postAuthenticated } from './bffClient';
 import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  isMinistryLeaderOnly,
+} from '../utils/rolePermissions';
+import {
   buildExpenseJournalPreview,
   calculateBudgetImpact,
   computeAmountUsd,
@@ -32,7 +37,8 @@ const STORAGE_KEYS = {
 
 export interface EkklesiaActorContext {
   userId?: string | null;
-  role?: string | null;
+  /** Every Rol de sistema of the Usuario; in simulation mode, Tesorero when empty. */
+  roles?: readonly string[] | null;
   ongId?: string | null;
 }
 
@@ -1136,7 +1142,7 @@ export const ekklesiaExpensesApi = {
     }
 
     const ongId = actor?.ongId || DEFAULT_SIM_ONG;
-    const role = actor?.role || 'tesorero';
+    const holder = { roles: actor?.roles?.length ? actor.roles : ['tesorero'] };
     const userId = actor?.userId || 'sim-user';
     const cuentas = ensureSimSeeded(ongId);
     const cuentaGasto = cuentas.find((c) => c.id === cmd.cuenta_gasto_id && c.activa);
@@ -1165,7 +1171,7 @@ export const ekklesiaExpensesApi = {
     const codigo = nextSimGastoCodigo(gastos, cmd.fecha_gasto);
     const now = new Date().toISOString();
 
-    if (role === 'lider_ministerio') {
+    if (isMinistryLeaderOnly(holder)) {
       const gasto: GastoEkklesia = {
         id: gastoId,
         ong_id: ongId,
@@ -1203,12 +1209,7 @@ export const ekklesiaExpensesApi = {
       return { gasto, asiento: null };
     }
 
-    if (
-      role !== 'tesorero' &&
-      role !== 'admin_iglesia' &&
-      role !== 'administrador' &&
-      role !== 'super_admin'
-    ) {
+    if (!hasAnyRole(holder, EKKLESIA_EXPENSE_MANAGE_ROLES)) {
       throw new Error('No autorizado para registrar gastos.');
     }
 

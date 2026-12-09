@@ -95,7 +95,7 @@ describe('menuConfig — el menú de la ONG no cambia', () => {
 
 describe('menuConfig — módulos y submódulos (barra lateral + barra horizontal)', () => {
   it('expone los módulos funcionales principales en Ekklesia con su ruta inicial habilitada', () => {
-    const modules = getVisibleNavigationModules('ekklesia', 'administrador');
+    const modules = getVisibleNavigationModules('ekklesia', ['administrador']);
     const moduleLabels = modules.map((m) => m.label);
 
     expect(moduleLabels).toEqual([
@@ -133,7 +133,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
   });
 
   it('filtra submódulos según el rol y calcula el primer submódulo habilitado', () => {
-    const modules = getVisibleNavigationModules('ekklesia', 'lider_ministerio');
+    const modules = getVisibleNavigationModules('ekklesia', ['lider_ministerio']);
     const ingresosGastos = modules.find((m) => m.id === 'ingresos-gastos');
 
     expect(ingresosGastos).toBeDefined();
@@ -142,7 +142,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
   });
 
   it('resuelve el módulo y submódulo activo incluso en rutas secundarias', () => {
-    const modules = getVisibleNavigationModules('ekklesia', 'administrador');
+    const modules = getVisibleNavigationModules('ekklesia', ['administrador']);
 
     const activeFromAporte = resolveActiveModule(modules, 'registrar-aporte');
     expect(activeFromAporte?.id).toBe('ingresos-gastos');
@@ -154,7 +154,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
   });
 
   it('organiza los módulos y submódulos en modo ONG', () => {
-    const modules = getVisibleNavigationModules('ong', 'administrador');
+    const modules = getVisibleNavigationModules('ong', ['administrador']);
     expect(modules.map((m) => m.label)).toEqual([
       'Tablero',
       'Tesorería',
@@ -172,5 +172,25 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
       'Presupuestos y Proyectos',
       'Catálogo de Partidas',
     ]);
+  });
+});
+
+describe('menuConfig — un Usuario con varios Roles de sistema', () => {
+  const entries = (roles: string[]) =>
+    getVisibleNavigationModules('ekklesia', roles).flatMap((m) =>
+      m.submodules.length > 0 ? m.submodules.map((s) => `${m.id}/${s.id}`) : [m.id],
+    );
+
+  it('ve juntas las entradas del Secretario y del Líder de ministerio', () => {
+    const secretario = entries(['secretario']);
+    const lider = entries(['lider_ministerio']);
+    const ambos = entries(['secretario', 'lider_ministerio']);
+
+    expect(new Set(ambos)).toEqual(new Set([...secretario, ...lider]));
+    expect(ambos.length).toBeGreaterThan(Math.max(secretario.length, lider.length));
+  });
+
+  it('sin roles no ve ningún módulo', () => {
+    expect(getVisibleNavigationModules('ekklesia', [])).toEqual([]);
   });
 });

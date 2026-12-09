@@ -83,6 +83,14 @@ export const EXPENSE_APPROVE_ROLES = [
   'director',
 ] as const;
 
+/** Roles that register, pay and post Ekklesia expenses directly. */
+export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'super_admin',
+] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -125,6 +133,11 @@ export function resolveUserRoles<R extends string>(
   return roles;
 }
 
+/** True when the Usuario holds this Rol de sistema, among all of their roles. */
+export function hasRole(holder: RoleHolder | null | undefined, role: string): boolean {
+  return holder?.roles.includes(role) ?? false;
+}
+
 /** True when the Usuario holds at least one of the allowed Roles de sistema. */
 export function hasAnyRole(
   holder: RoleHolder | null | undefined,
@@ -136,6 +149,27 @@ export function hasAnyRole(
     if (held.has(role)) return true;
   }
   return false;
+}
+
+/**
+ * True when every role of the Usuario is one of these: for views that narrow what
+ * a role sees, which apply only if no other role of the Usuario sees more.
+ */
+export function hasOnlyRoles(
+  holder: RoleHolder | null | undefined,
+  narrowed: Iterable<string>,
+): boolean {
+  if (!holder || holder.roles.length === 0) return false;
+  const allowed = new Set(narrowed);
+  return holder.roles.every((role) => allowed.has(role));
+}
+
+/**
+ * A Líder de ministerio with no broader role: their expenses wait for approval.
+ * A Usuario who is also Administrador or Tesorero acts with that role (ADR 0005).
+ */
+export function isMinistryLeaderOnly(holder: RoleHolder | null | undefined): boolean {
+  return hasRole(holder, 'lider_ministerio') && !hasAnyRole(holder, EKKLESIA_EXPENSE_MANAGE_ROLES);
 }
 
 export interface RoleOption {

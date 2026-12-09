@@ -6,6 +6,9 @@ import {
   generateConfirmationCode,
   getRoleLabel,
   hasAnyRole,
+  hasOnlyRoles,
+  hasRole,
+  isMinistryLeaderOnly,
   maskPersonName,
   resolveUserRoles,
   slugifyCategoriaAporte,
@@ -48,6 +51,43 @@ describe('hasAnyRole: does this Usuario hold any of these Roles de sistema?', ()
   it('is false when there is no Usuario profile yet', () => {
     expect(hasAnyRole(null, ADMIN_ROLES)).toBe(false);
     expect(hasAnyRole(undefined, ADMIN_ROLES)).toBe(false);
+  });
+});
+
+describe('hasRole: does this Usuario hold this Rol de sistema?', () => {
+  it('looks at every role of the Usuario, not only the first one', () => {
+    const secretarioYLider = { roles: ['secretario', 'lider_ministerio'] };
+    expect(hasRole(secretarioYLider, 'lider_ministerio')).toBe(true);
+    expect(hasRole(secretarioYLider, 'tesorero')).toBe(false);
+  });
+
+  it('is false when there is no Usuario profile yet', () => {
+    expect(hasRole(null, 'super_admin')).toBe(false);
+  });
+});
+
+describe("hasOnlyRoles: are all of this Usuario's roles among these?", () => {
+  it('is true only when no role of the Usuario is outside the list', () => {
+    expect(hasOnlyRoles({ roles: ['coordinador'] }, ['coordinador', 'auxiliar_campo'])).toBe(true);
+    expect(hasOnlyRoles({ roles: ['coordinador', 'director'] }, ['coordinador'])).toBe(false);
+  });
+
+  it('is false when there is no Usuario profile or no role', () => {
+    expect(hasOnlyRoles(null, ['auditor'])).toBe(false);
+    expect(hasOnlyRoles({ roles: [] }, ['auditor'])).toBe(false);
+  });
+});
+
+describe('isMinistryLeaderOnly: does this Usuario act as a Líder de ministerio?', () => {
+  it('is true for a Líder de ministerio alone or with roles that do not manage expenses', () => {
+    expect(isMinistryLeaderOnly({ roles: ['lider_ministerio'] })).toBe(true);
+    expect(isMinistryLeaderOnly({ roles: ['secretario', 'lider_ministerio'] })).toBe(true);
+  });
+
+  it('is false when the Usuario also manages expenses, or is not a Líder', () => {
+    expect(isMinistryLeaderOnly({ roles: ['lider_ministerio', 'tesorero'] })).toBe(false);
+    expect(isMinistryLeaderOnly({ roles: ['pastor'] })).toBe(false);
+    expect(isMinistryLeaderOnly(null)).toBe(false);
   });
 });
 

@@ -33,7 +33,7 @@ describe('Security & Access Control (App.tsx)', () => {
     // Simulamos un usuario logueado con rol auxiliar_campo
     (AuthContextModule.useAuth as any).mockReturnValue({
       user: { id: '123', email_confirmed_at: '2026-01-01T00:00:00Z' },
-      profile: { rol: 'auxiliar_campo', aprobado: true },
+      profile: { rol: 'auxiliar_campo', roles: ['auxiliar_campo'], aprobado: true },
       loading: false,
     });
 
@@ -63,7 +63,7 @@ describe('Security & Access Control (App.tsx)', () => {
     async (pathname) => {
       (AuthContextModule.useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
         user: { id: '123', email_confirmed_at: '2026-01-01T00:00:00Z' },
-        profile: { rol: 'administrador', aprobado: true },
+        profile: { rol: 'administrador', roles: ['administrador'], aprobado: true },
         activeOng: { id: 'iglesia-1', nombre: 'Iglesia Test', tipo_organizacion: 'ekklesia' },
         loading: false,
       });

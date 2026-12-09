@@ -78,7 +78,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] },
     );
 
     expect(res.orden_pago.numero_op).toMatch(/^OP-2026-\d{5}$/);
@@ -116,7 +116,7 @@ describe('ekklesiaV2Api', () => {
         fecha_gasto: '2026-12-05',
         documento: validDoc,
       },
-      { ongId: 'ong-sim', userId: 'u-lid', role: 'lider_ministerio' },
+      { ongId: 'ong-sim', userId: 'u-lid', roles: ['lider_ministerio'] },
     );
     expect(reqRes.solicitud.estado).toBe('solicitada');
 
@@ -129,7 +129,7 @@ describe('ekklesiaV2Api', () => {
         pagar_ahora: false,
         referencia_pago: null,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(emitRes.orden_pago.estado).toBe('pendiente_firmas');
     expect(emitRes.solicitud.estado).toBe('pendiente_firmas');
@@ -140,7 +140,7 @@ describe('ekklesiaV2Api', () => {
         orden_pago_id: emitRes.orden_pago.id,
         observacion: 'Aprobado por admin',
       },
-      { ongId: 'ong-sim', userId: 'u-adm', role: 'admin_iglesia' },
+      { ongId: 'ong-sim', userId: 'u-adm', roles: ['admin_iglesia'] },
     );
     expect(signRes.orden_pago.estado).toBe('emitida');
     expect(signRes.orden_pago.firmas_completadas).toBe(2);
@@ -153,7 +153,7 @@ describe('ekklesiaV2Api', () => {
         tercero_nombre: 'CORPOELEC',
         documento: validDoc,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(editRes.orden_pago.descripcion).toBe('Factura eléctrica corregida detalle');
 
@@ -179,7 +179,7 @@ describe('ekklesiaV2Api', () => {
           justificacion_sobregiro: null,
         },
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(correctRes.nueva_orden_pago.monto_usd).toBe(75);
   });
@@ -225,7 +225,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-prod-1', userId: 'u-1', role: 'tesorero' },
+      { ongId: 'ong-prod-1', userId: 'u-1', roles: ['tesorero'] },
     );
 
     expect(res.orden_pago.numero_op).toBe('OP-2026-00001');
@@ -272,7 +272,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
 
     const op2Res = await ekklesiaV2Api.registerDirectExpense(
@@ -293,7 +293,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
 
     // Pay 100 from OP1 and partial 30 from OP2, with VES rate giving FX diff
@@ -310,7 +310,7 @@ describe('ekklesiaV2Api', () => {
         comprobante_caja: null,
         monto_pagado_moneda: 6600, // 6600 / 50 = 132 USD => +2 USD FX diff
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
 
     expect(payRes.diferencial_cambiario_usd).toBe(2);
@@ -327,7 +327,7 @@ describe('ekklesiaV2Api', () => {
     const revRes = await ekklesiaV2Api.reversePayment(
       payRes.pago.id,
       { motivo: 'Rechazo bancario' },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(revRes.pago.estado).toBe('reversado');
 
@@ -351,7 +351,7 @@ describe('ekklesiaV2Api', () => {
           comprobante_caja: null,
           monto_pagado_moneda: null,
         },
-        { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+        { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
       ),
     ).rejects.toThrow(/ya fue utilizada/i);
   });
@@ -381,7 +381,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(advRes.anticipo.saldo_por_rendir_usd).toBe(120);
 
@@ -403,7 +403,7 @@ describe('ekklesiaV2Api', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
 
     const applyRes = await ekklesiaV2Api.applyAdvance(
@@ -412,7 +412,7 @@ describe('ekklesiaV2Api', () => {
         fecha: '2026-12-07',
         aplicaciones: [{ orden_pago_id: opB.orden_pago.id, monto_aplicado_usd: 70 }],
       },
-      { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
     );
     expect(applyRes.cambio_partida).toBe(true);
     expect(applyRes.anticipo.saldo_por_rendir_usd).toBe(50);
@@ -427,7 +427,7 @@ describe('ekklesiaV2Api', () => {
           referencia_bancaria: null,
           comprobante_caja: 'CAJ-DEV-1',
         },
-        { ongId: 'ong-sim', userId: 'u-tes', role: 'tesorero' },
+        { ongId: 'ong-sim', userId: 'u-tes', roles: ['tesorero'] },
       ),
     ).rejects.toThrow(/Administrador/i);
 
@@ -439,7 +439,7 @@ describe('ekklesiaV2Api', () => {
         referencia_bancaria: null,
         comprobante_caja: 'CAJ-DEV-1',
       },
-      { ongId: 'ong-sim', userId: 'u-adm', role: 'administrador' },
+      { ongId: 'ong-sim', userId: 'u-adm', roles: ['administrador'] },
     );
     expect(retRes.anticipo.estado).toBe('devuelto');
     expect(retRes.anticipo.saldo_por_rendir_usd).toBe(0);
