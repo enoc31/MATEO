@@ -1,7 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { UserManagement } from './UserManagement';
+import { RoleLabelsProvider } from '../../context/RoleLabelsContext';
 import { api, requisitionsApi } from '../../services/api';
+
+const auth = vi.hoisted(() => ({
+  activeOng: undefined as undefined | { id: string; nombre: string; tipo_organizacion: string },
+}));
+
+vi.mock('../../supabaseConfig', () => ({
+  supabaseConfig: {
+    url: 'https://placeholder-url.supabase.co',
+    anonKey: 'placeholder-anon-key',
+    isSimulationMode: true,
+  },
+}));
 
 vi.mock('../../services/api', () => ({
   api: {
@@ -18,7 +31,14 @@ vi.mock('../../services/api', () => ({
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'admin-1', email: 'admin@test.com' },
-    profile: { id: 'admin-1', email: 'admin@test.com', rol: 'administrador', ong_id: 'ong-1' },
+    profile: {
+      id: 'admin-1',
+      email: 'admin@test.com',
+      rol: 'administrador',
+      roles: ['administrador'],
+      ong_id: 'ong-1',
+    },
+    activeOng: auth.activeOng,
     isSuperAdmin: false,
   }),
 }));
@@ -47,6 +67,8 @@ describe('UserManagement', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.activeOng = undefined;
+    localStorage.clear();
     (api.getUsers as any).mockResolvedValue(mockUsers);
     (api.updateUserProfile as any).mockResolvedValue({ success: true });
     (requisitionsApi.getInvitationsByOng as any).mockResolvedValue([]);
@@ -71,6 +93,35 @@ describe('UserManagement', () => {
       expect(screen.getByText(/Invitaciones Enviadas en Espera de Respuesta/i)).toBeInTheDocument();
       expect(screen.getByText('invitado@iglesia.org')).toBeInTheDocument();
     });
+  });
+
+  it("shows invitations with the Iglesia's own role name", async () => {
+    auth.activeOng = { id: 'ong-1', nombre: 'Iglesia Central', tipo_organizacion: 'ekklesia' };
+    localStorage.setItem(
+      'mateo_etiquetas_rol_v1',
+      JSON.stringify({ 'ong-1': { lider_ministerio: 'Servidor de ministerio' } }),
+    );
+    vi.mocked(requisitionsApi.getInvitationsByOng).mockResolvedValue([
+      {
+        id: 'inv-2',
+        ong_id: 'ong-1',
+        email: 'servidor@iglesia.org',
+        rol: 'lider_ministerio',
+        token: 'inv-token-456',
+        estado: 'pendiente',
+        created_at: '2026-11-23T12:00:00Z',
+        expires_at: '2026-11-30T12:00:00Z',
+      },
+    ]);
+
+    render(
+      <RoleLabelsProvider>
+        <UserManagement />
+      </RoleLabelsProvider>,
+    );
+
+    expect(await screen.findByText('servidor@iglesia.org')).toBeInTheDocument();
+    expect(await screen.findAllByText('Servidor de ministerio')).not.toHaveLength(0);
   });
 
   it('renders user list correctly', async () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRoleLabels } from '../context/roleLabels';
 import { getMenuItems, getMenuIcon } from './menuConfig';
 import { EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS } from '../utils/rolePermissions';
 import './AppsDashboard.css';
@@ -154,6 +155,7 @@ export const AppsDashboardContent: React.FC<{ navigate: (path: string) => void }
   navigate,
 }) => {
   const { profile, logout, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
 
   if (!profile) return null;
 
@@ -163,7 +165,7 @@ export const AppsDashboardContent: React.FC<{ navigate: (path: string) => void }
 
   const firstName = (profile.nombre_completo || 'Usuario').trim().split(/\s+/)[0];
   const locationSummary = extractLocationSummary(activeOng?.direccion);
-  const roleLabel = getFriendlyRoleLabel(profile.rol);
+  const roleLabel = labelFor(profile.rol, getFriendlyRoleLabel(profile.rol));
 
   const trialEndsText = activeOng?.trial_ends_at
     ? `Vence el ${new Date(activeOng.trial_ends_at).toLocaleDateString('es-ES', {

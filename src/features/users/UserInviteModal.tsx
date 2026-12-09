@@ -4,6 +4,7 @@ import { requisitionsApi, type UserRole, type Invitation } from '../../services/
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../supabaseClient';
 import { EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS } from '../../utils/rolePermissions';
+import { useRoleLabels } from '../../context/roleLabels';
 
 interface UserInviteModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface UserInviteModalProps {
 
 export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClose, onSuccess }) => {
   const { profile, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
   const isEkklesia = activeOng?.tipo_organizacion === 'ekklesia';
   const roleOptions = isEkklesia ? EKKLESIA_ROLE_OPTIONS : ONG_ROLE_OPTIONS;
 
@@ -323,7 +325,7 @@ export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClos
                 >
                   {roleOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label} ({opt.description})
+                      {labelFor(opt.value, opt.label)} ({opt.description})
                     </option>
                   ))}
                 </select>
