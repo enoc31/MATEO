@@ -6,6 +6,22 @@ const SENDER_EMAIL = Deno.env.get('SENDER_EMAIL') || 'onboarding@resend.dev';
 const DEFAULT_SITE_URL = 'https://mateo-wine.vercel.app';
 const ADMIN_ROLES = ['administrador', 'admin_iglesia', 'super_admin'];
 
+/** Default role names, as in src/utils/rolePermissions.ts (Deno cannot import it). */
+const DEFAULT_ROLE_LABELS: Record<string, string> = {
+  admin_iglesia: 'Administrador de Iglesia',
+  tesorero: 'Tesorero',
+  pastor: 'Pastor / Consejo Directivo',
+  lider_ministerio: 'Líder de Ministerio',
+  auditor_iglesia: 'Auditor / Contador de Iglesia',
+  secretario: 'Secretario / Servidor',
+  coordinador: 'Coordinador',
+  director: 'Director / Ejecutivo',
+  auditor: 'Auditor',
+  auxiliar_campo: 'Auxiliar de Campo',
+  donante: 'Donante',
+  administrador: 'Administrador General',
+};
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -92,12 +108,26 @@ serve(async (req) => {
     }
 
     const ong = Array.isArray(inv.ongs) ? inv.ongs[0] : inv.ongs;
+
+    // The Iglesia's own name for the role, where it has one (etiquetas_rol_iglesia).
+    let rolEtiqueta: string = DEFAULT_ROLE_LABELS[inv.rol] ?? String(inv.rol || 'miembro');
+    const { data: etiqueta, error: etiquetaError } = await supabase
+      .from('etiquetas_rol_iglesia')
+      .select('etiqueta')
+      .eq('ong_id', inv.ong_id)
+      .eq('rol', inv.rol)
+      .maybeSingle();
+    if (etiquetaError) {
+      console.warn('[notify-invitation] Role label not read; using the default:', etiquetaError);
+    } else if (etiqueta?.etiqueta) {
+      rolEtiqueta = etiqueta.etiqueta;
+    }
     const email: string = inv.email;
     const inviteUrl = `${siteUrl(req.headers.get('origin'))}/aceptar-invitacion?token=${encodeURIComponent(inv.token)}`;
     const html = {
       ongNombre: escapeHtml(ong?.nombre || 'MATEO'),
       invitadoPorNombre: escapeHtml(caller.nombre_completo || 'Un administrador'),
-      rol: escapeHtml(String(inv.rol || 'miembro').toUpperCase()),
+      rol: escapeHtml(rolEtiqueta.toUpperCase()),
       email: escapeHtml(email),
       inviteUrl: escapeHtml(inviteUrl),
     };
