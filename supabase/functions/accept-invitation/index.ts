@@ -47,7 +47,7 @@ serve(async (req) => {
     // 1. Validate the invitation token
     const { data: inv, error: invError } = await supabase
       .from('invitaciones')
-      .select('id, ong_id, email, rol, expires_at')
+      .select('id, ong_id, email, rol, expires_at, persona_id')
       .eq('token', token.trim())
       .eq('estado', 'pendiente')
       .maybeSingle();
@@ -123,6 +123,18 @@ serve(async (req) => {
       { onConflict: 'id' },
     );
     if (profileError) throw profileError;
+
+    // 5. «Dar acceso» (#101): the new Usuario is linked with the Persona it was invited for.
+    if (inv.persona_id) {
+      const { data: linked, error: linkError } = await supabase.rpc(
+        'vincular_persona_de_invitacion',
+        { p_invitacion_id: inv.id, p_usuario_id: authData.user.id },
+      );
+      if (linkError || linked !== true) {
+        // The account works; the Administrador can still link it by hand.
+        console.error('[accept-invitation] Persona not linked:', linkError ?? 'already taken');
+      }
+    }
 
     return reply(200, { success: true, email: inv.email });
   } catch (err: unknown) {

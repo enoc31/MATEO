@@ -2,7 +2,7 @@ import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
 import type { Condicion, MotivoInactividad } from './condicion';
-import { personasDemoIglesia } from './personasDemo';
+import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { postAuthenticated } from './bffClient';
@@ -217,6 +217,8 @@ export interface UserWithOng {
   aprobado: boolean;
   ong_id: string;
   created_at: string;
+  /** The Persona of the Iglesia this Usuario is linked with (#101), if any. */
+  persona_id?: string | null;
   ongs?: {
     nombre: string;
   } | null;
@@ -273,6 +275,8 @@ export interface Invitation {
   created_at: string;
   expires_at: string;
   ong_nombre?: string;
+  /** «Dar acceso» (#101): the Persona the invited Usuario is linked with on accepting. */
+  persona_id?: string | null;
 }
 
 export const isSimulationMode = supabaseConfig.isSimulationMode;
@@ -850,6 +854,16 @@ const initLocalStorage = () => {
       'cnbv_beneficiaries',
       JSON.stringify([...INITIAL_BENEFICIARIES, ...personasDemoIglesia()]),
     );
+  }
+  // Usuarios of the demo Iglesia (#101), added beside whoever has signed in.
+  const storedProfiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+    string,
+    UserWithOng
+  >;
+  const demoUsers = usuariosDemoIglesia().filter((u) => !storedProfiles[u.id]);
+  if (demoUsers.length > 0) {
+    for (const u of demoUsers) storedProfiles[u.id] = u;
+    localStorage.setItem('cnbv_profiles', JSON.stringify(storedProfiles));
   }
 };
 
@@ -3178,6 +3192,7 @@ export const requisitionsApi = {
     rol: UserRole;
     ong_id: string;
     invitado_por?: string;
+    persona_id?: string;
   }): Promise<Invitation> => {
     const bytes = crypto.getRandomValues(new Uint8Array(24));
     const token = `inv-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -3191,6 +3206,7 @@ export const requisitionsApi = {
       estado: 'pendiente' as const,
       invitado_por: params.invitado_por || null,
       expires_at: expiresAt,
+      ...(params.persona_id ? { persona_id: params.persona_id } : {}),
     };
 
     if (!isSimulationMode) {
@@ -3310,7 +3326,13 @@ export const requisitionsApi = {
       }
 
       const userId = `user-inv-${Date.now()}`;
-      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}');
+      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+        string,
+        UserWithOng
+      >;
+      // «Dar acceso» (#101): link with the Persona, as the database does, if it is still free.
+      const personaLibre =
+        inv.persona_id && !Object.values(profiles).some((p) => p.persona_id === inv.persona_id);
       profiles[userId] = {
         id: userId,
         email: inv.email,
@@ -3319,6 +3341,7 @@ export const requisitionsApi = {
         aprobado: true,
         ong_id: inv.ong_id,
         created_at: new Date().toISOString(),
+        persona_id: personaLibre ? inv.persona_id : null,
       };
       localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
     }
