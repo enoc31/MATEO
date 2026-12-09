@@ -115,9 +115,16 @@ export function enUsoNoSeBorra(elemento: string, nombre: string): string {
   return `El ${elemento} «${nombre}» está en uso: no se puede borrar. Puedes renombrarlo o desactivarlo.`;
 }
 
-/** The columns to write, without those the change leaves as they are. */
-const columnas = (valores: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(valores).filter(([, valor]) => valor !== undefined));
+/** The values given, without those left undefined: what a change leaves as it is. */
+function sinIndefinidos<T extends object>(valores: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(valores).filter(([, valor]) => valor !== undefined),
+  ) as Partial<T>;
+}
+
+/** What the screen hears when the row it changes is gone or no longer its to change. */
+const yaNoEsta = (nombre: string) =>
+  `No se guardó: «${nombre}» ya no está en el catálogo o ya no puedes cambiarlo. Recarga la página.`;
 
 /** How one catalog is kept: in Supabase and in the simulation. */
 interface Almacen<E extends ElementoDeCatalogo, F> {
@@ -214,8 +221,10 @@ function crearCatalogo<E extends ElementoDeCatalogo, F>(almacen: Almacen<E, F>):
     async cambiar(iglesia, elementos, id, cambio, actor) {
       asegurarPermiso(actor);
       const actual = buscar(elementos, id);
-      const limpio: CambioDeElemento<E> =
-        cambio.nombre === undefined ? cambio : { ...cambio, nombre: cambio.nombre.trim() };
+      // Only what changes: an undefined value leaves it as it is, here and in the database.
+      const limpio = sinIndefinidos<CambioDeElemento<E>>(
+        cambio.nombre === undefined ? cambio : { ...cambio, nombre: cambio.nombre.trim() },
+      );
       if (limpio.nombre !== undefined) {
         const invalido = validarNombreDeCatalogo(elemento, elementos, limpio.nombre, id);
         if (invalido) throw new Error(invalido);
@@ -234,8 +243,8 @@ function crearCatalogo<E extends ElementoDeCatalogo, F>(almacen: Almacen<E, F>):
         .select(almacen.columnas)
         .maybeSingle<F>();
       if (error) throw rechazo(error, limpio.nombre ?? actual.nombre);
-      // RLS hides the row from whoever may not change it: nothing was saved.
-      if (!data) throw new Error(SIN_PERMISO_CATALOGOS);
+      // Gone, or RLS hides it from whoever may not change it: nothing was saved.
+      if (!data) throw new Error(yaNoEsta(actual.nombre));
       return enOrden(conCambio(almacen.deFila(data)));
     },
 
@@ -248,12 +257,15 @@ function crearCatalogo<E extends ElementoDeCatalogo, F>(almacen: Almacen<E, F>):
       if (hasta < 0 || hasta >= ordenados.length) return ordenados;
       [ordenados[desde], ordenados[hasta]] = [ordenados[hasta], ordenados[desde]];
       const reordenados = ordenados.map((e, i) => ({ ...e, orden: i + 1 }));
+      const visto = new Map(elementos.map((e) => [e.id, e.orden]));
 
       if (supabaseConfig.isSimulationMode) return guardadoDemo(iglesia, reordenados);
 
       const { error } = await supabase.rpc('ordenar_catalogo', {
         p_catalogo: almacen.tabla,
         p_ids: reordenados.map((e) => e.id),
+        // The order this screen saw: if someone saved another one meanwhile, it is not undone.
+        p_orden_visto: reordenados.map((e) => visto.get(e.id)),
       });
       if (error) throw rechazo(error, movido.nombre);
       return reordenados;
@@ -277,8 +289,8 @@ function crearCatalogo<E extends ElementoDeCatalogo, F>(almacen: Almacen<E, F>):
         .eq('ong_id', iglesia.id)
         .select('id');
       if (error) throw rechazo(error, actual.nombre);
-      // RLS hides the row from whoever may not delete it: nothing was deleted.
-      if (!data || data.length === 0) throw new Error(SIN_PERMISO_CATALOGOS);
+      // Gone, or RLS hides it from whoever may not delete it: nothing was deleted.
+      if (!data || data.length === 0) throw new Error(yaNoEsta(actual.nombre));
       return enOrden(quedan);
     },
   };
@@ -298,7 +310,7 @@ export const catalogosApi: {
       orden: fila.orden,
       activo: fila.activo,
     }),
-    aFila: ({ nombre, activo }) => columnas({ nombre, activo }),
+    aFila: ({ nombre, activo }) => sinIndefinidos({ nombre, activo }),
     prefijoDemo: 'demo-tipo',
     guardarDemo: (iglesia, tipos) => tiposDeUnidadDemo.guardar(iglesia, tipos),
     enUsoDemo: (iglesia, id) => tiposDeUnidadDemo.enUso(iglesia, id),
@@ -308,7 +320,8 @@ export const catalogosApi: {
     tabla: 'cargos',
     columnas: CARGO_COLUMNAS,
     deFila: deFilaCargo,
-    aFila: ({ nombre, activo, liderazgo }) => columnas({ nombre, activo, es_liderazgo: liderazgo }),
+    aFila: ({ nombre, activo, liderazgo }) =>
+      sinIndefinidos({ nombre, activo, es_liderazgo: liderazgo }),
     prefijoDemo: 'demo-cargo',
     guardarDemo: (iglesia, catalogo) => catalogoDeCargosDemo.guardar(iglesia.id, catalogo),
     enUsoDemo: (iglesia, id) => catalogoDeCargosDemo.enUso(iglesia.id, id),

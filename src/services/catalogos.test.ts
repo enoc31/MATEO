@@ -123,6 +123,20 @@ describe('The catalogs in the simulation', () => {
     expect(await tiposDemo()).toEqual(tipos);
   });
 
+  it('changes only what is given: an undefined value leaves it as it is', async () => {
+    const tipos = await tiposDemo();
+
+    await catalogosApi.tipos.cambiar(
+      IGLESIA,
+      tipos,
+      tipos[1].id,
+      { nombre: undefined, activo: false },
+      SECRETARIO,
+    );
+
+    expect((await tiposDemo())[1]).toEqual({ ...tipos[1], activo: false });
+  });
+
   it('renames and deactivates a Tipo in use: its Unidades keep showing it, new ones are not offered it', async () => {
     const tipos = await tiposDemo();
     const ministerio = tipos.find((t) => t.nombre === 'Ministerio');
@@ -298,7 +312,9 @@ describe('The catalogs in Supabase', () => {
     expect(tipos[2]).toMatchObject({ nombre: 'Comité', activo: false });
     await expect(
       catalogosApi.tipos.cambiar(IGLESIA, TIPOS, 't-3', { nombre: 'Comisión' }, SECRETARIO),
-    ).rejects.toThrow(SIN_PERMISO_CATALOGOS);
+    ).rejects.toThrow(
+      'No se guardó: «Comité» ya no está en el catálogo o ya no puedes cambiarlo. Recarga la página.',
+    );
   });
 
   it('orders the whole catalog in one command', async () => {
@@ -309,6 +325,8 @@ describe('The catalogs in Supabase', () => {
     expect(supabase.rpc).toHaveBeenCalledWith('ordenar_catalogo', {
       p_catalogo: 'tipos_unidad',
       p_ids: ['t-2', 't-1', 't-3'],
+      // The order the screen saw, so an order saved meanwhile is not undone.
+      p_orden_visto: [2, 1, 3],
     });
     expect(tipos.map((t) => [t.id, t.orden])).toEqual([
       ['t-2', 1],
@@ -358,9 +376,9 @@ describe('The catalogs in Supabase', () => {
     await expect(catalogosApi.tipos.borrar(IGLESIA, TIPOS, 't-1', SECRETARIO)).rejects.toThrow(
       'El Tipo de unidad «Ministerio» está en uso',
     );
-    // RLS deleted nothing.
+    // Someone deleted it before, or RLS kept it: nothing was deleted.
     await expect(catalogosApi.tipos.borrar(IGLESIA, TIPOS, 't-2', SECRETARIO)).rejects.toThrow(
-      SIN_PERMISO_CATALOGOS,
+      'No se guardó: «Consejo» ya no está en el catálogo',
     );
   });
 
