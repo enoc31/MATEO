@@ -18,6 +18,7 @@ import {
   crearCargos,
   puedeAsignarCargos,
   sinCargosEnUnidad,
+  validarVisitante,
   validarAsignacion,
   type CargosDeIglesia,
   type PersonaBuscada,
@@ -196,6 +197,102 @@ describe('Cargos in the simulation', () => {
 
     const despues = await cargosApi.cargar(IGLESIA, SECRETARIO);
     expect(despues.cargoActivo(javier.id, JOVENES)?.cargoId).toBe(MIEMBRO);
+  });
+
+  it('registers a new Visitante with her Cargo, and she is in the directory and its search', async () => {
+    const antes = await cargosApi.cargar(IGLESIA, SECRETARIO);
+
+    const cargos = await cargosApi.registrarVisitante(
+      IGLESIA,
+      org,
+      antes,
+      {
+        visitante: { nombre: ' Nora ', apellido: 'Vega', fechaNacimiento: '2001-05-14' },
+        unidadId: JOVENES,
+        cargoId: MIEMBRO,
+      },
+      SECRETARIO,
+    );
+
+    expect(nombres(cargos, cargos.integrantes(JOVENES))).toContain('Nora Vega · Miembro');
+    const nora = await buscar('nora');
+    expect(nora).toMatchObject({ nombre: 'Nora Vega', condicion: 'visitante' });
+    const directorio = JSON.parse(localStorage.getItem('cnbv_beneficiaries') ?? '[]');
+    expect(directorio[0]).toMatchObject({
+      id: nora.id,
+      nombre: 'Nora',
+      apellido: 'Vega',
+      fecha_nacimiento: '2001-05-14',
+      ong_id: IGLESIA.id,
+      condicion: 'visitante',
+    });
+    expect(await condicionApi.historial(directorio[0])).toMatchObject([
+      { condicion: 'visitante', motivo: null },
+    ]);
+    const [linea] = await cargosApi.historial(IGLESIA, JOVENES, SECRETARIO);
+    expect(linea).toMatchObject({ personaNombre: 'Nora Vega', asignadoPor: 'Marta Ruiz' });
+  });
+
+  it('registers nobody when the Visitante or her Cargo is refused', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const visitante = { nombre: 'Rita', apellido: 'Paz', fechaNacimiento: '1999-09-09' };
+    const registrar = (
+      nueva: Partial<Parameters<typeof cargosApi.registrarVisitante>[3]>,
+      actor = SECRETARIO,
+    ) =>
+      cargosApi.registrarVisitante(
+        IGLESIA,
+        org,
+        cargos,
+        { visitante, unidadId: JOVENES, cargoId: MIEMBRO, ...nueva },
+        actor,
+      );
+
+    await expect(registrar({ unidadId: 'demo-u-pro-templo' })).rejects.toThrow(
+      'Una Unidad archivada no admite Cargos nuevos.',
+    );
+    await expect(registrar({ cargoId: 'no-existe' })).rejects.toThrow(
+      'Elige un Cargo activo del catálogo.',
+    );
+    await expect(registrar({ visitante: { ...visitante, apellido: '  ' } })).rejects.toThrow(
+      'Escribe el nombre y el apellido del Visitante.',
+    );
+    await expect(registrar({}, PASTOR)).rejects.toThrow(
+      'Solo el Administrador o el Secretario asignan y terminan Cargos.',
+    );
+    expect(await cargosApi.buscarPersonas(IGLESIA, 'rita')).toEqual([]);
+  });
+
+  it('leaves the directory as it was when the Cargo cannot be saved', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const directorio = localStorage.getItem('cnbv_beneficiaries');
+    // The setup's localStorage is a mock: saving the Cargos fails, the rest is kept.
+    const setItem = vi.mocked(localStorage.setItem);
+    const guardar = setItem.getMockImplementation();
+    setItem.mockImplementation((clave: string, valor: string) => {
+      if (clave.startsWith('mateo_cargos')) throw new Error('QuotaExceededError');
+      guardar?.(clave, valor);
+    });
+
+    const intento = expect(
+      cargosApi.registrarVisitante(
+        IGLESIA,
+        org,
+        cargos,
+        {
+          visitante: { nombre: 'Rita', apellido: 'Paz', fechaNacimiento: '1999-09-09' },
+          unidadId: JOVENES,
+          cargoId: MIEMBRO,
+        },
+        SECRETARIO,
+      ),
+    ).rejects.toThrow('No se pudo guardar el Cargo en este navegador.');
+    try {
+      await intento;
+    } finally {
+      if (guardar) setItem.mockImplementation(guardar);
+    }
+    expect(localStorage.getItem('cnbv_beneficiaries')).toBe(directorio);
   });
 
   it('gives only the active Cargos of the catalog', async () => {
@@ -405,6 +502,76 @@ describe('Cargos with Supabase', () => {
     config.isSimulationMode = true;
     supabase.from.mockReset();
     supabase.rpc.mockReset();
+  });
+
+  it('registers a Visitante with her Cargo in one command of the database', async () => {
+    const single = vi.fn().mockResolvedValue({
+      data: {
+        id: 'a-9',
+        persona_id: 'p-nora',
+        unidad_id: 'u-jov',
+        cargo_id: 'c-lider',
+        desde: '2026-12-09',
+        hasta: null,
+      },
+      error: null,
+    });
+    supabase.rpc.mockReturnValue({ single });
+
+    const cargos = await cargosApi.registrarVisitante(
+      IGLESIA,
+      ORG_SUPABASE,
+      conLuisMiembro(),
+      {
+        visitante: { nombre: ' Nora ', apellido: 'Vega ', fechaNacimiento: '2001-05-14' },
+        unidadId: 'u-jov',
+        cargoId: 'c-lider',
+      },
+      SECRETARIO,
+    );
+
+    expect(supabase.rpc).toHaveBeenCalledWith('registrar_visitante_con_cargo', {
+      p_nombre: 'Nora',
+      p_apellido: 'Vega',
+      p_fecha_nacimiento: '2001-05-14',
+      p_unidad_id: 'u-jov',
+      p_cargo_id: 'c-lider',
+    });
+    expect(nombres(cargos, cargos.lideres('u-jov'))).toEqual(['Nora Vega · Líder']);
+    expect(cargos.persona('p-nora')).toEqual({
+      id: 'p-nora',
+      nombre: 'Nora Vega',
+      condicion: 'visitante',
+      fotoUrl: null,
+    });
+    expect(cargos.personasConCargo('u-jov')).toBe(2);
+  });
+
+  it('explains a Visitante the database refuses', async () => {
+    supabase.rpc.mockReturnValue({
+      single: vi.fn().mockResolvedValue({
+        data: null,
+        error: {
+          code: '23514',
+          message: 'Escribe una fecha de nacimiento que no sea futura.',
+          hint: 'organigrama',
+        },
+      }),
+    });
+
+    await expect(
+      cargosApi.registrarVisitante(
+        IGLESIA,
+        ORG_SUPABASE,
+        conLuisMiembro(),
+        {
+          visitante: { nombre: 'Nora', apellido: 'Vega', fechaNacimiento: '2001-05-14' },
+          unidadId: 'u-jov',
+          cargoId: 'c-miembro',
+        },
+        SECRETARIO,
+      ),
+    ).rejects.toThrow('Escribe una fecha de nacimiento que no sea futura.');
   });
 
   it('reads the active Cargos of a Persona with the names of the Cargo and the Unidad', async () => {
@@ -644,5 +811,19 @@ describe('Cargos with Supabase', () => {
       'No se pudieron cargar los Cargos. Revisa tu conexión e inténtalo de nuevo.',
     );
     await expect(carga).rejects.toMatchObject({ cause: failure });
+  });
+});
+
+describe('validarVisitante', () => {
+  it('asks for the name, the last name and a birth date that is not in the future', () => {
+    const nora = { nombre: 'Nora', apellido: 'Vega', fechaNacimiento: '2001-05-14' };
+    expect(validarVisitante(nora)).toBeNull();
+    expect(validarVisitante({ ...nora, fechaNacimiento: hoy() })).toBeNull();
+    expect(validarVisitante({ ...nora, nombre: ' ' })).toBe(
+      'Escribe el nombre y el apellido del Visitante.',
+    );
+    const fecha = 'Escribe una fecha de nacimiento que no sea futura.';
+    expect(validarVisitante({ ...nora, fechaNacimiento: '' })).toBe(fecha);
+    expect(validarVisitante({ ...nora, fechaNacimiento: '3000-01-01' })).toBe(fecha);
   });
 });

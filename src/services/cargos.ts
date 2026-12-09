@@ -21,6 +21,7 @@ import {
   type IglesiaRef,
   type Organizacion,
 } from './organizacion';
+import type { Beneficiary } from './api';
 import { PERSONAS_DEMO_KEY } from './personasDemo';
 
 /**
@@ -86,6 +87,21 @@ export interface CargoDePersona {
 /** A Cargo to give: to whom, where and which. */
 export interface NuevaAsignacion {
   persona: PersonaBuscada;
+  unidadId: string;
+  cargoId: string;
+}
+
+/** A Persona who is not in the Iglesia yet: the minimum the directory asks to register her. */
+export interface NuevoVisitante {
+  nombre: string;
+  apellido: string;
+  /** As a date field gives it: yyyy-mm-dd. */
+  fechaNacimiento: string;
+}
+
+/** A Cargo for a Persona registered with it, as Visitante (#98). */
+export interface VisitanteConCargo {
+  visitante: NuevoVisitante;
   unidadId: string;
   cargoId: string;
 }
@@ -190,11 +206,46 @@ export function validarAsignacion(
   nueva: NuevaAsignacion,
 ): string | null {
   if (nueva.persona.condicion === 'inactivo') return PERSONA_INACTIVA;
-  const unidad = org.unidad(nueva.unidadId);
+  return validarUnidadYCargo(org, cargos, nueva.unidadId, nueva.cargoId);
+}
+
+/** Where and which Cargo: a Unidad of the Iglesia, not archived, and an active Cargo. */
+function validarUnidadYCargo(
+  org: Organizacion,
+  cargos: CargosDeIglesia,
+  unidadId: string,
+  cargoId: string,
+): string | null {
+  const unidad = org.unidad(unidadId);
   if (!unidad) return UNIDAD_NO_ENCONTRADA;
   if (unidad.archivada) return 'Una Unidad archivada no admite Cargos nuevos.';
-  if (!cargos.cargo(nueva.cargoId)?.activo) return 'Elige un Cargo activo del catálogo.';
+  if (!cargos.cargo(cargoId)?.activo) return 'Elige un Cargo activo del catálogo.';
   return null;
+}
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** What the directory asks of a new Persona, as the database checks it (#98). */
+export function validarVisitante(visitante: NuevoVisitante): string | null {
+  if (!visitante.nombre.trim() || !visitante.apellido.trim()) {
+    return 'Escribe el nombre y el apellido del Visitante.';
+  }
+  if (!FECHA.test(visitante.fechaNacimiento) || visitante.fechaNacimiento > hoyEnLaIglesia()) {
+    return 'Escribe una fecha de nacimiento que no sea futura.';
+  }
+  return null;
+}
+
+/** Why the new Visitante cannot get that Cargo, or null when she can. */
+export function validarVisitanteConCargo(
+  org: Organizacion,
+  cargos: CargosDeIglesia,
+  nueva: VisitanteConCargo,
+): string | null {
+  return (
+    validarVisitante(nueva.visitante) ??
+    validarUnidadYCargo(org, cargos, nueva.unidadId, nueva.cargoId)
+  );
 }
 
 /**
@@ -328,6 +379,70 @@ function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
       })),
     leeTodas,
   };
+}
+
+/** Gives a Cargo in the demo, ending the one the Persona had in that Unidad. */
+function asignarDemo(
+  iglesiaId: string,
+  personaId: string,
+  unidadId: string,
+  cargoId: string,
+  autor: string,
+): void {
+  const guardados = leerCargosDemo(iglesiaId);
+  const asignaciones = conCargosTerminados(
+    guardados.asignaciones,
+    (a) => a.personaId === personaId && a.unidadId === unidadId,
+    autor,
+  );
+  asignaciones.push({
+    id: nuevoIdDemo(),
+    personaId,
+    unidadId,
+    cargoId,
+    desde: hoyEnLaIglesia(),
+    hasta: null,
+    asignadoPor: autor,
+    terminadoPor: null,
+  });
+  guardarCargosDemo(iglesiaId, { ...guardados, asignaciones });
+}
+
+/**
+ * Registers a Visitante in the demo directory, as its form does, and gives
+ * her the Cargo. If the Cargo cannot be saved, the directory is left as it
+ * was: as in the database, nobody stays registered without her Cargo.
+ */
+function registrarVisitanteDemo(iglesiaId: string, nueva: VisitanteConCargo, autor: string): void {
+  const antes = localStorage.getItem(PERSONAS_DEMO_KEY);
+  const guardadas: unknown = JSON.parse(antes ?? '[]');
+  const { nombre, apellido, fechaNacimiento } = nueva.visitante;
+  const persona: Beneficiary = {
+    id: `ben-${Date.now()}`,
+    jornada_id: 'general-ekklesia',
+    nombre: nombre.trim(),
+    apellido: apellido.trim(),
+    cedula: '',
+    sexo: '',
+    fecha_nacimiento: fechaNacimiento,
+    tipo_donacion: ['Ekklesia'],
+    url_firma: null,
+    ong_id: iglesiaId,
+    created_at: new Date().toISOString(),
+    condicion: 'visitante',
+    motivo_inactividad: null,
+  };
+  localStorage.setItem(
+    PERSONAS_DEMO_KEY,
+    JSON.stringify([persona, ...(Array.isArray(guardadas) ? guardadas : [])]),
+  );
+  try {
+    asignarDemo(iglesiaId, persona.id, nueva.unidadId, nueva.cargoId, autor);
+  } catch (error) {
+    if (antes === null) localStorage.removeItem(PERSONAS_DEMO_KEY);
+    else localStorage.setItem(PERSONAS_DEMO_KEY, antes);
+    throw error;
+  }
 }
 
 /** A new id for an assignment of the demo, also where crypto.randomUUID is missing. */
@@ -533,23 +648,7 @@ export const cargosApi = {
       const persona = directorioDemo(iglesia.id).find((p) => p.id === nueva.persona.id);
       if (!persona) throw new Error(PERSONA_NO_ENCONTRADA);
       if (condicionDe(persona) === 'inactivo') throw new Error(PERSONA_INACTIVA);
-      const guardados = leerCargosDemo(iglesia.id);
-      const asignaciones = conCargosTerminados(
-        guardados.asignaciones,
-        (a) => a.personaId === nueva.persona.id && a.unidadId === nueva.unidadId,
-        actor.nombre,
-      );
-      asignaciones.push({
-        id: nuevoIdDemo(),
-        personaId: nueva.persona.id,
-        unidadId: nueva.unidadId,
-        cargoId: nueva.cargoId,
-        desde: hoyEnLaIglesia(),
-        hasta: null,
-        asignadoPor: actor.nombre,
-        terminadoPor: null,
-      });
-      guardarCargosDemo(iglesia.id, { ...guardados, asignaciones });
+      asignarDemo(iglesia.id, nueva.persona.id, nueva.unidadId, nueva.cargoId, actor.nombre);
       return crearCargos(datosDemo(iglesia.id, actor));
     }
 
@@ -564,6 +663,47 @@ export const cargosApi = {
     return conAsignacion(cargos, deFilaAsignacion(data), {
       ...nueva.persona,
       fotoUrl: cargos.persona(nueva.persona.id)?.fotoUrl ?? null,
+    });
+  },
+
+  /**
+   * Registers a Persona who is not in the Iglesia yet, as Visitante, and gives
+   * her the Cargo, in one step (#98): if the Cargo is refused, she is not
+   * registered either.
+   */
+  async registrarVisitante(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    cargos: CargosDeIglesia,
+    nueva: VisitanteConCargo,
+    actor: ActorCargos,
+  ): Promise<CargosDeIglesia> {
+    if (!puedeAsignarCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
+    const rechazo = validarVisitanteConCargo(org, cargos, nueva);
+    if (rechazo) throw new Error(rechazo);
+
+    if (supabaseConfig.isSimulationMode) {
+      registrarVisitanteDemo(iglesia.id, nueva, actor.nombre);
+      return crearCargos(datosDemo(iglesia.id, actor));
+    }
+
+    const { nombre, apellido, fechaNacimiento } = nueva.visitante;
+    const { data, error } = await supabase
+      .rpc('registrar_visitante_con_cargo', {
+        p_nombre: nombre.trim(),
+        p_apellido: apellido.trim(),
+        p_fecha_nacimiento: fechaNacimiento,
+        p_unidad_id: nueva.unidadId,
+        p_cargo_id: nueva.cargoId,
+      })
+      .single<FilaAsignacion>();
+    if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+    const asignacion = deFilaAsignacion(data);
+    return conAsignacion(cargos, asignacion, {
+      id: asignacion.personaId,
+      nombre: nombreCompleto({ nombre: nombre.trim(), apellido: apellido.trim() }),
+      condicion: 'visitante',
+      fotoUrl: null,
     });
   },
 
