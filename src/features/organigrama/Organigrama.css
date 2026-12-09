@@ -1,0 +1,640 @@
+/* Organigrama (#91): variant D of the prototype, navigator + chart. */
+
+/*
+ * The chart's own tokens; the rest come from src/index.css. Text greys keep 4.5:1.
+ * The loading and error states and the detail dialog render outside .org-page,
+ * so they get them too.
+ */
+.org-page,
+.org-state,
+.org-modal-fondo {
+  --org-text-muted: #475569;
+  --org-text-soft: #64748b;
+  --org-surface: #fff;
+  --org-surface-soft: #f1f5f9;
+  --org-surface-selected: #eff6ff;
+  --org-canvas-bg: #fafcff;
+  --org-dots: #d3dce8;
+  --org-edge: #cbd5e1;
+  --org-edge-archived: #94a3b8;
+  --org-minimap-node: #9db8e0;
+  --org-minimap-mask: rgba(241, 245, 249, 0.75);
+  --org-focus-ring: rgba(27, 92, 182, 0.18);
+  --org-error-text: #b91c1c; /* --danger is too light for text on white */
+  --org-tono-1: #b45309;
+  --org-tono-2: #7c3aed;
+  --org-tono-3: #0f766e;
+  --org-tono-4: #be185d;
+}
+
+.org-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.org-head h1 {
+  margin: 0;
+  font-family: var(--font-headings);
+  font-size: 1.6rem;
+  color: var(--neutral-dark);
+}
+
+.org-head p {
+  margin: 4px 0 0;
+  color: var(--org-text-soft);
+}
+
+/* Fits the screen below the app header and the module tabs. */
+.org-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 330px) 1fr;
+  gap: 16px;
+  height: calc(100vh - 360px);
+  min-height: 460px;
+}
+
+/* ---------- navigator ---------- */
+
+.org-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.org-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 10px;
+  background: var(--org-surface-soft);
+  border-radius: 999px;
+}
+
+.org-tabs button {
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--org-text-muted);
+  cursor: pointer;
+}
+
+.org-tabs button.is-on {
+  background: var(--org-surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.org-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.org-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--org-text-soft);
+}
+
+.org-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--org-focus-ring);
+}
+
+.org-search input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  background: transparent;
+}
+
+.org-tree,
+.org-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.org-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.org-empty {
+  font-size: 13px;
+  color: var(--org-text-soft);
+}
+
+.org-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding-right: 6px;
+  border-radius: 8px;
+}
+
+.org-row:hover {
+  background: var(--org-surface-soft);
+}
+
+.org-row.is-selected {
+  background: var(--org-surface-selected);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* Archived: muted colours and italics instead of opacity, so text keeps its contrast. */
+.org-row.is-archived .org-row-name {
+  color: var(--org-text-muted);
+  font-style: italic;
+}
+
+.org-row-chev,
+.org-row-chev-spacer {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.org-row-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--org-text-soft);
+  cursor: pointer;
+}
+
+.org-row-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.org-row-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-dark);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.org-row-meta {
+  font-size: 12px;
+  color: var(--org-text-soft);
+}
+
+.org-row-chev:focus-visible,
+.org-row-main:focus-visible,
+.org-tabs button:focus-visible,
+.org-zoom button:focus-visible,
+.org-box-main:focus-visible,
+.org-box-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ---------- chart ---------- */
+
+.org-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.org-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.org-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--org-text-muted);
+}
+
+.org-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--org-surface);
+  font-size: 12px;
+  color: var(--org-text-muted);
+}
+
+.org-zoom button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.org-zoom button:hover {
+  background: var(--org-surface-soft);
+}
+
+.org-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--org-canvas-bg);
+}
+
+.org-canvas .react-flow__pane {
+  cursor: grab;
+}
+
+.org-canvas .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.org-hint {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 6;
+  padding: 3px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  color: var(--org-text-soft);
+  pointer-events: none;
+}
+
+.org-minimap {
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+/* Boxes have the fixed size declared in orgLayout.ts (NODE_W, ROOT_W, NODE_H). */
+.org-box {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border-color);
+  border-top: 4px solid var(--org-tono-1);
+  border-radius: 12px;
+  background: var(--org-surface);
+  box-shadow: var(--shadow-md);
+}
+
+/* Colour by the Tipo's place in the catalogue (tonoClase in chartUi.ts). */
+.org-box--raiz {
+  border-top-color: var(--primary);
+}
+
+.org-box--tono-2 {
+  border-top-color: var(--org-tono-2);
+}
+
+.org-box--tono-3 {
+  border-top-color: var(--org-tono-3);
+}
+
+.org-box--tono-4 {
+  border-top-color: var(--org-tono-4);
+}
+
+/* Archived: dashed and striped, with muted text instead of opacity. */
+.org-box.is-archived {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--org-surface),
+    var(--org-surface) 8px,
+    var(--org-surface-soft) 8px,
+    var(--org-surface-soft) 16px
+  );
+  border-style: dashed;
+  border-top-color: var(--org-edge-archived);
+  box-shadow: none;
+}
+
+.org-box.is-archived .org-box-name {
+  color: var(--org-text-muted);
+  font-style: italic;
+}
+
+.org-box.is-archived .org-box-type {
+  color: var(--org-text-muted);
+}
+
+.org-box.is-focus {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.org-box-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 10px 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.org-box-main:hover {
+  background: var(--neutral-light);
+}
+
+.org-box-type {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--org-text-soft);
+}
+
+.org-box-name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--neutral-dark);
+}
+
+.org-box-toggle {
+  position: absolute;
+  bottom: -12px;
+  left: 50%;
+  z-index: 2;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--org-edge);
+  border-radius: 999px;
+  background: var(--org-surface);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--org-text-muted);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+.org-box-toggle:hover {
+  background: var(--org-surface-soft);
+}
+
+.org-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- states ---------- */
+
+.org-state {
+  padding: 2rem;
+  text-align: center;
+  color: var(--org-text-muted);
+}
+
+.org-state--error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--org-error-text);
+}
+
+/* Under 900 px: the same chart, without navigator or mini map (#106 brings «Por niveles»). */
+@media (max-width: 899px) {
+  .org-body {
+    grid-template-columns: 1fr;
+    height: calc(100vh - 400px);
+    min-height: 420px;
+  }
+
+  .org-side,
+  .org-minimap {
+    display: none;
+  }
+}
+
+/* ── Detalle de Unidad (#93): a modal over the Organigrama ─────────────── */
+.org-modal-fondo {
+  position: fixed;
+  inset: 0;
+  /* Above the app's sidebar (2001): the dialog covers the whole page. */
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.org-modal {
+  width: min(560px, 100%);
+  max-height: min(85vh, 720px);
+  overflow-y: auto;
+  background: var(--org-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  color: var(--neutral-dark);
+}
+
+.org-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.25rem 0.75rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.org-modal-head h2 {
+  margin: 0.15rem 0 0;
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+
+.org-modal-head h2:focus {
+  outline: none;
+}
+
+.org-modal-head h2:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.org-modal-tipo {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--org-text-muted);
+}
+
+.org-modal-cerrar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--org-text-muted);
+  cursor: pointer;
+}
+
+.org-modal-cerrar:hover {
+  background: var(--org-surface-soft);
+}
+
+.org-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.org-modal-body h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.org-modal-ruta ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-modal-ruta li + li::before {
+  content: '›';
+  margin-right: 0.25rem;
+  color: var(--org-text-soft);
+}
+
+.org-modal-ruta > span {
+  font-size: 0.85rem;
+  color: var(--org-text-muted);
+}
+
+.org-modal-enlace {
+  /* A 44 px touch target, as the other controls of the dialog. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.org-modal-subunidades {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-modal-subunidades li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.org-modal-nota {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--org-text-muted);
+}
+
+.org-modal-aviso {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--org-surface-selected);
+  font-size: 0.85rem;
+}
+
+.org-modal-error {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--org-error-text);
+}
+
+.org-modal-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.org-modal-form .app-input {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.org-modal-form .form-label {
+  margin-bottom: -0.5rem;
+}

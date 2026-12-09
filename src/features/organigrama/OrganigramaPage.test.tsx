@@ -1,0 +1,436 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as AuthContextModule from '../../context/AuthContext';
+import { organizacionApi } from '../../services/organizacion';
+
+vi.mock('../../supabaseConfig', () => ({
+  supabaseConfig: {
+    url: 'https://placeholder-url.supabase.co',
+    anonKey: 'placeholder-anon-key',
+    isSimulationMode: true,
+  },
+}));
+vi.mock('../../supabaseClient', () => ({ supabase: {} }));
+vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
+
+import { OrganigramaPage } from './OrganigramaPage';
+
+// React Flow measures the DOM; jsdom does not. Shims from React Flow's testing guide, with
+// a realistic canvas size: with 1 × 1 the mini map computes NaN and loops.
+beforeAll(() => {
+  class ResizeObserverShim {
+    private readonly callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe(target: Element) {
+      this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  class DOMMatrixReadOnlyShim {
+    m22: number;
+    constructor(transform?: string) {
+      const scale = transform?.match(/scale\(([1-9.])\)/)?.[1];
+      this.m22 = scale !== undefined ? Number(scale) : 1;
+    }
+  }
+  vi.stubGlobal('ResizeObserver', ResizeObserverShim);
+  // d3's animated zoom yields NaN in jsdom; the chart honours reduced motion, so ask for it.
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+  vi.stubGlobal('DOMMatrixReadOnly', DOMMatrixReadOnlyShim);
+  const width = { get: (el: HTMLElement) => parseFloat(el.style.width) || 1000 };
+  const height = { get: (el: HTMLElement) => parseFloat(el.style.height) || 600 };
+  Object.defineProperties(HTMLElement.prototype, {
+    offsetHeight: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return height.get(this);
+      },
+    },
+    offsetWidth: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return width.get(this);
+      },
+    },
+    clientHeight: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return height.get(this);
+      },
+    },
+    clientWidth: {
+      configurable: true,
+      get(this: HTMLElement) {
+        return width.get(this);
+      },
+    },
+  });
+});
+
+function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] = ['pastor']) {
+  vi.mocked(AuthContextModule.useAuth).mockReturnValue({
+    profile: { id: 'u-1', rol: roles[0], roles },
+    activeOng: { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel', tipo_organizacion },
+  } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
+}
+
+const chart = () => screen.getByRole('region', { name: 'Organigrama' });
+const navigator = () => screen.getByRole('complementary', { name: 'Navegador del Organigrama' });
+/** A box of the chart by the Unidad's name («Coro, Ministerio»), not its +N / − toggle. */
+const boxName = (nombre: string) => new RegExp(`^${nombre},`);
+// React Flow draws the boxes a moment after the page, so the chart is always awaited.
+const findBox = (nombre: string) => within(chart()).findByRole('button', { name: boxName(nombre) });
+const expectNoBox = (nombre: string) =>
+  waitFor(() =>
+    expect(within(chart()).queryByRole('button', { name: boxName(nombre) })).toBeNull(),
+  );
+
+async function openOrganigrama() {
+  render(<OrganigramaPage />);
+  await screen.findByRole('heading', { name: 'Estructura y Ministerios' });
+  await findBox('Iglesia Bautista Emanuel');
+}
+
+describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    inOrganization('ekklesia');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('opens on the root and its first level, in the navigator and in the chart', async () => {
+    await openOrganigrama();
+
+    expect(screen.getByText('Organigrama de Iglesia Bautista Emanuel')).toBeInTheDocument();
+    expect(
+      within(navigator()).getByRole('button', { name: 'Iglesia Bautista Emanuel, Iglesia' }),
+    ).toBeInTheDocument();
+    expect(await findBox('Iglesia Bautista Emanuel')).toHaveAccessibleName(
+      'Iglesia Bautista Emanuel, Iglesia',
+    );
+    expect(await findBox('Ministerio de Jóvenes')).toBeInTheDocument();
+    expect(await findBox('Consejo de Ancianos')).toBeInTheDocument();
+    await expectNoBox('Adolescentes');
+  });
+
+  it('expands and collapses a branch from its box', async () => {
+    await openOrganigrama();
+
+    fireEvent.click(
+      await within(chart()).findByRole('button', {
+        name: 'Mostrar 2 sub-unidades de Ministerio de Jóvenes',
+      }),
+    );
+    expect(await findBox('Adolescentes')).toBeInTheDocument();
+    expect(await findBox('Jóvenes Adultos')).toBeInTheDocument();
+
+    fireEvent.click(
+      within(chart()).getByRole('button', {
+        name: 'Ocultar las sub-unidades de Ministerio de Jóvenes',
+      }),
+    );
+    await expectNoBox('Adolescentes');
+  });
+
+  it('picking a Unidad in the navigator opens its path in the chart and focuses it', async () => {
+    await openOrganigrama();
+
+    fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' }), {
+      target: { value: 'discipulado' },
+    });
+    fireEvent.click(
+      within(navigator()).getByRole('button', { name: 'Discipulado de Adolescentes, Ministerio' }),
+    );
+
+    expect(await findBox('Discipulado de Adolescentes')).toHaveAttribute('aria-pressed', 'true');
+    expect(await findBox('Adolescentes')).toBeInTheDocument();
+  });
+
+  it('while searching, shows every match with its path and nothing to fold', async () => {
+    await openOrganigrama();
+
+    fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' }), {
+      target: { value: 'discipulado' },
+    });
+
+    expect(
+      within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
+    ).toBeInTheDocument();
+    expect(
+      within(navigator()).queryByRole('button', { name: /^(Expandir|Contraer) / }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(navigator()).queryByRole('button', { name: 'Coro, Ministerio' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('a click on a box focuses it and opens the detail of its Unidad, read only for a Pastor', async () => {
+    await openOrganigrama();
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    jovenes.focus();
+
+    fireEvent.click(jovenes);
+
+    expect(jovenes).toHaveAttribute('aria-pressed', 'true');
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    expect(within(detalle).getByText('Ministerio', { selector: '.org-modal-tipo' })).toBeVisible();
+    expect(
+      within(within(detalle).getByRole('navigation', { name: 'Ruta desde la raíz' })).getByRole(
+        'button',
+        { name: 'Iglesia Bautista Emanuel' },
+      ),
+    ).toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Jóvenes Adultos' })).toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
+    ).not.toBeInTheDocument();
+    expect(within(detalle).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
+
+    // A sub-Unidad is a link to its own detail.
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Adolescentes' }));
+    const adolescentes = await screen.findByRole('dialog', { name: 'Adolescentes' });
+    expect(within(adolescentes).getByRole('heading', { name: 'Adolescentes' })).toHaveFocus();
+    expect(
+      within(adolescentes).getByRole('button', { name: 'Ministerio de Jóvenes' }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(jovenes).toHaveFocus();
+  });
+
+  it('a click in the navigator opens the detail too', async () => {
+    await openOrganigrama();
+
+    fireEvent.click(
+      within(navigator()).getByRole('button', { name: 'Comité de Finanzas, Comité' }),
+    );
+
+    expect(await screen.findByRole('dialog', { name: 'Comité de Finanzas' })).toBeInTheDocument();
+  });
+
+  it('the Secretario adds a sub-Unidad and the chart shows it at once', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+    fireEvent.click(await findBox('Ministerio de Alabanza'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Alabanza' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const form = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+    expect(within(form).getByLabelText('Nombre')).toHaveFocus();
+    fireEvent.change(within(form).getByLabelText('Nombre'), { target: { value: 'Danza' } });
+    expect(within(form).getByLabelText('Tipo de unidad')).toHaveValue('demo-tipo-ministerio');
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Sub-Unidad «Danza» agregada.',
+    );
+    expect(within(detalle).getByRole('button', { name: 'Danza' })).toBeInTheDocument();
+    expect(await findBox('Danza')).toHaveAccessibleName('Danza, Ministerio');
+  });
+
+  it('the Administrador renames a Unidad and changes its Tipo; the root keeps its name', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    await openOrganigrama();
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    const raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Agregar sub-Unidad' })).toBeInTheDocument();
+    expect(within(raiz).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
+    expect(within(raiz).queryByRole('button', { name: 'Cambiar Tipo' })).not.toBeInTheDocument();
+    expect(within(raiz).getByText(/La raíz lleva el nombre de la Iglesia/)).toBeInTheDocument();
+
+    fireEvent.click(within(raiz).getByRole('button', { name: 'Comité de Finanzas' }));
+    const comite = await screen.findByRole('dialog', { name: 'Comité de Finanzas' });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.change(within(comite).getByLabelText('Nombre'), {
+      target: { value: 'Comité de Mayordomía' },
+    });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Guardar nombre' }));
+
+    expect(await within(comite).findByRole('status')).toHaveTextContent(
+      'Unidad renombrada: «Comité de Mayordomía».',
+    );
+    expect(
+      within(comite).getByRole('heading', { name: 'Comité de Mayordomía' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(comite).getByRole('button', { name: 'Cambiar Tipo' }));
+    fireEvent.change(within(comite).getByLabelText('Tipo de unidad'), {
+      target: { value: 'demo-tipo-ministerio' },
+    });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Guardar Tipo' }));
+
+    expect(await within(comite).findByRole('status')).toHaveTextContent(
+      'Comité de Mayordomía ahora es Ministerio.',
+    );
+    expect(await findBox('Comité de Mayordomía')).toHaveAccessibleName(
+      'Comité de Mayordomía, Ministerio',
+    );
+  });
+
+  it('lists the archived sub-Unidades only with «Archivadas»', async () => {
+    await openOrganigrama();
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    let raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Consejo de Ancianos' })).toBeInTheDocument();
+    expect(
+      within(raiz).queryByRole('button', { name: 'Comité Pro-Templo' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(raiz).getByRole('button', { name: 'Cerrar' }));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Comité Pro-Templo' })).toBeInTheDocument();
+  });
+
+  it('an archived Unidad admits no new sub-Unidades, but is still renamed', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    await openOrganigrama();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+
+    fireEvent.click(await findBox('Comité Pro-Templo'));
+
+    const detalle = await screen.findByRole('dialog', { name: 'Comité Pro-Templo' });
+    expect(
+      within(detalle).getByText('Unidad archivada: no admite sub-Unidades nuevas.'),
+    ).toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
+    ).not.toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.change(within(detalle).getByLabelText('Nombre'), {
+      target: { value: 'Comité Pro-Templo (2019)' },
+    });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Unidad renombrada: «Comité Pro-Templo (2019)».',
+    );
+  });
+
+  it('Escape leaves a step for the detail, and nothing closes the dialog while saving', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    let terminar: () => void = () => undefined;
+    vi.spyOn(organizacionApi, 'renombrar').mockImplementation(
+      (_iglesia, org) =>
+        new Promise((resolve) => {
+          terminar = () => resolve(org);
+        }),
+    );
+    await openOrganigrama();
+    fireEvent.click(await findBox('Comité de Finanzas'));
+    const detalle = await screen.findByRole('dialog', { name: 'Comité de Finanzas' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(detalle).queryByRole('form')).not.toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Renombrar' })).toBeInTheDocument();
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
+    expect(await within(detalle).findByRole('button', { name: 'Guardando…' })).toBeDisabled();
+    expect(within(detalle).getByRole('button', { name: 'Cerrar' })).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Comité de Finanzas' })).toBeInTheDocument();
+
+    terminar();
+    expect(await within(detalle).findByRole('status')).toHaveTextContent('Unidad renombrada');
+    expect(within(detalle).getByRole('button', { name: 'Cerrar' })).toBeEnabled();
+  });
+
+  it('says why a change was not saved, and keeps the form', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    vi.spyOn(organizacionApi, 'agregarSubunidad').mockRejectedValueOnce(
+      new Error('Una Unidad archivada no admite sub-Unidades nuevas.'),
+    );
+    await openOrganigrama();
+    fireEvent.click(await findBox('Ministerio de Niños'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Niños' });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const form = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent('Escribe el nombre de la Unidad.');
+
+    fireEvent.change(within(form).getByLabelText('Nombre'), { target: { value: 'Cuna 2' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Una Unidad archivada no admite sub-Unidades nuevas.',
+    );
+    expect(within(form).getByLabelText('Nombre')).toHaveValue('Cuna 2');
+  });
+
+  it('shows the archived Unidades only with «Archivadas»', async () => {
+    await openOrganigrama();
+    await expectNoBox('Comité Pro-Templo');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+
+    const archivada = await findBox('Comité Pro-Templo');
+    expect(archivada).toHaveAccessibleName('Comité Pro-Templo, Comité, archivada');
+    expect(archivada.closest('.org-box')).toHaveClass('is-archived');
+    expect(
+      within(navigator()).getByRole('button', { name: 'Comité Pro-Templo, Comité, archivada' }),
+    ).toBeInTheDocument();
+  });
+
+  it('expands every branch and collapses back to the first level', async () => {
+    await openOrganigrama();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir todo' }));
+    expect(await findBox('Discipulado de Adolescentes')).toBeInTheDocument();
+    expect(await findBox('Misiones')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Contraer' }));
+    await expectNoBox('Misiones');
+    expect(await findBox('Ministerio de Evangelismo')).toBeInTheDocument();
+  });
+
+  it('says so when the Organigrama cannot be loaded, and retries', async () => {
+    const cargar = vi
+      .spyOn(organizacionApi, 'cargar')
+      .mockRejectedValueOnce(new Error('No se pudo cargar el Organigrama: sin red'));
+
+    render(<OrganigramaPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Estructura y Ministerios' }),
+    ).toBeInTheDocument();
+    expect(cargar).toHaveBeenCalledTimes(2);
+  });
+
+  it('is only for Iglesias', () => {
+    inOrganization('ong');
+
+    render(<OrganigramaPage />);
+
+    expect(
+      screen.getByText('El Organigrama está disponible para las Iglesias.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Organigrama' })).not.toBeInTheDocument();
+  });
+});
