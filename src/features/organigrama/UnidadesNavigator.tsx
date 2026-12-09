@@ -35,6 +35,11 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const resumenId = useId();
+  /** « · 4 Personas», when the Usuario sees them. */
+  const personasDe = (unidadId: string) => {
+    const cuantas = cargos?.personasConCargo(unidadId);
+    return cuantas === undefined || cuantas === null ? '' : ` · ${textoPersonas(cuantas)}`;
+  };
   const q = query.trim().toLocaleLowerCase('es');
   // While searching, every match shows its path, so branches cannot be folded.
   const searching = q.length > 0;
@@ -79,7 +84,7 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
             <span className="org-row-name">{u.nombre}</span>
             <span className="org-row-meta">
               {tipoMeta(org.tipoNombre(u), u.archivada)}
-              {cargos && ` · ${textoPersonas(cargos.personasConCargo(u.id))}`}
+              {personasDe(u.id)}
             </span>
             {cargos && (
               <span id={`${resumenId}-${u.id}`} className="org-sr">

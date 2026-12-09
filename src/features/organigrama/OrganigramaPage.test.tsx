@@ -573,7 +573,8 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
 
     const jovenes = await findBox('Ministerio de Jóvenes');
     expect(jovenes).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz. 4 Personas.');
-    expect(jovenes).toHaveTextContent('Andrés Rojas, Carmen Díaz');
+    expect(jovenes).toHaveTextContent('Andrés Rojas');
+    expect(jovenes).toHaveTextContent('Carmen Díaz');
     expect(jovenes).toHaveTextContent('4 Personas');
     expect(await findBox('Consejo de Diáconos')).toHaveAccessibleDescription(
       'Sin líder. 1 Persona.',
@@ -584,6 +585,37 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
     expect(
       within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
     ).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz. 4 Personas.');
+    expect(within(navigator()).getByText('Ministerio · 4 Personas')).toBeInTheDocument();
+  });
+
+  it('a box with more than two leaders names two and shows «+N»', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    const iglesia = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
+    const [org, cargos, [pedro]] = await Promise.all([
+      organizacionApi.cargar(iglesia),
+      cargosApi.cargar(iglesia, { roles: ['secretario'] }),
+      cargosApi.buscarPersonas(iglesia, 'salazar'),
+    ]);
+    await cargosApi.asignar(
+      iglesia,
+      org,
+      cargos,
+      { persona: pedro, unidadId: 'demo-u-jovenes', cargoId: 'demo-cargo-lider' },
+      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+    );
+
+    await openOrganigrama();
+
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    // What the box shows; the summary for a screen reader names every leader.
+    const visibles = jovenes.querySelector('.org-box-lideres');
+    expect(visibles).toHaveTextContent('Andrés Rojas');
+    expect(visibles).toHaveTextContent('Pedro Salazar');
+    expect(visibles).not.toHaveTextContent('Carmen Díaz');
+    expect(visibles).toHaveTextContent('+1');
+    expect(jovenes).toHaveAccessibleDescription(
+      'Líderes: Andrés Rojas, Pedro Salazar, Carmen Díaz. 5 Personas.',
+    );
   });
 
   it('the detail lists the leaders, the integrantes with their Cargo and Condición, and the history', async () => {
@@ -611,28 +643,30 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['ARAndrés RojasLíder', 'CDCarmen DíazColíder']);
-    const integrantes = within(jovenes).getByRole('region', { name: 'Integrantes · 4' });
+    const integrantes = within(jovenes).getByRole('region', { name: 'Integrantes (4)' });
     expect(within(integrantes).getByText('Javier Torres').closest('li')).toHaveTextContent(
       'Javier TorresMiembroVisitante',
     );
     expect(await within(jovenes).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
   });
 
-  it('for a Pastor, the Unidades are outside the Alcance: leaders yes, integrantes no', async () => {
+  it('until the Alcance, a Pastor sees the leaders but not the integrantes', async () => {
     inOrganization('ekklesia', ['pastor']);
     await openOrganigrama();
 
     const jovenes = await findBox('Ministerio de Jóvenes');
-    expect(jovenes).toHaveAccessibleDescription(
-      'Líderes: Andrés Rojas, Carmen Díaz. Fuera de tu Alcance.',
-    );
-    expect(jovenes.closest('.org-box')).toHaveClass('is-fuera');
+    expect(jovenes).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz.');
+    expect(jovenes).toHaveTextContent('Carmen Díaz');
+    expect(jovenes).not.toHaveTextContent('Personas');
+    expect(
+      within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
+    ).not.toHaveTextContent('Personas');
 
     fireEvent.click(jovenes);
     const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
     expect(
       within(detalle).getByText(
-        'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.',
+        'Por ahora solo Administración, Secretaría, Tesorería y Auditoría ven los integrantes y el historial de las Unidades. Tú ves su estructura y sus líderes.',
       ),
     ).toBeInTheDocument();
     expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(

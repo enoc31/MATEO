@@ -99,6 +99,10 @@ export interface CargosDeIglesia {
   readonly catalogo: readonly Cargo[];
   cargo(id: string): Cargo | undefined;
   persona(id: string): PersonaCargo | undefined;
+  /** The Persona's name, also when the Usuario cannot read it. */
+  nombreDePersona(personaId: string): string;
+  /** The Cargo's name, also when it is not in the catalog. */
+  nombreDeCargo(cargoId: string): string;
   /** The active Cargos de liderazgo of the Unidad, by Cargo and name. Every Usuario reads them. */
   lideres(unidadId: string): Asignacion[];
   /** Every active Cargo of the Unidad this Usuario may read, by Cargo and name. */
@@ -155,6 +159,8 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     catalogo,
     cargo: (id) => cargoPorId.get(id),
     persona: (id) => personaPorId.get(id),
+    nombreDePersona: (id) => personaPorId.get(id)?.nombre ?? PERSONA_SIN_NOMBRE,
+    nombreDeCargo: (id) => cargoPorId.get(id)?.nombre ?? 'Cargo',
     lideres: (unidadId) =>
       integrantes(unidadId).filter((a) => cargoPorId.get(a.cargoId)?.liderazgo),
     integrantes,
@@ -236,7 +242,7 @@ const nombreCompleto = (p: { nombre: string; apellido: string }) =>
   `${p.nombre} ${p.apellido}`.trim();
 
 /** How a Persona the Usuario cannot read is named. */
-export const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
+const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
 /** The message for a refused write of a Cargo. */
 function mensajeDeEscritura(error: { code?: string; message?: string; hint?: string | null }) {

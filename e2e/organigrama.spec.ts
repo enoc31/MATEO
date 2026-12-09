@@ -27,6 +27,13 @@ async function center(locator: Locator): Promise<{ x: number; y: number }> {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
+/** A point near the top of an element: the part of a box in the first row that is on screen. */
+async function nearTop(locator: Locator): Promise<{ x: number; y: number }> {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error('The element is not on screen');
+  return { x: b.x + b.width / 2, y: b.y + 16 };
+}
+
 /** Every box is fully inside the canvas; retried while the view animates. */
 async function expectInsideCanvas(page: Page, boxes: Locator) {
   await expect(async () => {
@@ -142,7 +149,7 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
     }) => {
       const jovenes = box(page, 'Ministerio de Jóvenes');
       const before = await viewport(page);
-      const start = await center(jovenes);
+      const start = await nearTop(jovenes);
 
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();

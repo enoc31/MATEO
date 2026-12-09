@@ -1,26 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
 import type { CargoEnHistorial, CargosDeIglesia } from '../../services/cargos';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
-import { Avatar } from './Avatares';
-import { FUERA_DEL_ALCANCE, fechaCorta, nombreDePersona } from './cargosTexto';
+import { formatDateForFrontEnd } from '../../utils/formatters';
+import { AvatarDePersona } from './Avatares';
+import { INTEGRANTES_RESERVADOS } from './cargosTexto';
+
+/** The Cargos on screen (#96): what the Usuario reads, and a Unidad's history on demand. */
+export interface CargosEnPantalla {
+  datos: CargosDeIglesia;
+  historial(unidadId: string): Promise<CargoEnHistorial[]>;
+}
 
 interface CargosDeUnidadProps {
-  cargos: CargosDeIglesia;
+  cargos: CargosEnPantalla;
   unidadId: string;
   /** Prefix for the ids of the section titles. */
   idBase: string;
-  cargarHistorial: (unidadId: string) => Promise<CargoEnHistorial[]>;
 }
 
 /**
  * The Cargos in the detail of a Unidad (#96): its leaders for everyone; its
- * integrantes and its history only inside the Usuario's Alcance.
+ * integrantes and its history for whoever reads every Cargo.
  */
-export function CargosDeUnidad({ cargos, unidadId, idBase, cargarHistorial }: CargosDeUnidadProps) {
-  const lideres = cargos.lideres(unidadId);
-  const personas = cargos.personasConCargo(unidadId);
-  const nombreDeCargo = (cargoId: string) => cargos.cargo(cargoId)?.nombre ?? 'Cargo';
+export function CargosDeUnidad({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
+  const { datos } = cargos;
+  const lideres = datos.lideres(unidadId);
+  const personas = datos.personasConCargo(unidadId);
 
   return (
     <>
@@ -32,12 +38,9 @@ export function CargosDeUnidad({ cargos, unidadId, idBase, cargarHistorial }: Ca
           <ul className="org-modal-personas">
             {lideres.map((a) => (
               <li key={a.id}>
-                <Avatar
-                  nombre={nombreDePersona(cargos, a.personaId)}
-                  fotoUrl={cargos.persona(a.personaId)?.fotoUrl ?? null}
-                />
-                <span className="org-modal-persona">{nombreDePersona(cargos, a.personaId)}</span>
-                <span className="org-modal-nota">{nombreDeCargo(a.cargoId)}</span>
+                <AvatarDePersona cargos={datos} personaId={a.personaId} />
+                <span className="org-modal-persona">{datos.nombreDePersona(a.personaId)}</span>
+                <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
               </li>
             ))}
           </ul>
@@ -47,32 +50,27 @@ export function CargosDeUnidad({ cargos, unidadId, idBase, cargarHistorial }: Ca
       {personas === null ? (
         <p className="org-modal-candado">
           <Lock size={16} aria-hidden="true" />
-          {FUERA_DEL_ALCANCE}
+          {INTEGRANTES_RESERVADOS}
         </p>
       ) : (
         <>
           <section aria-labelledby={`${idBase}-integrantes`}>
-            <h3 id={`${idBase}-integrantes`}>Integrantes · {personas}</h3>
+            <h3 id={`${idBase}-integrantes`}>Integrantes ({personas})</h3>
             {personas === 0 ? (
               <p className="org-modal-nota">Nadie tiene un Cargo en esta Unidad.</p>
             ) : (
               <ul className="org-modal-personas">
-                {cargos.integrantes(unidadId).map((a) => {
-                  const persona = cargos.persona(a.personaId);
+                {datos.integrantes(unidadId).map((a) => {
+                  const condicion = datos.persona(a.personaId)?.condicion;
                   return (
                     <li key={a.id}>
-                      <Avatar
-                        nombre={nombreDePersona(cargos, a.personaId)}
-                        fotoUrl={persona?.fotoUrl ?? null}
-                      />
+                      <AvatarDePersona cargos={datos} personaId={a.personaId} />
                       <span className="org-modal-persona">
-                        {nombreDePersona(cargos, a.personaId)}
+                        {datos.nombreDePersona(a.personaId)}
                       </span>
-                      <span className="org-modal-nota">{nombreDeCargo(a.cargoId)}</span>
-                      {persona && (
-                        <span className="org-condicion">
-                          {CONDICION_ETIQUETA[persona.condicion]}
-                        </span>
+                      <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
+                      {condicion && (
+                        <span className="org-condicion">{CONDICION_ETIQUETA[condicion]}</span>
                       )}
                     </li>
                   );
@@ -80,12 +78,7 @@ export function CargosDeUnidad({ cargos, unidadId, idBase, cargarHistorial }: Ca
               </ul>
             )}
           </section>
-          <HistorialDeCargos
-            cargos={cargos}
-            unidadId={unidadId}
-            idBase={idBase}
-            cargarHistorial={cargarHistorial}
-          />
+          <HistorialDeCargos cargos={cargos} unidadId={unidadId} idBase={idBase} />
         </>
       )}
     </>
@@ -95,85 +88,92 @@ export function CargosDeUnidad({ cargos, unidadId, idBase, cargarHistorial }: Ca
 type Lectura =
   { estado: 'listo'; lineas: CargoEnHistorial[] } | { estado: 'error'; mensaje: string };
 
+/** What the history was read for: another Unidad, new Cargos or a retry read it again. */
+interface Pedido {
+  unidadId: string;
+  datos: CargosDeIglesia;
+  historial: CargosEnPantalla['historial'];
+  intento: number;
+}
+
 /** Who served in the Unidad and when: active first, then the newest. */
-function HistorialDeCargos({ cargos, unidadId, idBase, cargarHistorial }: CargosDeUnidadProps) {
-  // Keyed by what was read, so another Unidad or new Cargos show as loading.
-  const [lectura, setLectura] = useState<{ de: unknown[]; lectura: Lectura } | null>(null);
+function HistorialDeCargos({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
   const [intento, setIntento] = useState(0);
-  const clave = [unidadId, cargos, intento];
-  const actual = lectura && lectura.de.every((v, i) => v === clave[i]) ? lectura.lectura : null;
+  const { datos, historial } = cargos;
+  const pedido = useMemo<Pedido>(
+    () => ({ unidadId, datos, historial, intento }),
+    [unidadId, datos, historial, intento],
+  );
+  const [leido, setLeido] = useState<{ pedido: Pedido; lectura: Lectura } | null>(null);
+  // Until the history of this request arrives, it is loading.
+  const lectura = leido?.pedido === pedido ? leido.lectura : null;
 
   useEffect(() => {
     let vigente = true;
-    const de = [unidadId, cargos, intento];
-    cargarHistorial(unidadId).then(
+    pedido.historial(pedido.unidadId).then(
       (lineas) => {
-        if (vigente) setLectura({ de, lectura: { estado: 'listo', lineas } });
+        if (vigente) setLeido({ pedido, lectura: { estado: 'listo', lineas } });
       },
       (error: unknown) => {
-        console.warn('Could not load the history of Cargos:', error);
+        console.warn('No se pudo cargar el historial de Cargos:', error);
         if (vigente) {
-          setLectura({
-            de,
-            lectura: {
-              estado: 'error',
-              mensaje:
-                error instanceof Error
-                  ? error.message
-                  : 'No se pudo cargar el historial de Cargos de la Unidad.',
-            },
-          });
+          const mensaje =
+            error instanceof Error
+              ? error.message
+              : 'No se pudo cargar el historial de Cargos de la Unidad.';
+          setLeido({ pedido, lectura: { estado: 'error', mensaje } });
         }
       },
     );
     return () => {
       vigente = false;
     };
-  }, [unidadId, cargos, intento, cargarHistorial]);
-
-  const nombreDeCargo = (cargoId: string) => cargos.cargo(cargoId)?.nombre ?? 'Cargo';
+  }, [pedido]);
 
   return (
     <section aria-labelledby={`${idBase}-historial`}>
       <h3 id={`${idBase}-historial`}>Historial de Cargos</h3>
-      {actual === null && (
+      {lectura === null && (
         <p className="org-modal-nota" role="status">
           Cargando el historial…
         </p>
       )}
-      {actual?.estado === 'error' && (
+      {lectura?.estado === 'error' && (
         <div className="org-modal-error" role="alert">
-          <p>{actual.mensaje}</p>
+          <p>{lectura.mensaje}</p>
           <button type="button" className="btn btn-outline" onClick={() => setIntento(intento + 1)}>
             Reintentar
           </button>
         </div>
       )}
-      {actual?.estado === 'listo' &&
-        (actual.lineas.length === 0 ? (
+      {lectura?.estado === 'listo' &&
+        (lectura.lineas.length === 0 ? (
           <p className="org-modal-nota">Esta Unidad todavía no ha tenido Cargos.</p>
         ) : (
           <ol className="org-modal-historial">
-            {actual.lineas.map((linea) => (
-              <li key={linea.id}>
-                <span className="org-modal-persona">
-                  {linea.personaNombre} · {nombreDeCargo(linea.cargoId)}
-                </span>
-                <span className="org-modal-nota">
-                  {linea.hasta === null
-                    ? `Desde el ${fechaCorta(linea.desde)} · activo`
-                    : `Del ${fechaCorta(linea.desde)} al ${fechaCorta(linea.hasta)}`}
-                </span>
-                <span className="org-modal-nota">{autores(linea)}</span>
-              </li>
-            ))}
+            {lectura.lineas.map((linea) => {
+              const quienes = autores(linea);
+              return (
+                <li key={linea.id}>
+                  <span className="org-modal-persona">
+                    {linea.personaNombre} · {datos.nombreDeCargo(linea.cargoId)}
+                  </span>
+                  <span className="org-modal-nota">
+                    {linea.hasta === null
+                      ? `Desde el ${formatDateForFrontEnd(linea.desde)} · activo`
+                      : `Del ${formatDateForFrontEnd(linea.desde)} al ${formatDateForFrontEnd(linea.hasta)}`}
+                  </span>
+                  {quienes && <span className="org-modal-nota">{quienes}</span>}
+                </li>
+              );
+            })}
           </ol>
         ))}
     </section>
   );
 }
 
-/** «Asignado por Marta Ruiz · terminado por Elena Mora». */
+/** «Asignado por Marta Ruiz · terminado por Elena Mora», or empty when no author is known. */
 function autores(linea: CargoEnHistorial): string {
   const texto = [
     linea.asignadoPor && `asignado por ${linea.asignadoPor}`,

@@ -719,13 +719,13 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: 2px solid var(--org-surface);
   border-radius: 50%;
   background: var(--org-surface-selected);
   color: var(--primary);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   object-fit: cover;
 }
@@ -742,14 +742,29 @@
   -webkit-box-orient: vertical;
 }
 
+/* «+2»: the leaders that do not fit. */
+.org-avatar--mas {
+  background: var(--org-surface-soft);
+  color: var(--org-text-muted);
+}
+
+/* One leader per line, so both names are read whole. */
 .org-box-lideres {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.org-box-lider {
   display: flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
 }
 
-.org-box-lideres-nombres {
+.org-box-lider-nombre {
   overflow: hidden;
   font-size: 12px;
   color: var(--neutral-dark);
@@ -757,17 +772,15 @@
   text-overflow: ellipsis;
 }
 
-.org-box-personas {
+.org-box-sin-lider {
   font-size: 12px;
+  font-style: italic;
   color: var(--org-text-soft);
 }
 
-/* Outside the Alcance: a dashed border, the number of Personas not shown. */
-.org-box.is-fuera {
-  border-right-style: dashed;
-  border-bottom-style: dashed;
-  border-left-style: dashed;
-  border-color: var(--org-edge-archived);
+.org-box-personas {
+  font-size: 12px;
+  color: var(--org-text-soft);
 }
 
 .org-row .org-avatares {

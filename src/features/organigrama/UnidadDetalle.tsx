@@ -13,8 +13,7 @@ import {
   type Organizacion,
   type Unidad,
 } from '../../services/organizacion';
-import type { CargoEnHistorial, CargosDeIglesia } from '../../services/cargos';
-import { CargosDeUnidad } from './CargosDeUnidad';
+import { CargosDeUnidad, type CargosEnPantalla } from './CargosDeUnidad';
 import { tipoMeta } from './chartUi';
 import { useDialogo } from './useDialogo';
 
@@ -43,8 +42,7 @@ interface UnidadDetalleProps {
   org: Organizacion;
   unidadId: string;
   /** The Cargos of the Iglesia (#96); null when they could not be read. */
-  cargos: CargosDeIglesia | null;
-  cargarHistorial: (unidadId: string) => Promise<CargoEnHistorial[]>;
+  cargos: CargosEnPantalla | null;
   /** Null for whoever only reads the Organigrama. */
   editor: EditorOrganigrama | null;
   /** The archived sub-Unidades are listed only with «Archivadas», as in the chart. */
@@ -62,7 +60,6 @@ export function UnidadDetalle({
   org,
   unidadId,
   cargos,
-  cargarHistorial,
   editor,
   mostrarArchivadas,
   onClose,
@@ -201,14 +198,7 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {cargos && (
-              <CargosDeUnidad
-                cargos={cargos}
-                unidadId={unidad.id}
-                idBase={tituloId}
-                cargarHistorial={cargarHistorial}
-              />
-            )}
+            {cargos && <CargosDeUnidad cargos={cargos} unidadId={unidad.id} idBase={tituloId} />}
 
             <section aria-labelledby={`${tituloId}-sub`}>
               <h3 id={`${tituloId}-sub`}>Sub-Unidades</h3>

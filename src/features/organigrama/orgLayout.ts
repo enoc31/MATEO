@@ -12,7 +12,7 @@ import type { Organizacion, Unidad } from '../../services/organizacion';
 
 export const NODE_W = 200;
 export const ROOT_W = 232;
-export const NODE_H = 148;
+export const NODE_H = 160;
 const GAP_X = 28;
 const GAP_Y = 64;
 

@@ -16,9 +16,9 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './Organigrama.css';
-import type { CargoEnHistorial, CargosDeIglesia } from '../../services/cargos';
 import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
+import type { CargosEnPantalla } from './CargosDeUnidad';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
@@ -97,10 +97,9 @@ interface OrganigramaViewProps {
   /** Why the Convención is missing when it could not be read, or null. */
   avisoConvencion: string | null;
   /** The Cargos of the Iglesia (#96); null when they could not be read. */
-  cargos: CargosDeIglesia | null;
+  cargos: CargosEnPantalla | null;
   /** Why the Cargos are missing when they could not be read, or null. */
   avisoCargos: string | null;
-  cargarHistorial: (unidadId: string) => Promise<CargoEnHistorial[]>;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
 }
@@ -111,7 +110,6 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   avisoConvencion,
   cargos,
   avisoCargos,
-  cargarHistorial,
   editor,
 }) => {
   const rf = useReactFlow<OrgNode, Edge>();
@@ -168,7 +166,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
   const chartUi: ChartUi = {
     org,
-    cargos,
+    cargos: cargos?.datos ?? null,
     focusUnit,
     expanded,
     showArchived,
@@ -215,7 +213,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
       <div className="org-body">
         <UnidadesNavigator
           org={org}
-          cargos={cargos}
+          cargos={cargos?.datos ?? null}
           expanded={expanded}
           showArchived={showArchived}
           focusUnit={focusUnit}
@@ -321,7 +319,6 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
           org={org}
           unidadId={detalle}
           cargos={cargos}
-          cargarHistorial={cargarHistorial}
           editor={editorQueExpande}
           mostrarArchivadas={showArchived}
           onClose={() => setDetalle(null)}
