@@ -4,7 +4,8 @@
 -- An Iglesia may rename any Rol de sistema (for example, Pastor as «Obispo»)
 -- without changing what the role can do. Each own label is one row per Iglesia
 -- and role; without a row the app shows the default label. ONGs have no such
--- option, and the platform role (super_admin) cannot be renamed.
+-- option: only the Roles de sistema of an Iglesia have labels (not the
+-- platform role, nor the roles of an ONG).
 --
 -- RLS: any Usuario of the Iglesia reads its labels; only its Administrador
 -- (Administrador de Iglesia or Administrador General) writes them. Every
@@ -18,13 +19,17 @@ CREATE TABLE public.etiquetas_rol_iglesia (
   ong_id UUID NOT NULL REFERENCES public.ongs(id) ON DELETE CASCADE,
   rol public.user_role NOT NULL,
   etiqueta TEXT NOT NULL,
-  actualizado_por UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
+  -- Set by trg_etiquetas_rol_iglesia_sellar, never by the client.
+  actualizado_por UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (ong_id, rol),
   CONSTRAINT etiquetas_rol_iglesia_etiqueta_valida
     CHECK (btrim(etiqueta) <> '' AND char_length(etiqueta) <= 60),
-  CONSTRAINT etiquetas_rol_iglesia_sin_rol_plataforma
-    CHECK (rol <> 'super_admin'::public.user_role)
+  CONSTRAINT etiquetas_rol_iglesia_rol_de_iglesia
+    CHECK (rol IN (
+      'admin_iglesia'::public.user_role, 'tesorero', 'pastor',
+      'lider_ministerio', 'auditor_iglesia', 'secretario'
+    ))
 );
 
 COMMENT ON TABLE public.etiquetas_rol_iglesia IS

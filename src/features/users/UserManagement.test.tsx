@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { UserManagement } from './UserManagement';
 import { RoleLabelsProvider } from '../../context/RoleLabelsContext';
 import { api, requisitionsApi } from '../../services/api';
@@ -120,8 +120,10 @@ describe('UserManagement', () => {
       </RoleLabelsProvider>,
     );
 
-    expect(await screen.findByText('servidor@iglesia.org')).toBeInTheDocument();
-    expect(await screen.findAllByText('Servidor de ministerio')).not.toHaveLength(0);
+    const invitationRow = (await screen.findByText('servidor@iglesia.org')).closest('tr');
+    if (!invitationRow) throw new Error('The invitation is not shown as a table row');
+    expect(await within(invitationRow).findByText('Servidor de ministerio')).toBeInTheDocument();
+    expect(within(invitationRow).queryByText('Líder de Ministerio')).not.toBeInTheDocument();
   });
 
   it('renders user list correctly', async () => {

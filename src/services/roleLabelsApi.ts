@@ -17,10 +17,12 @@ interface RoleLabelRow {
 export function validateRoleLabel(etiqueta: string): string {
   const clean = etiqueta.trim();
   if (!clean) {
-    throw new Error('La etiqueta no puede estar vacía. Escribe un nombre o usa la predeterminada.');
+    throw new Error(
+      'El nombre del rol no puede quedar vacío. Escribe uno o usa el predeterminado.',
+    );
   }
   if (clean.length > ROLE_LABEL_MAX_LENGTH) {
-    throw new Error(`La etiqueta admite hasta ${ROLE_LABEL_MAX_LENGTH} caracteres.`);
+    throw new Error(`El nombre del rol admite hasta ${ROLE_LABEL_MAX_LENGTH} caracteres.`);
   }
   return clean;
 }
@@ -34,7 +36,7 @@ function readStored(): StoredLabels {
     const parsed: unknown = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? (parsed as StoredLabels) : {};
   } catch (err) {
-    console.warn('Etiquetas de rol simuladas ilegibles; se usan las predeterminadas.', err);
+    console.warn('Nombres de rol simulados ilegibles; se usan los predeterminados.', err);
     return {};
   }
 }
@@ -52,7 +54,7 @@ export const roleLabelsApi = {
       .from('etiquetas_rol_iglesia')
       .select('rol, etiqueta')
       .eq('ong_id', ongId);
-    if (error) throw new Error(`No se pudieron leer las etiquetas de los roles: ${error.message}`);
+    if (error) throw new Error(`No se pudieron leer los nombres de los roles: ${error.message}`);
     const rows: RoleLabelRow[] = data ?? [];
     return Object.fromEntries(rows.map((row) => [row.rol, row.etiqueta]));
   },
@@ -68,7 +70,7 @@ export const roleLabelsApi = {
     const { error } = await supabase
       .from('etiquetas_rol_iglesia')
       .upsert({ ong_id: ongId, rol, etiqueta: clean }, { onConflict: 'ong_id,rol' });
-    if (error) throw new Error(`No se pudo guardar la etiqueta: ${error.message}`);
+    if (error) throw new Error(`No se pudo guardar el nombre del rol: ${error.message}`);
   },
 
   /** Goes back to the default label for a role. */
@@ -85,6 +87,6 @@ export const roleLabelsApi = {
       .delete()
       .eq('ong_id', ongId)
       .eq('rol', rol);
-    if (error) throw new Error(`No se pudo volver a la etiqueta predeterminada: ${error.message}`);
+    if (error) throw new Error(`No se pudo volver al nombre predeterminado: ${error.message}`);
   },
 };

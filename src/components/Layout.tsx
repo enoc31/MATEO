@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { LogOut, Menu, Lightbulb, LayoutGrid, Building, Compass, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRoleLabels } from '../context/roleLabels';
 import { api, isSimulationMode } from '../services/api';
 import { InternalControlModal } from './InternalControlModal';
 import { ChurchImplementationGuideModalContent } from '../features/auth/ChurchImplementationGuideModal';
@@ -31,6 +32,7 @@ export const LayoutContent: React.FC<
 > = ({ children, pathname, navigate, nativeLinks = false }) => {
   const NavigationLink = nativeLinks ? NativeNavLink : NavLink;
   const { profile, logout, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(window.innerWidth >= 1024);
   const [isCosoModalOpen, setIsCosoModalOpen] = useState(false);
@@ -149,6 +151,7 @@ export const LayoutContent: React.FC<
   }
 
   const role = profile.rol;
+  const roleLabel = labelFor(role);
 
   const handleCloseCosoModal = () => {
     if (profile && profile.id) {
@@ -458,7 +461,7 @@ export const LayoutContent: React.FC<
                   }`}
                   style={{ fontSize: '0.65rem', padding: '0.1rem 0.5rem' }}
                 >
-                  {role.toUpperCase()}
+                  {roleLabel.toUpperCase()}
                 </span>
               </div>
             </div>
@@ -557,7 +560,7 @@ export const LayoutContent: React.FC<
                 display: 'inline-block',
               }}
             >
-              {role.toUpperCase()}
+              {roleLabel.toUpperCase()}
             </span>
           </div>
         </div>

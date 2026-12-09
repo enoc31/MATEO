@@ -27,7 +27,7 @@ describe('roleLabelsApi: own labels of an Iglesia’s Roles de sistema (simulati
 
   it('refuses an empty label with a clear message', async () => {
     await expect(roleLabelsApi.save('iglesia-a', 'pastor', '   ')).rejects.toThrow(
-      'La etiqueta no puede estar vacía',
+      'El nombre del rol no puede quedar vacío',
     );
     expect(await roleLabelsApi.list('iglesia-a')).toEqual({});
   });

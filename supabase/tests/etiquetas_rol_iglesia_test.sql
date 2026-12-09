@@ -3,7 +3,7 @@
 -- ONGs have no such option.
 BEGIN;
 
-SELECT plan(16);
+SELECT plan(23);
 
 SELECT has_table('public', 'etiquetas_rol_iglesia', 'The table of role labels per Iglesia exists');
 
@@ -35,10 +35,13 @@ INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000090', 'ONG C etiquetas', 'ong');
 
 -- a2: Administrador de Iglesia A · a3: Pastor A · b2: Administrador de Iglesia B
--- c2: Administrador de la ONG C
+-- c2: Administrador de la ONG C · a4: Administrador General (legacy) de Iglesia A
+-- a5: Pastor de Iglesia A who is also its Administrador through usuario_roles
 INSERT INTO auth.users (id, email) VALUES
   ('a2000000-0000-0000-0000-000000000090', 'etiquetas-a-admin@example.test'),
   ('a3000000-0000-0000-0000-000000000090', 'etiquetas-a-pastor@example.test'),
+  ('a4000000-0000-0000-0000-000000000090', 'etiquetas-a-legacy@example.test'),
+  ('a5000000-0000-0000-0000-000000000090', 'etiquetas-a-pastor-admin@example.test'),
   ('b2000000-0000-0000-0000-000000000090', 'etiquetas-b-admin@example.test'),
   ('c2000000-0000-0000-0000-000000000090', 'etiquetas-c-admin@example.test');
 
@@ -48,6 +51,14 @@ WHERE id = 'a2000000-0000-0000-0000-000000000090';
 UPDATE public.usuarios_perfiles
 SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'pastor', aprobado = true
 WHERE id = 'a3000000-0000-0000-0000-000000000090';
+UPDATE public.usuarios_perfiles
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'administrador', aprobado = true
+WHERE id = 'a4000000-0000-0000-0000-000000000090';
+UPDATE public.usuarios_perfiles
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'pastor', aprobado = true
+WHERE id = 'a5000000-0000-0000-0000-000000000090';
+INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
+VALUES ('a5000000-0000-0000-0000-000000000090', 'admin_iglesia', 'a1000000-0000-0000-0000-000000000090');
 UPDATE public.usuarios_perfiles
 SET ong_id = 'b1000000-0000-0000-0000-000000000090', rol = 'admin_iglesia', aprobado = true
 WHERE id = 'b2000000-0000-0000-0000-000000000090';
@@ -95,10 +106,31 @@ SELECT throws_ok(
 
 SELECT throws_ok(
   $$INSERT INTO public.etiquetas_rol_iglesia (ong_id, rol, etiqueta)
+    VALUES ('a1000000-0000-0000-0000-000000000090', 'coordinador', 'Gerente')$$,
+  '23514',
+  NULL,
+  'A role of an ONG cannot be renamed in an Iglesia'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.etiquetas_rol_iglesia (ong_id, rol, etiqueta)
     VALUES ('b1000000-0000-0000-0000-000000000090', 'tesorero', 'Mayordomo')$$,
   '42501',
   NULL,
   'The Administrador cannot write the labels of another Iglesia'
+);
+
+UPDATE public.etiquetas_rol_iglesia SET etiqueta = 'Cambiada desde A'
+WHERE ong_id = 'b1000000-0000-0000-0000-000000000090';
+DELETE FROM public.etiquetas_rol_iglesia
+WHERE ong_id = 'b1000000-0000-0000-0000-000000000090';
+
+SELECT throws_ok(
+  $$UPDATE public.etiquetas_rol_iglesia SET ong_id = 'b1000000-0000-0000-0000-000000000090'
+    WHERE ong_id = 'a1000000-0000-0000-0000-000000000090' AND rol = 'pastor'$$,
+  '42501',
+  NULL,
+  'The Administrador cannot move a label to another Iglesia'
 );
 
 SELECT results_eq(
@@ -138,6 +170,38 @@ SELECT results_eq(
 );
 
 -- -----------------------------------------------------------------------------
+-- The Administrador General (legacy) and a Usuario who is Administrador only
+-- through their set of roles also write.
+-- -----------------------------------------------------------------------------
+SELECT set_config('request.jwt.claim.sub', 'a4000000-0000-0000-0000-000000000090', true);
+
+SELECT lives_ok(
+  $$INSERT INTO public.etiquetas_rol_iglesia (ong_id, rol, etiqueta)
+    VALUES ('a1000000-0000-0000-0000-000000000090', 'secretario', 'Escriba')$$,
+  'The Administrador General of the Iglesia renames a role'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a5000000-0000-0000-0000-000000000090', true);
+
+SELECT lives_ok(
+  $$UPDATE public.etiquetas_rol_iglesia SET etiqueta = 'Secretaría'
+    WHERE ong_id = 'a1000000-0000-0000-0000-000000000090' AND rol = 'secretario'$$,
+  'A Pastor who is also Administrador edits the labels'
+);
+
+SELECT is(
+  (SELECT etiqueta FROM public.etiquetas_rol_iglesia WHERE rol = 'secretario'),
+  'Secretaría',
+  'The edit by the role set took effect'
+);
+
+SELECT lives_ok(
+  $$DELETE FROM public.etiquetas_rol_iglesia
+    WHERE ong_id = 'a1000000-0000-0000-0000-000000000090' AND rol = 'secretario'$$,
+  'A Pastor who is also Administrador goes back to the default label'
+);
+
+-- -----------------------------------------------------------------------------
 -- ONGs have no role labels.
 -- -----------------------------------------------------------------------------
 SELECT set_config('request.jwt.claim.sub', 'c2000000-0000-0000-0000-000000000090', true);
@@ -173,7 +237,14 @@ SELECT is(
   (SELECT etiqueta FROM public.etiquetas_rol_iglesia
    WHERE ong_id = 'b1000000-0000-0000-0000-000000000090' AND rol = 'pastor'),
   'Anciano',
-  'The other Iglesia''s label is untouched'
+  'The other Iglesia''s label survives the edits and deletes of Iglesia A''s Administrador'
+);
+
+SELECT isnt(
+  (SELECT actualizado_por FROM public.etiquetas_rol_iglesia
+   WHERE ong_id = 'b1000000-0000-0000-0000-000000000090' AND rol = 'pastor'),
+  'a2000000-0000-0000-0000-000000000090'::uuid,
+  'Iglesia A''s Administrador never stamped the other Iglesia''s label'
 );
 
 SELECT * FROM finish();

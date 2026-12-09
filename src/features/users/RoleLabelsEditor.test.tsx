@@ -74,10 +74,15 @@ describe('RoleLabelsEditor: the Iglesia renames its Roles de sistema', () => {
     fireEvent.change(screen.getByLabelText('Nombre para Tesorero'), { target: { value: '   ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar nombre de Tesorero' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('La etiqueta no puede estar vacía');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El nombre del rol no puede quedar vacío',
+    );
+    const field = screen.getByLabelText('Nombre para Tesorero');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/no puede quedar vacío/);
   });
 
-  it('shows the names without editing them to other roles', async () => {
+  it('lets other roles read the names but not change them', async () => {
     localStorage.setItem(
       'mateo_etiquetas_rol_v1',
       JSON.stringify({ 'iglesia-1': { pastor: 'Obispo' } }),

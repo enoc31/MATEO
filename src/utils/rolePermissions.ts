@@ -218,7 +218,6 @@ export function getRoleLabel(rol: string, tipoOrganizacion?: 'ong' | 'ekklesia')
       : [ONG_ROLE_OPTIONS, EKKLESIA_ROLE_OPTIONS];
   const match = list.find((item) => item.value === rol) ?? other.find((item) => item.value === rol);
   if (match) return match.label;
-  if (rol === 'administrador') return 'Administrador General';
   if (rol === 'super_admin') return 'Super Administrador';
   return rol.replace(/_/g, ' ');
 }

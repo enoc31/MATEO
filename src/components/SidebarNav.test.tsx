@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarNav } from './SidebarNav';
 import { getVisibleNavigationModules } from './menuConfig';
+import { NO_ROLE_LABELS, RoleLabelsContext } from '../context/roleLabels';
 
 describe('SidebarNav', () => {
   const ekklesiaModules = getVisibleNavigationModules('ekklesia', 'administrador');
@@ -22,6 +23,25 @@ describe('SidebarNav', () => {
     onLogout: vi.fn(),
   };
 
+  it("shows the Iglesia's own name for the Usuario's role", () => {
+    render(
+      <MemoryRouter>
+        <RoleLabelsContext.Provider
+          value={{
+            labels: NO_ROLE_LABELS,
+            loadError: null,
+            labelFor: (rol) => (rol === 'administrador' ? 'Pastor principal' : rol),
+            refresh: async () => undefined,
+          }}
+        >
+          <SidebarNav {...defaultProps} />
+        </RoleLabelsContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Pastor principal')).toBeInTheDocument();
+  });
+
   it('renders user profile, top-level modules, and quick guide CTA', () => {
     render(
       <MemoryRouter>
@@ -30,7 +50,7 @@ describe('SidebarNav', () => {
     );
 
     expect(screen.getByText('Gerardo Herrera')).toBeInTheDocument();
-    expect(screen.getByText('ADMINISTRADOR')).toBeInTheDocument();
+    expect(screen.getByText('Administrador General')).toBeInTheDocument();
     expect(screen.getByText('Panel de Apps')).toBeInTheDocument();
     expect(screen.queryByText('Tablero')).not.toBeInTheDocument();
     expect(screen.queryByText('Presupuesto')).not.toBeInTheDocument();

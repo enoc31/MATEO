@@ -2,14 +2,15 @@ import React, { useState } from 'react';
 import { Tag } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRoleLabels } from '../../context/roleLabels';
+import { roleLabelsApi, ROLE_LABEL_MAX_LENGTH } from '../../services/roleLabelsApi';
 import {
-  roleLabelsApi,
-  ROLE_LABEL_MAX_LENGTH,
-  validateRoleLabel,
-} from '../../services/roleLabelsApi';
-import { ADMIN_ROLES, EKKLESIA_ROLE_OPTIONS, hasAnyRole } from '../../utils/rolePermissions';
+  ADMIN_ROLES,
+  EKKLESIA_ROLE_OPTIONS,
+  hasAnyRole,
+  type RoleOption,
+} from '../../utils/rolePermissions';
 
-type Feedback = { type: 'success' | 'error'; text: string } | null;
+const errorIdFor = (rol: string) => `role-label-error-${rol}`;
 
 /**
  * Lets the Administrador of an Iglesia rename its Roles de sistema (#90). The
@@ -17,57 +18,59 @@ type Feedback = { type: 'success' | 'error'; text: string } | null;
  */
 export const RoleLabelsEditor: React.FC = () => {
   const { activeOng, profile } = useAuth();
-  const { labels, refresh } = useRoleLabels();
+  const { labels, loadError, refresh } = useRoleLabels();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busyRol, setBusyRol] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   if (activeOng?.tipo_organizacion !== 'ekklesia' || !activeOng.id) return null;
   const ongId = activeOng.id;
-  const canEdit = hasAnyRole(profile, ADMIN_ROLES);
+  const canEdit = hasAnyRole(profile, ADMIN_ROLES) && !loadError;
 
-  const run = async (rol: string, action: () => Promise<void>, done: string) => {
-    setBusyRol(rol);
-    setFeedback(null);
+  const withoutRol = (map: Record<string, string>, rol: string) => {
+    const rest = { ...map };
+    delete rest[rol];
+    return rest;
+  };
+
+  const applyLabelChange = async (
+    role: RoleOption,
+    change: () => Promise<void>,
+    message: string,
+  ) => {
+    setBusyRol(role.value);
+    setSuccessMessage(null);
+    setErrors((prev) => withoutRol(prev, role.value));
     try {
-      await action();
+      await change();
       await refresh();
-      setDrafts((prev) => {
-        const rest = { ...prev };
-        delete rest[rol];
-        return rest;
-      });
-      setFeedback({ type: 'success', text: done });
+      setDrafts((prev) => withoutRol(prev, role.value));
+      setSuccessMessage(message);
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo actualizar la etiqueta.',
-      });
+      setErrors((prev) => ({
+        ...prev,
+        [role.value]: err instanceof Error ? err.message : 'No se pudo cambiar el nombre del rol.',
+      }));
     } finally {
       setBusyRol(null);
     }
   };
 
-  const handleSave = (rol: string, defaultLabel: string) => {
-    const draft = drafts[rol] ?? labels[rol] ?? '';
-    try {
-      validateRoleLabel(draft);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err instanceof Error ? err.message : String(err) });
-      return;
-    }
-    void run(
-      rol,
-      () => roleLabelsApi.save(ongId, rol, draft),
-      `${defaultLabel} se mostrará como «${draft.trim()}».`,
+  const handleSave = (role: RoleOption) => {
+    const draft = drafts[role.value] ?? labels[role.value] ?? '';
+    void applyLabelChange(
+      role,
+      () => roleLabelsApi.save(ongId, role.value, draft),
+      `${role.label} se mostrará como «${draft.trim()}».`,
     );
   };
 
-  const handleReset = (rol: string, defaultLabel: string) => {
-    void run(
-      rol,
-      () => roleLabelsApi.reset(ongId, rol),
-      `${defaultLabel} vuelve a su nombre predeterminado.`,
+  const handleReset = (role: RoleOption) => {
+    void applyLabelChange(
+      role,
+      () => roleLabelsApi.reset(ongId, role.value),
+      `${role.label} vuelve a su nombre predeterminado.`,
     );
   };
 
@@ -89,19 +92,41 @@ export const RoleLabelsEditor: React.FC = () => {
           : 'Así se llama cada rol en tu Iglesia.'}
       </p>
 
-      {feedback && (
+      {loadError && (
         <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            marginBottom: '1rem',
+            padding: '0.6rem 0.9rem',
+            borderRadius: '8px',
+            fontSize: '0.88rem',
+            backgroundColor: '#fef2f2',
+            color: '#b91c1c',
+          }}
+        >
+          <span style={{ flex: 1 }}>{loadError}</span>
+          <button type="button" className="btn btn-outline" onClick={() => void refresh()}>
+            Reintentar
+          </button>
+        </div>
+      )}
+
+      {successMessage && (
+        <div
+          role="status"
           style={{
             marginBottom: '1rem',
             padding: '0.6rem 0.9rem',
             borderRadius: '8px',
             fontSize: '0.88rem',
-            backgroundColor: feedback.type === 'error' ? '#fef2f2' : '#f0fdf4',
-            color: feedback.type === 'error' ? '#b91c1c' : '#15803d',
+            backgroundColor: '#f0fdf4',
+            color: '#15803d',
           }}
         >
-          {feedback.text}
+          {successMessage}
         </div>
       )}
 
@@ -122,27 +147,43 @@ export const RoleLabelsEditor: React.FC = () => {
           </tr>
         </thead>
         <tbody>
-          {EKKLESIA_ROLE_OPTIONS.map((opt) => {
-            const own = labels[opt.value];
-            const busy = busyRol === opt.value;
+          {EKKLESIA_ROLE_OPTIONS.map((role) => {
+            const own = labels[role.value];
+            const busy = busyRol === role.value;
+            const error = errors[role.value];
             return (
-              <tr key={opt.value} style={{ borderTop: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{opt.label}</td>
+              <tr key={role.value} style={{ borderTop: '1px solid #e2e8f0' }}>
+                <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{role.label}</td>
                 <td style={{ padding: '0.6rem 0.5rem' }}>
                   {canEdit ? (
-                    <input
-                      className="form-input"
-                      aria-label={`Nombre para ${opt.label}`}
-                      maxLength={ROLE_LABEL_MAX_LENGTH}
-                      placeholder={opt.label}
-                      value={drafts[opt.value] ?? own ?? ''}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({ ...prev, [opt.value]: e.target.value }))
-                      }
-                      disabled={busy}
-                    />
+                    <>
+                      <input
+                        className="form-input"
+                        aria-label={`Nombre para ${role.label}`}
+                        aria-invalid={error ? true : undefined}
+                        aria-describedby={error ? errorIdFor(role.value) : undefined}
+                        maxLength={ROLE_LABEL_MAX_LENGTH}
+                        placeholder={role.label}
+                        value={drafts[role.value] ?? own ?? ''}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setDrafts((prev) => ({ ...prev, [role.value]: value }));
+                          setErrors((prev) => withoutRol(prev, role.value));
+                        }}
+                        disabled={busy}
+                      />
+                      {error && (
+                        <p
+                          id={errorIdFor(role.value)}
+                          role="alert"
+                          style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#b91c1c' }}
+                        >
+                          {error}
+                        </p>
+                      )}
+                    </>
                   ) : (
-                    (own ?? opt.label)
+                    (own ?? role.label)
                   )}
                 </td>
                 {canEdit && (
@@ -150,9 +191,9 @@ export const RoleLabelsEditor: React.FC = () => {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => handleSave(opt.value, opt.label)}
+                      onClick={() => handleSave(role)}
                       disabled={busy}
-                      aria-label={`Guardar nombre de ${opt.label}`}
+                      aria-label={`Guardar nombre de ${role.label}`}
                     >
                       {busy ? 'Guardando…' : 'Guardar'}
                     </button>
@@ -161,9 +202,9 @@ export const RoleLabelsEditor: React.FC = () => {
                         type="button"
                         className="btn btn-outline"
                         style={{ marginLeft: '0.5rem' }}
-                        onClick={() => handleReset(opt.value, opt.label)}
+                        onClick={() => handleReset(role)}
                         disabled={busy}
-                        aria-label={`Usar el nombre predeterminado de ${opt.label}`}
+                        aria-label={`Usar el nombre predeterminado de ${role.label}`}
                       >
                         Usar predeterminado
                       </button>

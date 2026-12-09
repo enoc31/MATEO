@@ -147,6 +147,7 @@ export const UserManagement: React.FC = () => {
           body: {
             email: inv.email,
             rol: inv.rol,
+            rolEtiqueta: labelFor(inv.rol),
             ongNombre: activeOng?.nombre || 'la Iglesia',
             inviteUrl,
             invitadoPorNombre: profile?.nombre_completo || 'Un Administrador',
@@ -706,7 +707,7 @@ export const UserManagement: React.FC = () => {
                             : ONG_ROLE_OPTIONS
                           ).map((opt) => (
                             <option key={opt.value} value={opt.value}>
-                              {labelFor(opt.value, opt.label)}
+                              {labelFor(opt.value)}
                             </option>
                           ))}
                           {activeOng?.tipo_organizacion === 'ekklesia' &&

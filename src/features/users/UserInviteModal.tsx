@@ -65,6 +65,7 @@ export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClos
             body: {
               email: email.trim(),
               rol,
+              rolEtiqueta: labelFor(rol),
               ongNombre: activeOng?.nombre || 'la Iglesia',
               inviteUrl,
               invitadoPorNombre: profile.nombre_completo || 'Un Administrador',
@@ -236,8 +237,7 @@ export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClos
               <strong style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.95rem' }}>
                 🎉 ¡Invitación Generada Exitosamente!
               </strong>
-              Se ha asignado el rol de <strong>{rol.toUpperCase()}</strong> a{' '}
-              <strong>{email}</strong>.
+              Se ha asignado el rol de <strong>{labelFor(rol)}</strong> a <strong>{email}</strong>.
             </div>
 
             <div className="form-field">
@@ -325,7 +325,7 @@ export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClos
                 >
                   {roleOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {labelFor(opt.value, opt.label)} ({opt.description})
+                      {labelFor(opt.value)} ({opt.description})
                     </option>
                   ))}
                 </select>
