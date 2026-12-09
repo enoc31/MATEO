@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Minus, Plus, Scan } from 'lucide-react';
+import { Library, Minus, Plus, Scan } from 'lucide-react';
 import {
   Background,
   BackgroundVariant,
@@ -19,6 +19,7 @@ import './Organigrama.css';
 import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
 import type { CargosEnPantalla } from './CargosDeUnidad';
+import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
@@ -108,6 +109,8 @@ interface OrganigramaViewProps {
   editor: EditorOrganigrama | null;
   /** The Unidad the address asks to open (#99): its detail opens on entry, its box framed. */
   unidadInicial?: string | null;
+  /** The catalogs (#100), for the Administrador and the Secretario; null for the rest. */
+  catalogos?: CatalogosEnPantalla | null;
 }
 
 export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
@@ -118,7 +121,9 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   avisoCargos,
   editor,
   unidadInicial = null,
+  catalogos = null,
 }) => {
+  const [catalogosAbiertos, setCatalogosAbiertos] = useState(false);
   const rf = useReactFlow<OrgNode, Edge>();
   // A Unidad linked from another screen opens on entry, if it is still there and not archived.
   const [entrada] = useState(() => {
@@ -284,8 +289,23 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   return (
     <div className="org-page">
       <header className="org-head">
-        <h1>Estructura y Ministerios</h1>
-        <p>Organigrama de {org.raiz.nombre}</p>
+        <div className="org-head-fila">
+          <div>
+            <h1>Estructura y Ministerios</h1>
+            <p>Organigrama de {org.raiz.nombre}</p>
+          </div>
+          {catalogos && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              aria-haspopup="dialog"
+              onClick={() => setCatalogosAbiertos(true)}
+            >
+              <Library size={16} aria-hidden="true" />
+              Catálogos
+            </button>
+          )}
+        </div>
         {avisoConvencion && (
           <p className="org-aviso" role="status">
             {avisoConvencion}
@@ -427,6 +447,20 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
           mostrarArchivadas={showArchived}
           onClose={cerrarDetalle}
           onOpen={(id, actual = org) => enfocarEn(actual, id)}
+        />
+      )}
+      {catalogos && catalogosAbiertos && (
+        <CatalogosDialog
+          catalogos={catalogos}
+          unidadesConTipo={(tipoId) => org.unidades.filter((u) => u.tipoId === tipoId).length}
+          personasConCargo={(cargoId) =>
+            new Set(
+              (cargosDeIglesia?.datos.activas ?? [])
+                .filter((a) => a.cargoId === cargoId)
+                .map((a) => a.personaId),
+            ).size
+          }
+          onClose={() => setCatalogosAbiertos(false)}
         />
       )}
     </div>

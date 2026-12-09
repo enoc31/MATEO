@@ -45,3 +45,18 @@ export function resumenCargos(cargos: CargosDeIglesia, unidadId: string): string
   const lideres = `${textoLideres(cargos, unidadId)}.`;
   return personas === null ? lideres : `${lideres} ${textoPersonas(personas)}.`;
 }
+
+/**
+ * What changing the mark of leadership of a Cargo (#100) does to those who have
+ * it now, or null when nobody has it: then it needs no warning.
+ */
+export function avisoDeLiderazgo(
+  cargo: { nombre: string; liderazgo?: boolean },
+  personas: number,
+): string | null {
+  if (personas === 0) return null;
+  const quienes = `Hoy lo ${personas === 1 ? 'tiene' : 'tienen'} ${textoPersonas(personas)}.`;
+  return cargo.liderazgo
+    ? `${quienes} Si «${cargo.nombre}» deja de ser de liderazgo, ya no se verán como líderes de sus Unidades en el Organigrama, y el Pastor y los Líderes de ministerio dejarán de ver esos Cargos.`
+    : `${quienes} Si «${cargo.nombre}» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para el Pastor y los Líderes de ministerio.`;
+}
