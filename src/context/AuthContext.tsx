@@ -34,8 +34,11 @@ export interface UserProfile {
   created_at: string;
 }
 
-/** A usuarios_perfiles row as stored, before the Roles de sistema are resolved. */
-type StoredProfile = Omit<UserProfile, 'roles'>;
+/**
+ * A usuarios_perfiles row as stored, before the Roles de sistema are resolved.
+ * The simulation keeps the roles in the profile itself.
+ */
+type StoredProfile = Omit<UserProfile, 'roles'> & { roles?: UserRole[] };
 
 interface AuthContextType {
   user: User | null;
@@ -243,7 +246,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const storedProfile = mockProfile as StoredProfile;
         const profileData: UserProfile = {
           ...storedProfile,
-          roles: resolveUserRoles(storedProfile.rol, null),
+          roles: resolveUserRoles(
+            storedProfile.rol,
+            storedProfile.roles?.map((rol) => ({ rol })),
+          ),
         };
         setProfile(profileData);
         setActiveOng({

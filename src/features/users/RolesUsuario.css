@@ -1,0 +1,111 @@
+/* Roles de sistema of a Usuario in Gestión de Usuarios (#88). */
+
+.ru-roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ru-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ru-chip {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--neutral-dark);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ru-cambiar {
+  padding: 0.2rem 0.4rem;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ru-cambiar:focus-visible,
+.ru-opcion input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ru-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 220px;
+}
+
+.ru-opciones {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.ru-leyenda {
+  margin-bottom: 0.25rem;
+  color: var(--neutral-dark);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ru-opcion {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 28px;
+  color: var(--neutral-dark);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.ru-opcion input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+.ru-opcion input:disabled {
+  cursor: not-allowed;
+}
+
+.ru-nota {
+  margin: 0;
+  color: #475569;
+  font-size: 0.75rem;
+}
+
+.ru-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ru-acciones {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.ru-boton {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+}
