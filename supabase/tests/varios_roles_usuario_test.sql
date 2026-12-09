@@ -2,7 +2,7 @@
 -- Iglesia writes them, a Usuario keeps at least one, and an ONG keeps one.
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(32);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000088', 'Iglesia A varios roles', 'ekklesia'),
@@ -221,22 +221,36 @@ SELECT throws_ok(
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- The single role follows the role table
+-- Writing the single role
 -- ---------------------------------------------------------------------------
-UPDATE public.usuarios_perfiles SET rol = 'lider_ministerio'
-WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
+SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000000a2', true);
+UPDATE public.usuarios_perfiles SET rol = 'secretario' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
 SELECT is(
   (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'lider_ministerio,secretario',
-  'A new single role from a single-role writer replaces the old one and keeps the rest'
+  'pastor,secretario',
+  'A Usuario switching their single role to one they hold keeps every role'
 );
 
-UPDATE public.usuarios_perfiles SET rol = 'secretario'
-WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
+SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000000a1', true);
+UPDATE public.usuarios_perfiles SET rol = rol WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
 SELECT is(
   (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'lider_ministerio,secretario',
-  'Switching the single role to one already held removes nothing'
+  'pastor,secretario',
+  'Writing the same single role again takes nothing away'
+);
+
+UPDATE public.usuarios_perfiles SET rol = 'pastor' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
+SELECT is(
+  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
+  'pastor',
+  'A single role written by someone else leaves exactly that role, even one already held'
+);
+
+UPDATE public.usuarios_perfiles SET rol = 'lider_ministerio' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
+SELECT is(
+  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
+  'lider_ministerio',
+  'A new single role written by someone else replaces every role'
 );
 
 UPDATE public.usuarios_perfiles SET rol = 'director'
@@ -245,6 +259,50 @@ SELECT is(
   (SELECT roles FROM roles_de WHERE usuario_id = 'c1000000-0000-0000-0000-0000000000c2'),
   'director',
   'In an ONG the role table stays a mirror of the single role'
+);
+
+-- ---------------------------------------------------------------------------
+-- The Administrador's own role
+-- ---------------------------------------------------------------------------
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000000a1', true);
+SELECT throws_ok(
+  $$SELECT public.cambiar_roles_usuario('a1000000-0000-0000-0000-0000000000a1', ARRAY['tesorero']::public.user_role[])$$,
+  '42501',
+  'No puedes quitarte el rol de Administrador: pídeselo a otro Administrador.',
+  'An Administrador does not take away their own Administrador role'
+);
+SELECT is(
+  public.cambiar_roles_usuario('a1000000-0000-0000-0000-0000000000a1', ARRAY['admin_iglesia', 'tesorero']::public.user_role[]),
+  ARRAY['admin_iglesia', 'tesorero']::public.user_role[],
+  'An Administrador adds a role to themself'
+);
+RESET ROLE;
+UPDATE public.usuarios_perfiles SET rol = 'tesorero' WHERE id = 'a1000000-0000-0000-0000-0000000000a1';
+SET LOCAL ROLE authenticated;
+DELETE FROM public.usuario_roles WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a1' AND rol = 'admin_iglesia';
+RESET ROLE;
+SELECT is(
+  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a1'),
+  'admin_iglesia,tesorero',
+  'Not even a direct delete takes away their own Administrador role'
+);
+
+-- Administrador only through their second role: the capabilities add up.
+SET LOCAL ROLE authenticated;
+SELECT is(
+  public.cambiar_roles_usuario('a1000000-0000-0000-0000-0000000000a3', ARRAY['secretario', 'pastor']::public.user_role[]),
+  ARRAY['pastor', 'secretario']::public.user_role[],
+  'An Administrador by a second role changes the roles of the Iglesia'
+);
+RESET ROLE;
+
+SELECT is(
+  ARRAY(
+    SELECT r FROM unnest(enum_range(NULL::public.user_role)) AS r WHERE public.es_rol_de_iglesia(r)
+  ),
+  ARRAY['admin_iglesia', 'tesorero', 'pastor', 'lider_ministerio', 'auditor_iglesia', 'secretario']::public.user_role[],
+  'An Iglesia gives the six Roles de sistema the app offers'
 );
 
 SELECT * FROM finish();

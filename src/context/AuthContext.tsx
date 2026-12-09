@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabaseClient';
 import { isSimulationMode } from '../services/api';
 import { checkAndSyncBCVRate } from '../utils/bcvSync';
-import { resolveUserRoles } from '../utils/rolePermissions';
+import { resolveUserRoles, rolesDelPerfil } from '../utils/rolePermissions';
 import { loadUserRoles } from '../services/userRoles';
 
 export type UserRole =
@@ -246,10 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const storedProfile = mockProfile as StoredProfile;
         const profileData: UserProfile = {
           ...storedProfile,
-          roles: resolveUserRoles(
-            storedProfile.rol,
-            storedProfile.roles?.map((rol) => ({ rol })),
-          ),
+          roles: rolesDelPerfil(storedProfile),
         };
         setProfile(profileData);
         setActiveOng({

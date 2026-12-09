@@ -41,11 +41,26 @@ export function rolesOfrecidos(usuario: UsuarioConRoles): UserRole[] {
 }
 
 /** Why the Usuario cannot be left with these roles, or null when they can. The rules of the database. */
-export function validarRoles(usuario: UsuarioConRoles, roles: readonly UserRole[]): string | null {
+export function validarRoles(
+  usuario: UsuarioConRoles,
+  roles: readonly UserRole[],
+  esUnoMismo = false,
+): string | null {
   if (roles.length === 0) return 'Un Usuario conserva siempre al menos un rol.';
   const ofrecidos = rolesOfrecidos(usuario);
   if (roles.some((rol) => !ofrecidos.includes(rol))) return 'Elige solo roles de la Iglesia.';
+  if (esUnoMismo && rolesPropiosDeAdministrador(usuario).some((rol) => !roles.includes(rol))) {
+    return QUITARSE_ADMINISTRADOR;
+  }
   return null;
+}
+
+export const QUITARSE_ADMINISTRADOR =
+  'No puedes quitarte el rol de Administrador: pídeselo a otro Administrador.';
+
+/** The Administrador roles the Usuario holds: they cannot take them away from themself. */
+export function rolesPropiosDeAdministrador(usuario: UsuarioConRoles): UserRole[] {
+  return usuario.roles.filter((rol) => (ADMIN_ROLES as readonly string[]).includes(rol));
 }
 
 const STORAGE_KEY = 'cnbv_profiles';
@@ -73,10 +88,10 @@ export const rolesUsuarioApi = {
   async cambiar(
     usuario: UsuarioConRoles,
     roles: readonly UserRole[],
-    actor: RoleHolder,
+    actor: RoleHolder & { id?: string },
   ): Promise<UserRole[]> {
     if (!hasAnyRole(actor, ADMIN_ROLES)) throw new Error(SIN_PERMISO_ROLES);
-    const rechazo = validarRoles(usuario, roles);
+    const rechazo = validarRoles(usuario, roles, actor.id === usuario.id);
     if (rechazo) throw new Error(rechazo);
     const elegidos = ORDEN_DE_ROLES.filter((rol) => roles.includes(rol));
 

@@ -253,19 +253,6 @@ describe('UserManagement', () => {
       expect(screen.getByRole('columnheader', { name: 'Roles' })).toBeInTheDocument();
     });
 
-    it('a Usuario keeps at least one role', async () => {
-      render(<UserManagement />);
-      const form = await abrirRolesDe('Antonio Alvarado');
-
-      fireEvent.click(within(form).getByRole('checkbox', { name: 'Tesorero' }));
-      fireEvent.click(within(form).getByRole('button', { name: 'Guardar roles' }));
-
-      expect(within(form).getByRole('alert')).toHaveTextContent(
-        'Un Usuario conserva siempre al menos un rol.',
-      );
-      expect(rolesUsuarioApi.cambiar).not.toHaveBeenCalled();
-    });
-
     it('a refusal of the base shows in the form, which stays open', async () => {
       vi.mocked(rolesUsuarioApi.cambiar).mockRejectedValue(
         new Error('Solo el Administrador de la Iglesia cambia los roles de un Usuario.'),
@@ -280,18 +267,6 @@ describe('UserManagement', () => {
         'Solo el Administrador de la Iglesia cambia los roles de un Usuario.',
       );
       expect(within(form).getByRole('button', { name: 'Guardar roles' })).toBeEnabled();
-    });
-
-    it('the Administrador keeps their own Administrador role', async () => {
-      render(<UserManagement />);
-      const form = await abrirRolesDe('Ana Administradora');
-
-      const propio = within(form).getByRole('checkbox', {
-        name: 'Administrador General (Legacy)',
-      });
-      expect(propio).toBeChecked();
-      expect(propio).toBeDisabled();
-      expect(form).toHaveTextContent('solo otro Administrador puede quitártelo');
     });
 
     it('approving keeps the roles chosen for the Usuario', async () => {

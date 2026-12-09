@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import type { UserRole } from '../../context/AuthContext';
 import { useRoleLabels } from '../../context/roleLabels';
-import { rolesOfrecidos, validarRoles, type UsuarioConRoles } from '../../services/rolesUsuarioApi';
-import { ADMIN_ROLES } from '../../utils/rolePermissions';
+import {
+  rolesOfrecidos,
+  rolesPropiosDeAdministrador,
+  validarRoles,
+  type UsuarioConRoles,
+} from '../../services/rolesUsuarioApi';
 import './RolesUsuario.css';
 
 interface RolesUsuarioProps {
@@ -12,8 +16,6 @@ interface RolesUsuarioProps {
   /** Saves exactly these roles. Rejects with a message a person can act on. */
   onGuardar: (roles: UserRole[]) => Promise<void>;
 }
-
-const esRolDeAdministrador = (rol: UserRole) => (ADMIN_ROLES as readonly string[]).includes(rol);
 
 /**
  * The Roles de sistema of a Usuario of an Iglesia (#88): every label, and the
@@ -28,8 +30,7 @@ export const RolesUsuario: React.FC<RolesUsuarioProps> = ({ usuario, esUnoMismo,
   const nombre = usuario.nombre_completo;
   const etiqueta = (rol: UserRole) =>
     labelFor(rol, rol === 'administrador' ? 'Administrador General (Legacy)' : undefined);
-  const propioDeAdministrador = (rol: UserRole) =>
-    esUnoMismo && esRolDeAdministrador(rol) && usuario.roles.includes(rol);
+  const propios = esUnoMismo ? rolesPropiosDeAdministrador(usuario) : [];
 
   if (elegidos === null) {
     return (
@@ -63,7 +64,7 @@ export const RolesUsuario: React.FC<RolesUsuarioProps> = ({ usuario, esUnoMismo,
 
   const guardar = async (event: React.FormEvent) => {
     event.preventDefault();
-    const rechazo = validarRoles(usuario, elegidos);
+    const rechazo = validarRoles(usuario, elegidos, esUnoMismo);
     if (rechazo) {
       setError(rechazo);
       return;
@@ -94,14 +95,14 @@ export const RolesUsuario: React.FC<RolesUsuarioProps> = ({ usuario, esUnoMismo,
             <input
               type="checkbox"
               checked={elegidos.includes(rol)}
-              disabled={guardando || propioDeAdministrador(rol)}
+              disabled={guardando || propios.includes(rol)}
               onChange={() => alternar(rol)}
             />
             {etiqueta(rol)}
           </label>
         ))}
       </fieldset>
-      {usuario.roles.some(propioDeAdministrador) && (
+      {propios.length > 0 && (
         <p className="ru-nota">
           Conservas tu rol de Administrador: solo otro Administrador puede quitártelo.
         </p>

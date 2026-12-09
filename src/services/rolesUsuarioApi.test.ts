@@ -8,6 +8,7 @@ vi.mock('../supabaseClient', () => ({ supabase: { rpc } }));
 
 import {
   ROLES_DE_IGLESIA,
+  QUITARSE_ADMINISTRADOR,
   SIN_PERMISO_ROLES,
   rolesOfrecidos,
   rolesUsuarioApi,
@@ -84,6 +85,26 @@ describe('Changing the roles in the simulation', () => {
       ).rejects.toThrow(SIN_PERMISO_ROLES);
     }
     expect(perfilGuardado()).toEqual({ id: 'u-1', rol: 'tesorero' });
+  });
+});
+
+describe('The Administrador and their own roles', () => {
+  beforeEach(() => {
+    config.isSimulationMode = true;
+    localStorage.clear();
+  });
+
+  it('cannot take away their own Administrador role, but may add others', async () => {
+    guardarPerfil({ id: 'u-1', rol: 'admin_iglesia' });
+    const yo = { id: 'u-1', roles: ['admin_iglesia' as const] };
+    const usuario: UsuarioConRoles = { id: 'u-1', rol: 'admin_iglesia', roles: ['admin_iglesia'] };
+
+    await expect(rolesUsuarioApi.cambiar(usuario, ['tesorero'], yo)).rejects.toThrow(
+      QUITARSE_ADMINISTRADOR,
+    );
+    await expect(
+      rolesUsuarioApi.cambiar(usuario, ['admin_iglesia', 'tesorero'], yo),
+    ).resolves.toEqual(['admin_iglesia', 'tesorero']);
   });
 });
 

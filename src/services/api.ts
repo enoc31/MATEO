@@ -1,7 +1,7 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
-import { resolveUserRoles } from '../utils/rolePermissions';
+import { resolveUserRoles, rolesDelPerfil } from '../utils/rolePermissions';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { postAuthenticated } from './bffClient';
@@ -223,18 +223,6 @@ export interface UserWithOng {
 
 /** A usuarios_perfiles row as an update returns it, before its roles are read. */
 export type PerfilGuardado = Omit<UserWithOng, 'roles'>;
-
-/**
- * The simulated roles after a single-role write, as the database trigger does
- * it: a role already held removes nothing; a new one replaces the single role.
- */
-function rolesTrasCambiarRolUnico(
-  perfil: { rol: UserRole; roles?: UserRole[] },
-  nuevo: UserRole | undefined,
-): UserRole[] | undefined {
-  if (!nuevo || !perfil.roles || perfil.roles.includes(nuevo)) return perfil.roles;
-  return [...perfil.roles.filter((rol) => rol !== perfil.rol), nuevo];
-}
 
 export interface CreateOngParams {
   nombre: string;
@@ -1988,10 +1976,7 @@ export const api = {
           const ong = ongs.find((o) => o.id === p.ong_id);
           return {
             ...p,
-            roles: resolveUserRoles(
-              p.rol,
-              p.roles?.map((rol) => ({ rol })),
-            ),
+            roles: rolesDelPerfil(p),
             ongs: ong
               ? { nombre: ong.nombre }
               : { nombre: 'Convención Nacional Bautista de Venezuela' },
@@ -2047,10 +2032,14 @@ export const api = {
       const anterior = profiles[userId];
       if (!anterior) throw new Error('User profile not found in simulation');
 
+      // A new single role leaves the Usuario with just that role, as in the
+      // database (sync_usuario_roles_from_perfil): Gestión de Usuarios writes
+      // the roles of an Iglesia through rolesUsuarioApi instead.
+      const cambiaRol = updates.rol !== undefined && updates.rol !== anterior.rol;
       const updated = {
         ...anterior,
         ...updates,
-        roles: rolesTrasCambiarRolUnico(anterior, updates.rol),
+        roles: cambiaRol ? undefined : anterior.roles,
         updated_at: new Date().toISOString(),
       };
 

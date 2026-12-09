@@ -7,6 +7,8 @@
 --   table, and only the roles of an Iglesia.
 -- - A Usuario always keeps at least one role. While the single role
 --   usuarios_perfiles.rol exists, it stays one of them.
+-- - An Administrador does not take away their own Administrador role: only
+--   another Administrador does, so an Iglesia is not locked out by mistake.
 -- - An ONG keeps exactly one role per Usuario: the table stays a mirror of
 --   usuarios_perfiles.rol there.
 -- =============================================================================
@@ -30,16 +32,26 @@ $$;
 COMMENT ON FUNCTION public.es_rol_de_iglesia(public.user_role) IS
   'True for the Roles de sistema an Administrador gives in an Iglesia.';
 
+-- True when the tenant is an Iglesia (not an ONG).
+CREATE OR REPLACE FUNCTION public.es_iglesia(p_ong_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.ongs o WHERE o.id = p_ong_id AND o.tipo_organizacion = 'ekklesia'
+  );
+$$;
+
 -- -----------------------------------------------------------------------------
--- The single role follows the role table instead of erasing it
+-- The single role keeps the other roles only when nothing is taken away
 -- -----------------------------------------------------------------------------
--- In an Iglesia, writing usuarios_perfiles.rol no longer wipes the other roles:
--- - a role the Usuario already holds becomes the single role and nothing is
---   removed (switching the main role among one's own roles);
--- - a role the Usuario does not hold replaces the old single role, which is
---   what every single-role writer (approval, invitations, the platform panel)
---   means by it.
--- A new profile, a move to another tenant and every ONG keep the exact mirror.
+-- Writing usuarios_perfiles.rol still means "this is the Usuario's role", as
+-- every single-role writer (approval, invitations, the platform panel) uses it:
+-- the Usuario is left with exactly that role. Two writes take nothing away:
+-- - the same role written again (profile upserts write every column);
+-- - the Usuario switching their own single role to a role they already hold.
 CREATE OR REPLACE FUNCTION public.sync_usuario_roles_from_perfil()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -62,20 +74,16 @@ BEGIN
   VALUES (NEW.id, NEW.rol, NEW.ong_id)
   ON CONFLICT (usuario_id, rol) DO UPDATE SET ong_id = EXCLUDED.ong_id;
 
-  IF TG_OP = 'INSERT'
-    OR NEW.ong_id IS DISTINCT FROM OLD.ong_id
-    OR NOT EXISTS (
-      SELECT 1 FROM public.ongs o WHERE o.id = NEW.ong_id AND o.tipo_organizacion = 'ekklesia'
-    )
+  IF TG_OP = 'UPDATE'
+    AND NEW.ong_id IS NOT DISTINCT FROM OLD.ong_id
+    AND (NEW.rol = OLD.rol OR (NEW.id = auth.uid() AND v_ya_lo_tenia))
   THEN
-    DELETE FROM public.usuario_roles
-    WHERE usuario_id = NEW.id
-      AND rol <> NEW.rol;
-  ELSIF OLD.rol IS DISTINCT FROM NEW.rol AND NOT v_ya_lo_tenia THEN
-    DELETE FROM public.usuario_roles
-    WHERE usuario_id = NEW.id
-      AND rol = OLD.rol;
+    RETURN NEW;
   END IF;
+
+  DELETE FROM public.usuario_roles
+  WHERE usuario_id = NEW.id
+    AND rol <> NEW.rol;
 
   RETURN NEW;
 END;
@@ -130,13 +138,8 @@ CREATE POLICY "ins_usuario_roles_administrador"
   WITH CHECK (
     usuario_roles.ong_id = public.get_user_ong_id()
     AND public.has_any_role(ARRAY['administrador', 'admin_iglesia'])
+    AND public.es_iglesia(usuario_roles.ong_id)
     AND public.es_rol_de_iglesia(usuario_roles.rol)
-    AND EXISTS (
-      SELECT 1
-      FROM public.ongs o
-      WHERE o.id = usuario_roles.ong_id
-        AND o.tipo_organizacion = 'ekklesia'
-    )
     AND EXISTS (
       SELECT 1
       FROM public.usuarios_perfiles p
@@ -153,15 +156,15 @@ CREATE POLICY "del_usuario_roles_administrador"
   USING (
     usuario_roles.ong_id = public.get_user_ong_id()
     AND public.has_any_role(ARRAY['administrador', 'admin_iglesia'])
+    AND public.es_iglesia(usuario_roles.ong_id)
     AND (
       public.es_rol_de_iglesia(usuario_roles.rol)
       OR usuario_roles.rol = 'administrador'::public.user_role
     )
-    AND EXISTS (
-      SELECT 1
-      FROM public.ongs o
-      WHERE o.id = usuario_roles.ong_id
-        AND o.tipo_organizacion = 'ekklesia'
+    -- Not their own Administrador role: another Administrador takes it away.
+    AND NOT (
+      usuario_roles.usuario_id = auth.uid()
+      AND usuario_roles.rol IN ('administrador', 'admin_iglesia')
     )
   );
 
@@ -202,9 +205,7 @@ BEGIN
       USING ERRCODE = 'P0002', HINT = 'roles';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM public.ongs o WHERE o.id = v_perfil.ong_id AND o.tipo_organizacion = 'ekklesia'
-  ) THEN
+  IF NOT public.es_iglesia(v_perfil.ong_id) THEN
     RAISE EXCEPTION 'En una ONG cada Usuario tiene un solo rol.'
       USING ERRCODE = '23514', HINT = 'roles';
   END IF;
@@ -229,16 +230,19 @@ BEGIN
     RAISE EXCEPTION 'Elige solo roles de la Iglesia.'
       USING ERRCODE = '22023', HINT = 'roles';
   END IF;
+  IF p_usuario_id = auth.uid() AND EXISTS (
+    SELECT 1
+    FROM public.usuario_roles ur
+    WHERE ur.usuario_id = p_usuario_id
+      AND ur.rol IN ('administrador', 'admin_iglesia')
+      AND NOT (ur.rol = ANY (v_roles))
+  ) THEN
+    RAISE EXCEPTION 'No puedes quitarte el rol de Administrador: pídeselo a otro Administrador.'
+      USING ERRCODE = '42501', HINT = 'roles';
+  END IF;
 
-  -- Add first, then move the single role, then remove: the Usuario never
-  -- stands without the roles they keep.
-  INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
-  SELECT p_usuario_id, r, v_perfil.ong_id
-  FROM unnest(v_roles) AS r
-  WHERE NOT EXISTS (
-    SELECT 1 FROM public.usuario_roles ur WHERE ur.usuario_id = p_usuario_id AND ur.rol = r
-  );
-
+  -- The single role first: written by another Usuario it leaves only itself
+  -- (sync_usuario_roles_from_perfil), so the roles to keep are added after it.
   IF NOT (v_perfil.rol = ANY (v_roles)) THEN
     UPDATE public.usuarios_perfiles
     SET rol = v_roles[1]
@@ -250,6 +254,13 @@ BEGIN
     END IF;
   END IF;
 
+  INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
+  SELECT p_usuario_id, r, v_perfil.ong_id
+  FROM unnest(v_roles) AS r
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.usuario_roles ur WHERE ur.usuario_id = p_usuario_id AND ur.rol = r
+  );
+
   DELETE FROM public.usuario_roles
   WHERE usuario_id = p_usuario_id
     AND NOT (rol = ANY (v_roles));
@@ -258,7 +269,7 @@ BEGIN
     SELECT ur.rol FROM public.usuario_roles ur WHERE ur.usuario_id = p_usuario_id ORDER BY ur.rol
   );
   IF v_resultado IS DISTINCT FROM v_roles THEN
-    RAISE EXCEPTION 'Solo el Administrador de la Iglesia cambia los roles de un Usuario.'
+    RAISE EXCEPTION 'Ese Usuario tiene un rol que no es de la Iglesia y no se puede quitar aquí.'
       USING ERRCODE = '42501', HINT = 'roles';
   END IF;
   RETURN v_resultado;

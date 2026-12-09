@@ -151,6 +151,20 @@ export function resolveUserRoles<R extends string>(
   return roles;
 }
 
+/**
+ * The roles of a profile as Modo Demostración stores it: its single role plus
+ * the roles kept beside it, if any (#88).
+ */
+export function rolesDelPerfil<R extends string>(perfil: {
+  rol: R;
+  roles?: readonly R[] | null;
+}): R[] {
+  return resolveUserRoles(
+    perfil.rol,
+    perfil.roles?.map((rol) => ({ rol })),
+  );
+}
+
 /** True when the Usuario holds this Rol de sistema, among all of their roles. */
 export function hasRole(holder: RoleHolder | null | undefined, role: string): boolean {
   return holder?.roles.includes(role) ?? false;
