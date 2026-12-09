@@ -94,6 +94,9 @@ export const EXPENSE_APPROVE_ROLES = [
   'director',
 ] as const;
 
+/** Who changes the structure of the Organigrama: sub-Unidades, names and Tipos (#93). */
+export const ORG_STRUCTURE_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',

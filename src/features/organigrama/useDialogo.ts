@@ -1,0 +1,47 @@
+import { useEffect, useRef, type RefObject } from 'react';
+
+const ENFOCABLES =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A modal dialog for the keyboard: Escape closes it, Tab stays inside it, and
+ * on closing the focus goes back to whatever opened it.
+ */
+export function useDialogo(dialogo: RefObject<HTMLElement | null>, onClose: () => void): void {
+  const cerrar = useRef(onClose);
+  useEffect(() => {
+    cerrar.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const abridor = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        cerrar.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogo.current) return;
+      const enfocables = [...dialogo.current.querySelectorAll<HTMLElement>(ENFOCABLES)];
+      if (enfocables.length === 0) return;
+      const primero = enfocables[0];
+      const ultimo = enfocables[enfocables.length - 1];
+      const dentro = dialogo.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === primero || !dentro)) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && (document.activeElement === ultimo || !dentro)) {
+        e.preventDefault();
+        primero.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      // The chart must not scroll to the box that gets the focus back.
+      if (abridor?.isConnected) abridor.focus({ preventScroll: true });
+    };
+  }, [dialogo]);
+}

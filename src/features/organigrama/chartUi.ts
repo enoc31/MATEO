@@ -8,7 +8,8 @@ export interface ChartUi {
   expanded: ReadonlySet<string>;
   showArchived: boolean;
   toggle: (unidadId: string) => void;
-  focus: (unidadId: string) => void;
+  /** Focuses the box and opens the detail of its Unidad. */
+  abrir: (unidadId: string) => void;
 }
 
 export const ChartUiContext = createContext<ChartUi | null>(null);

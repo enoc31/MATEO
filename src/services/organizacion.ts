@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
+import { ORG_STRUCTURE_ROLES, hasAnyRole } from '../utils/rolePermissions';
 import { demoOrganizacion } from './organizacionDemo';
 
 /**
@@ -45,6 +46,113 @@ export interface Organizacion {
 export interface IglesiaRef {
   id: string;
   nombre: string;
+}
+
+/** Who asks for a change, as the screen knows them. */
+export interface ActorOrganizacion {
+  roles: readonly string[];
+}
+
+/** A sub-Unidad to add: its name, its Tipo de unidad and the Unidad it hangs from. */
+export interface NuevaSubunidad {
+  padreId: string;
+  nombre: string;
+  tipoId: string;
+}
+
+export const SIN_PERMISO_ESTRUCTURA =
+  'Solo el Administrador o el Secretario cambian la estructura del Organigrama.';
+const UNIDAD_NO_ENCONTRADA = 'No encontramos esa Unidad en el Organigrama de tu Iglesia.';
+const NOMBRE_MAXIMO = 120;
+
+/** The Administrador and the Secretario add sub-Unidades, rename Unidades and change their Tipo. */
+export function puedeEditarEstructura(usuario: ActorOrganizacion | null | undefined): boolean {
+  return hasAnyRole(usuario, ORG_STRUCTURE_ROLES);
+}
+
+/** The Tipos de unidad a Unidad can take now, in their order. */
+export function tiposActivos(org: Organizacion): TipoUnidad[] {
+  return org.tipos.filter((t) => t.activo);
+}
+
+/** Why a name cannot be a Unidad's, or null when it can. */
+export function validarNombreUnidad(nombre: string): string | null {
+  const limpio = nombre.trim();
+  if (!limpio) return 'Escribe el nombre de la Unidad.';
+  if (limpio.length > NOMBRE_MAXIMO) {
+    return `El nombre de una Unidad admite hasta ${NOMBRE_MAXIMO} caracteres.`;
+  }
+  return null;
+}
+
+function validarTipo(org: Organizacion, tipoId: string): string | null {
+  return org.tipos.some((t) => t.id === tipoId && t.activo)
+    ? null
+    : 'Elige un Tipo de unidad activo.';
+}
+
+/** The rules of adding a sub-Unidad, the same the database applies. */
+export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): string | null {
+  const padre = org.unidad(nueva.padreId);
+  if (!padre) return UNIDAD_NO_ENCONTRADA;
+  if (padre.archivada) return 'Una Unidad archivada no admite sub-Unidades nuevas.';
+  return validarNombreUnidad(nueva.nombre) ?? validarTipo(org, nueva.tipoId);
+}
+
+/** The Unidad to rename or retype: any but the root. */
+function unidadBajoLaRaiz(org: Organizacion, unidadId: string, siEsRaiz: string): Unidad {
+  const unidad = org.unidad(unidadId);
+  if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
+  if (unidad.parentId === null) throw new Error(siEsRaiz);
+  return unidad;
+}
+
+function asegurarPermiso(actor: ActorOrganizacion): void {
+  if (!puedeEditarEstructura(actor)) throw new Error(SIN_PERMISO_ESTRUCTURA);
+}
+
+/** The message for a refused write: the database's own words for its structure rules. */
+function mensajeDeEscritura(error: { code?: string; message?: string }): string {
+  if (error.code === '42501') return SIN_PERMISO_ESTRUCTURA;
+  if (error.code === '23514' && error.message && !error.message.includes('violates check')) {
+    return error.message;
+  }
+  return 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.';
+}
+
+// ── Modo Demostración: the Organigrama of the demo Iglesia, kept in this browser ──
+const demoKey = (iglesiaId: string) => `mateo_organigrama_${iglesiaId}`;
+
+interface OrganigramaGuardado {
+  unidades: Unidad[];
+  tipos: TipoUnidad[];
+}
+
+function leerDemo(iglesia: IglesiaRef): OrganigramaGuardado {
+  const guardado = localStorage.getItem(demoKey(iglesia.id));
+  if (guardado) {
+    try {
+      const datos = JSON.parse(guardado) as Partial<OrganigramaGuardado>;
+      if (Array.isArray(datos.unidades) && Array.isArray(datos.tipos)) {
+        // The root always carries the Iglesia's name.
+        const unidades = datos.unidades.map((u) =>
+          u.parentId === null ? { ...u, nombre: iglesia.nombre } : u,
+        );
+        return { unidades, tipos: datos.tipos };
+      }
+    } catch (error) {
+      console.warn('The saved demo Organigrama is unreadable; starting from the template.', error);
+    }
+  }
+  return demoOrganizacion(iglesia.nombre);
+}
+
+function guardarDemo(
+  iglesia: IglesiaRef,
+  unidades: readonly Unidad[],
+  tipos: readonly TipoUnidad[],
+) {
+  localStorage.setItem(demoKey(iglesia.id), JSON.stringify({ unidades, tipos }));
 }
 
 /** Builds the queries over one Iglesia's Unidades and Tipos de unidad. */
@@ -109,19 +217,58 @@ interface UnidadRow {
   archivada_at: string | null;
 }
 
+const UNIDAD_COLUMNAS = 'id, nombre, tipo_unidad_id, unidad_superior_id, archivada_at';
+
+function deFila(row: UnidadRow): Unidad {
+  return {
+    id: row.id,
+    nombre: row.nombre,
+    tipoId: row.tipo_unidad_id,
+    parentId: row.unidad_superior_id,
+    archivada: row.archivada_at !== null,
+  };
+}
+
+/** Saves a renamed or retyped Unidad and returns the Organigrama with it. */
+async function guardarCambio(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  cambiada: Unidad,
+  columnas: { nombre: string } | { tipo_unidad_id: string },
+): Promise<Organizacion> {
+  const unidades = org.unidades.map((u) => (u.id === cambiada.id ? cambiada : u));
+  if (supabaseConfig.isSimulationMode) {
+    guardarDemo(iglesia, unidades, org.tipos);
+    return crearOrganizacion(unidades, org.tipos);
+  }
+
+  const { data, error } = await supabase
+    .from('unidades')
+    .update(columnas)
+    .eq('id', cambiada.id)
+    .eq('ong_id', iglesia.id)
+    .select(UNIDAD_COLUMNAS)
+    .maybeSingle<UnidadRow>();
+  if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+  // RLS hides the row from whoever may not change it: nothing was saved.
+  if (!data) throw new Error(SIN_PERMISO_ESTRUCTURA);
+  const guardada = deFila(data);
+  return crearOrganizacion(
+    org.unidades.map((u) => (u.id === guardada.id ? guardada : u)),
+    org.tipos,
+  );
+}
+
 export const organizacionApi = {
   /** The Organigrama of an Iglesia. RLS lets any Usuario of the Iglesia read it. */
   async cargar(iglesia: IglesiaRef): Promise<Organizacion> {
     if (supabaseConfig.isSimulationMode) {
-      const demo = demoOrganizacion(iglesia.nombre);
+      const demo = leerDemo(iglesia);
       return crearOrganizacion(demo.unidades, demo.tipos);
     }
 
     const [unidadesRes, tiposRes] = await Promise.all([
-      supabase
-        .from('unidades')
-        .select('id, nombre, tipo_unidad_id, unidad_superior_id, archivada_at')
-        .eq('ong_id', iglesia.id),
+      supabase.from('unidades').select(UNIDAD_COLUMNAS).eq('ong_id', iglesia.id),
       supabase.from('tipos_unidad').select('id, nombre, orden, activo').eq('ong_id', iglesia.id),
     ]);
     const error = unidadesRes.error ?? tiposRes.error;
@@ -134,14 +281,82 @@ export const organizacionApi = {
       );
     }
 
-    const unidades: Unidad[] = ((unidadesRes.data ?? []) as UnidadRow[]).map((row) => ({
-      id: row.id,
-      nombre: row.nombre,
-      tipoId: row.tipo_unidad_id,
-      parentId: row.unidad_superior_id,
-      archivada: row.archivada_at !== null,
-    }));
+    const unidades = ((unidadesRes.data ?? []) as UnidadRow[]).map(deFila);
     const tipos = (tiposRes.data ?? []) as TipoUnidad[];
     return crearOrganizacion(unidades, tipos);
+  },
+
+  /** Adds a sub-Unidad below a Unidad that is not archived, and returns the new Organigrama. */
+  async agregarSubunidad(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    nueva: NuevaSubunidad,
+    actor: ActorOrganizacion,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const rechazo = validarSubunidad(org, nueva);
+    if (rechazo) throw new Error(rechazo);
+    const nombre = nueva.nombre.trim();
+
+    let unidad: Unidad;
+    if (supabaseConfig.isSimulationMode) {
+      unidad = {
+        id: `demo-u-${crypto.randomUUID()}`,
+        nombre,
+        tipoId: nueva.tipoId,
+        parentId: nueva.padreId,
+        archivada: false,
+      };
+      guardarDemo(iglesia, [...org.unidades, unidad], org.tipos);
+    } else {
+      const { data, error } = await supabase
+        .from('unidades')
+        .insert({
+          ong_id: iglesia.id,
+          nombre,
+          tipo_unidad_id: nueva.tipoId,
+          unidad_superior_id: nueva.padreId,
+        })
+        .select(UNIDAD_COLUMNAS)
+        .single<UnidadRow>();
+      if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+      unidad = deFila(data);
+    }
+    return crearOrganizacion([...org.unidades, unidad], org.tipos);
+  },
+
+  /** Renames a Unidad. The root carries the Iglesia's name. */
+  async renombrar(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    unidadId: string,
+    nombre: string,
+    actor: ActorOrganizacion,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const unidad = unidadBajoLaRaiz(
+      org,
+      unidadId,
+      'La raíz lleva el nombre de la Iglesia: cámbialo en el Perfil de la Iglesia.',
+    );
+    const rechazo = validarNombreUnidad(nombre);
+    if (rechazo) throw new Error(rechazo);
+    const limpio = nombre.trim();
+    return guardarCambio(iglesia, org, { ...unidad, nombre: limpio }, { nombre: limpio });
+  },
+
+  /** Changes the Tipo de unidad of a Unidad to an active one. The root has none. */
+  async cambiarTipo(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    unidadId: string,
+    tipoId: string,
+    actor: ActorOrganizacion,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const unidad = unidadBajoLaRaiz(org, unidadId, 'La raíz no tiene Tipo de unidad.');
+    const rechazo = validarTipo(org, tipoId);
+    if (rechazo) throw new Error(rechazo);
+    return guardarCambio(iglesia, org, { ...unidad, tipoId }, { tipo_unidad_id: tipoId });
   },
 };

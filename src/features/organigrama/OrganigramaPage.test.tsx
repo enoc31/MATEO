@@ -82,9 +82,9 @@ beforeAll(() => {
   });
 });
 
-function inOrganization(tipo_organizacion: 'ekklesia' | 'ong') {
+function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] = ['pastor']) {
   vi.mocked(AuthContextModule.useAuth).mockReturnValue({
-    profile: { id: 'u-1', rol: 'pastor', roles: ['pastor'] },
+    profile: { id: 'u-1', rol: roles[0], roles },
     activeOng: { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel', tipo_organizacion },
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
 }
@@ -108,6 +108,7 @@ async function openOrganigrama() {
 
 describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)', () => {
   beforeEach(() => {
+    localStorage.clear();
     inOrganization('ekklesia');
   });
 
@@ -181,13 +182,147 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     ).not.toBeInTheDocument();
   });
 
-  it('a click on a box only focuses it', async () => {
+  it('a click on a box focuses it and opens the detail of its Unidad, read only for a Pastor', async () => {
+    await openOrganigrama();
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    jovenes.focus();
+
+    fireEvent.click(jovenes);
+
+    expect(jovenes).toHaveAttribute('aria-pressed', 'true');
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    expect(within(detalle).getByText('Ministerio', { selector: '.org-modal-tipo' })).toBeVisible();
+    expect(
+      within(within(detalle).getByRole('navigation', { name: 'Ruta desde la raíz' })).getByRole(
+        'button',
+        { name: 'Iglesia Bautista Emanuel' },
+      ),
+    ).toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Jóvenes Adultos' })).toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
+    ).not.toBeInTheDocument();
+    expect(within(detalle).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
+
+    // A sub-Unidad is a link to its own detail.
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Adolescentes' }));
+    const adolescentes = await screen.findByRole('dialog', { name: 'Adolescentes' });
+    expect(within(adolescentes).getByRole('heading', { name: 'Adolescentes' })).toHaveFocus();
+    expect(
+      within(adolescentes).getByRole('button', { name: 'Ministerio de Jóvenes' }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(jovenes).toHaveFocus();
+  });
+
+  it('a click in the navigator opens the detail too', async () => {
     await openOrganigrama();
 
-    fireEvent.click(await findBox('Comité de Finanzas'));
+    fireEvent.click(
+      within(navigator()).getByRole('button', { name: 'Comité de Finanzas, Comité' }),
+    );
 
-    expect(await findBox('Comité de Finanzas')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Comité de Finanzas' })).toBeInTheDocument();
+  });
+
+  it('the Secretario adds a sub-Unidad and the chart shows it at once', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+    fireEvent.click(await findBox('Ministerio de Alabanza'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Alabanza' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const form = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+    expect(within(form).getByLabelText('Nombre')).toHaveFocus();
+    fireEvent.change(within(form).getByLabelText('Nombre'), { target: { value: 'Danza' } });
+    expect(within(form).getByLabelText('Tipo de unidad')).toHaveValue('demo-tipo-ministerio');
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Sub-Unidad «Danza» agregada.',
+    );
+    expect(within(detalle).getByRole('button', { name: 'Danza' })).toBeInTheDocument();
+    expect(await findBox('Danza')).toHaveAccessibleName('Danza, Ministerio');
+  });
+
+  it('the Administrador renames a Unidad and changes its Tipo; the root keeps its name', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    await openOrganigrama();
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    const raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Agregar sub-Unidad' })).toBeInTheDocument();
+    expect(within(raiz).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
+    expect(within(raiz).queryByRole('button', { name: 'Cambiar Tipo' })).not.toBeInTheDocument();
+    expect(within(raiz).getByText(/La raíz lleva el nombre de la Iglesia/)).toBeInTheDocument();
+
+    fireEvent.click(within(raiz).getByRole('button', { name: 'Comité de Finanzas' }));
+    const comite = await screen.findByRole('dialog', { name: 'Comité de Finanzas' });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.change(within(comite).getByLabelText('Nombre'), {
+      target: { value: 'Comité de Mayordomía' },
+    });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Guardar nombre' }));
+
+    expect(await within(comite).findByRole('status')).toHaveTextContent(
+      'Unidad renombrada: «Comité de Mayordomía».',
+    );
+    expect(
+      within(comite).getByRole('heading', { name: 'Comité de Mayordomía' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(comite).getByRole('button', { name: 'Cambiar Tipo' }));
+    fireEvent.change(within(comite).getByLabelText('Tipo de unidad'), {
+      target: { value: 'demo-tipo-ministerio' },
+    });
+    fireEvent.click(within(comite).getByRole('button', { name: 'Guardar Tipo' }));
+
+    expect(await within(comite).findByRole('status')).toHaveTextContent(
+      'Comité de Mayordomía ahora es Ministerio.',
+    );
+    expect(await findBox('Comité de Mayordomía')).toHaveAccessibleName(
+      'Comité de Mayordomía, Ministerio',
+    );
+  });
+
+  it('an archived Unidad admits no new sub-Unidades', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    await openOrganigrama();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+
+    fireEvent.click(await findBox('Comité Pro-Templo'));
+
+    const detalle = await screen.findByRole('dialog', { name: 'Comité Pro-Templo' });
+    expect(
+      within(detalle).getByText('Unidad archivada: no admite sub-Unidades nuevas.'),
+    ).toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says why a change was not saved, and keeps the form', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    vi.spyOn(organizacionApi, 'agregarSubunidad').mockRejectedValueOnce(
+      new Error('Una Unidad archivada no admite sub-Unidades nuevas.'),
+    );
+    await openOrganigrama();
+    fireEvent.click(await findBox('Ministerio de Niños'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Niños' });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const form = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent('Escribe el nombre de la Unidad.');
+
+    fireEvent.change(within(form).getByLabelText('Nombre'), { target: { value: 'Cuna 2' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Agregar sub-Unidad' }));
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Una Unidad archivada no admite sub-Unidades nuevas.',
+    );
+    expect(within(form).getByLabelText('Nombre')).toHaveValue('Cuna 2');
   });
 
   it('shows the archived Unidades only with «Archivadas»', async () => {

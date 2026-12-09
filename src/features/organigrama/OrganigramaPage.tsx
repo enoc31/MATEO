@@ -1,17 +1,44 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
-import { organizacionApi, type Organizacion } from '../../services/organizacion';
+import {
+  organizacionApi,
+  puedeEditarEstructura,
+  type ActorOrganizacion,
+  type IglesiaRef,
+  type Organizacion,
+} from '../../services/organizacion';
 import { OrganigramaView } from './OrganigramaView';
+import type { EditorEstructura } from './UnidadDetalle';
 
 type Carga =
   | { estado: 'cargando' }
   | { estado: 'error'; mensaje: string }
   | { estado: 'listo'; org: Organizacion };
 
-/** «Estructura y Ministerios»: the Iglesia's Organigrama, read only for now (#91). */
+/** The structure commands on the Organigrama on screen; each change replaces it. */
+function crearEditor(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  actor: ActorOrganizacion,
+  onCambio: (org: Organizacion) => void,
+): EditorEstructura {
+  return {
+    agregarSubunidad: async (nueva) =>
+      onCambio(await organizacionApi.agregarSubunidad(iglesia, org, nueva, actor)),
+    renombrar: async (unidadId, nombre) =>
+      onCambio(await organizacionApi.renombrar(iglesia, org, unidadId, nombre, actor)),
+    cambiarTipo: async (unidadId, tipoId) =>
+      onCambio(await organizacionApi.cambiarTipo(iglesia, org, unidadId, tipoId, actor)),
+  };
+}
+
+/**
+ * «Estructura y Ministerios»: the Iglesia's Organigrama (#91). The Administrador
+ * and the Secretario also change its structure from the detail of a Unidad (#93).
+ */
 export const OrganigramaPage: React.FC = () => {
-  const { activeOng } = useAuth();
+  const { activeOng, profile } = useAuth();
   const iglesiaId = activeOng?.tipo_organizacion === 'ekklesia' ? activeOng.id : undefined;
   const iglesiaNombre = activeOng?.nombre ?? '';
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
@@ -62,9 +89,16 @@ export const OrganigramaPage: React.FC = () => {
     );
   }
 
+  const editor =
+    profile && puedeEditarEstructura(profile)
+      ? crearEditor({ id: iglesiaId, nombre: iglesiaNombre }, carga.org, profile, (org) =>
+          setCarga({ estado: 'listo', org }),
+        )
+      : null;
+
   return (
     <ReactFlowProvider>
-      <OrganigramaView org={carga.org} />
+      <OrganigramaView org={carga.org} editor={editor} />
     </ReactFlowProvider>
   );
 };
