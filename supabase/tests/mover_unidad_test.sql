@@ -80,9 +80,12 @@ SELECT results_eq(
   'Its branch moved with it: Células still hangs from Adolescentes'
 );
 
+-- Adding the Unidades of the setup already took the lock of the Iglesia
+-- (#97), so holding it would prove nothing here.
 SELECT ok(
-  EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted),
-  'A move holds the lock of the Iglesia until the transaction ends'
+  pg_get_functiondef('public.unidades_movimiento_en_orden()'::regprocedure)
+    LIKE '%pg_advisory_xact_lock(hashtextextended(''organigrama:''%',
+  'A move takes the lock of the Iglesia'
 );
 
 SELECT throws_ok(

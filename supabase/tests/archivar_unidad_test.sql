@@ -4,7 +4,7 @@
 -- Unidad admits no new Cargos nor sub-Unidades.
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(23);
 
 SELECT has_function('public', 'archivar_unidad', ARRAY['uuid'], 'archivar_unidad exists');
 SELECT has_trigger('public', 'unidades', 'trg_unidades_alta_en_orden',
@@ -110,9 +110,12 @@ SELECT is(
   1,
   'The Cargos of the Persona in other Unidades stay'
 );
+-- The setup already took the lock of the Iglesia, so holding it proves
+-- nothing here: the race itself was checked with two sessions.
 SELECT ok(
-  EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted),
-  'Archiving holds the lock of the Iglesia until the transaction ends'
+  pg_get_functiondef('public.unidades_archivar()'::regprocedure)
+    LIKE '%pg_advisory_xact_lock(hashtextextended(''organigrama:''%',
+  'Archiving takes the lock of the Iglesia'
 );
 
 SELECT throws_ok(
@@ -160,6 +163,19 @@ SELECT throws_ok(
   'nor new sub-Unidades'
 );
 SELECT throws_ok(
+  $$UPDATE public.unidades SET archivada_at = NULL WHERE id = 'd5000000-0000-0000-0000-000000000097'$$,
+  '23514',
+  'Una Unidad archivada sigue archivada: no se reactiva ni cambia la fecha de su archivo.',
+  'An archived Unidad is not made active again, so nothing active hangs below an archived one'
+);
+SELECT throws_ok(
+  $$UPDATE public.unidades SET archivada_at = now() - interval '1 day'
+    WHERE id = 'd3000000-0000-0000-0000-000000000097'$$,
+  '23514',
+  'Una Unidad archivada sigue archivada: no se reactiva ni cambia la fecha de su archivo.',
+  'nor dated again'
+);
+SELECT throws_ok(
   $$SELECT public.archivar_unidad('d9000000-0000-0000-0000-000000000097')$$,
   'P0002',
   'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
@@ -190,9 +206,16 @@ SELECT ok(
 );
 SELECT is(
   (SELECT cargo_id FROM public.asignar_cargo(
-     'p97-luis', 'd1000000-0000-0000-0000-000000000097', (SELECT lider FROM ids))),
+     'p97-ana', 'd1000000-0000-0000-0000-000000000097', (SELECT lider FROM ids))),
   (SELECT lider FROM ids),
-  'Giving a Cargo, with the lock of the Iglesia, still works'
+  'Giving a Cargo that replaces another, with the lock of the Iglesia taken first, still works'
+);
+SELECT results_eq(
+  $$SELECT cargo_id, hasta IS NULL FROM public.asignaciones_cargo
+    WHERE persona_id = 'p97-ana' AND unidad_id = 'd1000000-0000-0000-0000-000000000097'
+    ORDER BY hasta NULLS LAST$$,
+  $$SELECT miembro, false FROM ids UNION ALL SELECT lider, true FROM ids$$,
+  'and the Cargo it replaced ended'
 );
 
 SELECT * FROM finish();

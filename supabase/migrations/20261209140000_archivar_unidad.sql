@@ -6,6 +6,8 @@
 --     archived: unidades_raiz_no_archivada);
 --   * ends today every active Cargo of the Unidad, by whoever archives it;
 --   * keeps when and by whom (archivada_at, archivada_por: unidades_validar).
+-- Archiving is final: an archived Unidad is not made active again nor dated
+-- again, so none of its sub-Unidades comes back below an archived Unidad.
 --
 -- Nothing new may land in a Unidad while it is being archived: a sub-Unidad
 -- added, a Unidad moved below it or a Cargo given there would stay active in an
@@ -55,6 +57,11 @@ AS $$
 DECLARE
   v_activas INT;
 BEGIN
+  IF OLD.archivada_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Una Unidad archivada sigue archivada: no se reactiva ni cambia la fecha de su archivo.'
+      USING ERRCODE = 'check_violation', HINT = 'organigrama';
+  END IF;
+
   PERFORM pg_advisory_xact_lock(hashtextextended('organigrama:' || NEW.ong_id::text, 0));
 
   SELECT count(*) INTO v_activas
@@ -76,13 +83,13 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.unidades_archivar() IS
-  'Refuses archiving a Unidad with active sub-Unidades and ends its active Cargos today (#97).';
+  'Archiving is final; it is refused while the Unidad has active sub-Unidades, and ends its active Cargos today (#97).';
 
 DROP TRIGGER IF EXISTS trg_unidades_archivar ON public.unidades;
 CREATE TRIGGER trg_unidades_archivar
 BEFORE UPDATE OF archivada_at ON public.unidades
 FOR EACH ROW
-WHEN (OLD.archivada_at IS NULL AND NEW.archivada_at IS NOT NULL)
+WHEN (OLD.archivada_at IS DISTINCT FROM NEW.archivada_at)
 EXECUTE FUNCTION public.unidades_archivar();
 
 -- asignar_cargo takes the Iglesia's lock first, instead of one per Persona and

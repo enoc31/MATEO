@@ -113,24 +113,25 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
-/** The Unidad that may move there, or why it may not. */
-type Movimiento = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+/** The Unidad a change applies to, or why it may not apply. */
+type Revision = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+
+const rechazada = (mensaje: string): Revision => ({ unidad: null, rechazo: mensaje });
 
 /**
  * The rules of a move, in the order the database checks them: the Unidad and
  * its destination are in the Iglesia, the destination is not archived, the
  * root does not move, and no Unidad lands inside its own branch.
  */
-function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Movimiento {
-  const rechazo = (mensaje: string): Movimiento => ({ unidad: null, rechazo: mensaje });
+function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Revision {
   const unidad = org.unidad(unidadId);
-  if (!unidad) return rechazo(UNIDAD_NO_ENCONTRADA);
+  if (!unidad) return rechazada(UNIDAD_NO_ENCONTRADA);
   const destino = org.unidad(destinoId);
-  if (!destino) return rechazo('Elige una Unidad superior del Organigrama de tu Iglesia.');
-  if (destino.archivada) return rechazo('Una Unidad archivada no admite sub-Unidades nuevas.');
-  if (unidad.parentId === null) return rechazo('La raíz de la Iglesia no se mueve.');
+  if (!destino) return rechazada('Elige una Unidad superior del Organigrama de tu Iglesia.');
+  if (destino.archivada) return rechazada('Una Unidad archivada no admite sub-Unidades nuevas.');
+  if (unidad.parentId === null) return rechazada('La raíz de la Iglesia no se mueve.');
   if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
-    return rechazo('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
+    return rechazada('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
   }
   return { unidad, rechazo: null };
 }
@@ -144,22 +145,29 @@ export function validarMovimiento(
   return revisarMovimiento(org, unidadId, destinoId).rechazo;
 }
 
+/** The rules of archiving (#97), as the database checks them. */
+function revisarArchivo(org: Organizacion, unidadId: string): Revision {
+  const unidad = org.unidad(unidadId);
+  if (!unidad) return rechazada(UNIDAD_NO_ENCONTRADA);
+  if (unidad.parentId === null) return rechazada('La raíz del Organigrama no se archiva.');
+  if (unidad.archivada) return rechazada('Esa Unidad ya está archivada.');
+  if (org.hijos(unidad.id, false).length > 0) {
+    return rechazada(
+      `No se puede archivar «${unidad.nombre}» mientras tenga sub-Unidades activas: archívalas o muévelas primero.`,
+    );
+  }
+  return { unidad, rechazo: null };
+}
+
+/** Why the Unidad cannot be archived, or null when it can. */
+export function validarArchivo(org: Organizacion, unidadId: string): string | null {
+  return revisarArchivo(org, unidadId).rechazo;
+}
+
 /**
  * Where a Unidad can move, in the order of the tree: every Unidad the rules
  * allow, but the one it already hangs from.
  */
-/** Why the Unidad cannot be archived, or null when it can (#97). The rules of the database. */
-export function validarArchivo(org: Organizacion, unidadId: string): string | null {
-  const unidad = org.unidad(unidadId);
-  if (!unidad) return UNIDAD_NO_ENCONTRADA;
-  if (unidad.parentId === null) return 'La raíz del Organigrama no se archiva.';
-  if (unidad.archivada) return 'Esa Unidad ya está archivada.';
-  if (org.hijos(unidad.id, false).length > 0) {
-    return `No se puede archivar «${unidad.nombre}» mientras tenga sub-Unidades activas: archívalas o muévelas primero.`;
-  }
-  return null;
-}
-
 export function destinosDeMovimiento(org: Organizacion, unidadId: string): Unidad[] {
   const actual = org.unidad(unidadId)?.parentId;
   const enOrden = (u: Unidad): Unidad[] => [u, ...org.hijos(u.id, true).flatMap(enOrden)];
@@ -503,15 +511,15 @@ export const organizacionApi = {
     actor: ActorArchivo,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const rechazo = validarArchivo(org, unidadId);
+    const { unidad, rechazo } = revisarArchivo(org, unidadId);
     if (rechazo !== null) throw new Error(rechazo);
-    const unidad = org.unidad(unidadId);
-    if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
 
     if (supabaseConfig.isSimulationMode) {
+      // Its Cargos end first: if saving stops halfway, no Cargo stays active
+      // in an archived Unidad.
+      terminarCargosDeUnidadDemo(iglesia.id, unidadId, actor.nombre);
       const unidades = conUnidad(org.unidades, { ...unidad, archivada: true });
       guardarDemo(iglesia, unidades, org.tipos);
-      terminarCargosDeUnidadDemo(iglesia.id, unidadId, actor.nombre);
       return crearOrganizacion(unidades, org.tipos);
     }
 
