@@ -265,11 +265,14 @@ export const ONG_ROLE_OPTIONS: RoleOption[] = [
   },
 ];
 
+/** The default label of a role: the organization's own list first, then the other one. */
 export function getRoleLabel(rol: string, tipoOrganizacion?: 'ong' | 'ekklesia'): string {
-  const list = tipoOrganizacion === 'ekklesia' ? EKKLESIA_ROLE_OPTIONS : ONG_ROLE_OPTIONS;
-  const match = list.find((item) => item.value === rol);
+  const [list, other] =
+    tipoOrganizacion === 'ekklesia'
+      ? [EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS]
+      : [ONG_ROLE_OPTIONS, EKKLESIA_ROLE_OPTIONS];
+  const match = list.find((item) => item.value === rol) ?? other.find((item) => item.value === rol);
   if (match) return match.label;
-  if (rol === 'administrador') return 'Administrador General';
   if (rol === 'super_admin') return 'Super Administrador';
   return rol.replace(/_/g, ' ');
 }

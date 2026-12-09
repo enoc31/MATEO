@@ -119,6 +119,8 @@ describe('rolePermissions helpers', () => {
     expect(getRoleLabel('admin_iglesia', 'ekklesia')).toBe('Administrador de Iglesia');
     expect(getRoleLabel('lider_ministerio', 'ekklesia')).toBe('Líder de Ministerio');
     expect(getRoleLabel('coordinador', 'ong')).toBe('Coordinador');
+    expect(getRoleLabel('lider_ministerio')).toBe('Líder de Ministerio');
+    expect(getRoleLabel('administrador', 'ekklesia')).toBe('Administrador General');
   });
 
   it('formats contribution categories cleanly including custom categories', () => {

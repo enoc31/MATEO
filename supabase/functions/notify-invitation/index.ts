@@ -10,13 +10,27 @@ const corsHeaders = {
     'authorization, x-client-info, apikey, content-type, traceparent, tracestate, baggage, x-supabase-api-version',
 };
 
+const HTML_ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (ch) => HTML_ENTITIES[ch] ?? ch);
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    const { email, rol, ongNombre, inviteUrl, invitadoPorNombre } = await req.json();
+    const { email, rol, rolEtiqueta, ongNombre, inviteUrl, invitadoPorNombre } = await req.json();
+    // The Iglesia's own name for the role (#90), when the app sends it. It is
+    // free text typed by the Administrador, so it is escaped before going into HTML.
+    const rolMostrado = escapeHtml(String(rolEtiqueta || rol || 'miembro').toUpperCase());
 
     if (!email || !inviteUrl) {
       return new Response(
@@ -81,7 +95,7 @@ serve(async (req) => {
             </p>
             <div style="background-color: #f8fafc; padding: 18px; border-radius: 8px; margin-bottom: 24px; border: 1px solid #e2e8f0; line-height: 1.8;">
               <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Organización:</strong> <span style="color: #0f172a;">${ongNombre || 'MATEO'}</span></p>
-              <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Rol Asignado:</strong> <span style="color: #0f172a;">${rol ? rol.toUpperCase() : 'MIEMBRO'}</span></p>
+              <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Rol Asignado:</strong> <span style="color: #0f172a;">${rolMostrado}</span></p>
               <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Correo Invitado:</strong> <span style="color: #0f172a;">${email}</span></p>
             </div>
             <p style="font-size: 15px; line-height: 1.6; color: #334155; margin-bottom: 24px;">
