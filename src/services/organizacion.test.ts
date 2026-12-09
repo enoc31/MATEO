@@ -16,6 +16,8 @@ import {
   organizacionApi,
   puedeEditarEstructura,
   validarArchivo,
+  unidadDeLaUrl,
+  urlDeUnidad,
   validarMovimiento,
   type TipoUnidad,
   type Unidad,
@@ -644,5 +646,14 @@ describe('Archiving a Unidad with Supabase', () => {
     await expect(organizacionApi.archivar(IGLESIA, ARBOL, 'u-ala', ADMINISTRADORA)).rejects.toThrow(
       mensaje,
     );
+  });
+});
+
+describe('the address of the Organigrama opened on a Unidad (#99)', () => {
+  it('goes there and back', () => {
+    expect(urlDeUnidad('u 1/2')).toBe('/app/estructura?unidad=u%201%2F2');
+    expect(unidadDeLaUrl('?unidad=u%201%2F2')).toBe('u 1/2');
+    expect(unidadDeLaUrl('')).toBeNull();
+    expect(unidadDeLaUrl('?unidad=')).toBeNull();
   });
 });

@@ -106,6 +106,8 @@ interface OrganigramaViewProps {
   avisoCargos: string | null;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
+  /** The Unidad the address asks to open (#99): its detail opens on entry, its box framed. */
+  unidadInicial?: string | null;
 }
 
 export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
@@ -115,12 +117,29 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   cargos,
   avisoCargos,
   editor,
+  unidadInicial = null,
 }) => {
   const rf = useReactFlow<OrgNode, Edge>();
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([org.raiz.id]));
+  // A Unidad linked from another screen opens on entry, if it is still there and not archived.
+  const [entrada] = useState(() => {
+    const linkeada = unidadInicial ? org.unidad(unidadInicial) : undefined;
+    return linkeada && !linkeada.archivada ? linkeada.id : null;
+  });
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () =>
+      new Set([
+        org.raiz.id,
+        ...(entrada
+          ? org
+              .ruta(entrada)
+              .slice(0, -1)
+              .map((u) => u.id)
+          : []),
+      ]),
+  );
   const [showArchived, setShowArchived] = useState(false);
-  const [focusUnit, setFocusUnit] = useState<string | null>(null);
-  const [detalle, setDetalle] = useState<string | null>(null);
+  const [focusUnit, setFocusUnit] = useState<string | null>(entrada);
+  const [detalle, setDetalle] = useState<string | null>(entrada);
   // The Persona chosen in the navigator (#99): her Unidades are highlighted.
   const [personaElegida, setPersonaElegida] = useState<string | null>(null);
   const [flowReady, setFlowReady] = useState(false);
@@ -136,8 +155,15 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   useEffect(() => {
     if (!flowReady || framedOnEntry.current) return;
     framedOnEntry.current = true;
+    if (entrada) {
+      // Centred, close enough to read it, as when it is chosen in the navigator.
+      const box = layout.nodes.filter((n) => n.id === entrada);
+      const zoom = { min: START_ZOOM, max: START_ZOOM, padding: 0 };
+      frameRect(rf, canvasRef.current, boundsOf(box), zoom);
+      return;
+    }
     frameAtTop(rf, canvasRef.current, layout, layout.cimaId);
-  }, [flowReady, layout, rf]);
+  }, [entrada, flowReady, layout, rf]);
 
   const toggle = (id: string) =>
     setExpanded((prev) => {
