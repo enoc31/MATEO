@@ -758,6 +758,10 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     expect(within(form).getByLabelText('Persona')).toHaveFocus();
 
     await elegirPersona(form, 'salazar', 'Pedro Salazar');
+    expect(within(form).getByRole('group', { name: 'Persona elegida' })).toHaveFocus();
+    fireEvent.click(within(form).getByRole('button', { name: 'Cambiar Persona' }));
+    expect(within(form).getByLabelText('Persona')).toHaveFocus();
+    await elegirPersona(form, 'salazar', 'Pedro Salazar');
     fireEvent.click(within(form).getByRole('radio', { name: 'Colíder' }));
     expect(within(form).queryByText(/no Miembro formal/)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
@@ -860,6 +864,11 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
         'Asignado por Secretaría de la Iglesia · terminado por Marta Ruiz',
       ),
     ).toBeInTheDocument();
+
+    await cerrar(detalle);
+    expect(await findBox('Ministerio de Jóvenes')).toHaveAccessibleDescription(
+      'Líderes: Andrés Rojas, Carmen Díaz. 3 Personas.',
+    );
   });
 
   it('a Pastor neither assigns nor ends Cargos', async () => {

@@ -192,7 +192,9 @@ export const OrganigramaPage: React.FC = () => {
 
   const editor =
     profile && puedeEditarEstructura(profile)
-      ? crearEditor(iglesia, carga.org, profile, (org) => setCarga({ ...carga, org }))
+      ? crearEditor(iglesia, carga.org, profile, (org) =>
+          setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
+        )
       : null;
 
   const { cargos } = carga;

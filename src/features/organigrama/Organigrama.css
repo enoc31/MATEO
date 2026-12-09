@@ -925,13 +925,30 @@
   font-weight: 600;
 }
 
-.org-chip:has(input:focus-visible),
-.org-cargo-resultado:focus-visible {
+.org-chip:has(input:focus-visible) {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 /* Warns without blocking: a Cargo de liderazgo for someone who is not a Miembro formal. */
+/* In forced colours the background is gone: the chosen chip keeps an outline. */
+@media (forced-colors: active) {
+  .org-chip:has(input:checked) {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+}
+
+.org-cargo-elegida:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.org-cargo-elegida .org-modal-nota {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .org-modal-advertencia {
   margin: 0;
   padding: 0.5rem 0.75rem;

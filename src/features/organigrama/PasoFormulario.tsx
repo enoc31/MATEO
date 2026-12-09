@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-interface PasoFormularioProps {
+/** How a step of the dialog ends: done with what it did, or cancelled; and while it saves. */
+export interface SalidaDelPaso {
+  onListo: (aviso: string) => void;
+  onCancelar: () => void;
+  onGuardando: (guardando: boolean) => void;
+}
+
+interface PasoFormularioProps extends Omit<SalidaDelPaso, 'onListo'> {
   etiqueta: string;
   textoEnviar: string;
   validar: () => string | null;
   enviar: () => Promise<void>;
-  onCancelar: () => void;
-  onGuardando: (guardando: boolean) => void;
   /** A step without fields focuses its button when it opens. */
   enfocarEnviar?: boolean;
   children?: React.ReactNode;

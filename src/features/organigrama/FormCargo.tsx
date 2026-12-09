@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BUSQUEDA_MINIMA,
   CARGO_YA_TERMINADO,
@@ -11,17 +11,23 @@ import {
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 import type { EditorDeCargos } from './CargosDeUnidad';
-import { PasoFormulario } from './PasoFormulario';
-import { useBusquedaDePersonas } from './useBusquedaDePersonas';
-import { useFocoInicial } from './useFocoInicial';
+import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
+import { useBusquedaDePersonas, type Busqueda } from './useBusquedaDePersonas';
 
-interface PasoDeCargoProps {
+interface PasoDeCargoProps extends SalidaDelPaso {
   datos: CargosDeIglesia;
   editor: EditorDeCargos;
   unidad: Unidad;
-  onListo: (aviso: string) => void;
-  onCancelar: () => void;
-  onGuardando: (guardando: boolean) => void;
+}
+
+/** A Persona's name and her Condición. */
+function PersonaConCondicion({ persona }: { persona: PersonaBuscada }) {
+  return (
+    <>
+      <span className="org-modal-persona">{persona.nombre}</span>
+      <span className="org-condicion">{CONDICION_ETIQUETA[persona.condicion]}</span>
+    </>
+  );
 }
 
 /**
@@ -43,8 +49,16 @@ export function FormCargo({
   const [texto, setTexto] = useState('');
   const [persona, setPersona] = useState<PersonaBuscada | null>(null);
   const [cargoId, setCargoId] = useState('');
-  const busquedaRef = useFocoInicial<HTMLInputElement>();
+  const busquedaRef = useRef<HTMLInputElement>(null);
+  const elegidaRef = useRef<HTMLDivElement>(null);
   const busqueda = useBusquedaDePersonas(editor.buscarPersonas, texto);
+
+  // The focus follows the step: the search while there is no Persona, then the
+  // Persona chosen, so the control that had it never just disappears.
+  useEffect(() => {
+    if (persona) elegidaRef.current?.focus();
+    else busquedaRef.current?.focus();
+  }, [persona]);
 
   const nueva = persona && cargoId ? { persona, unidadId: unidad.id, cargoId } : null;
   const actual = persona ? datos.cargoActivo(persona.id, unidad.id) : undefined;
@@ -58,6 +72,7 @@ export function FormCargo({
       validar={() => {
         if (!persona) return 'Busca y elige a la Persona.';
         if (!nueva) return 'Elige un Cargo.';
+        // The service would change nothing; the form says why.
         if (actual?.cargoId === cargoId) {
           return `${persona.nombre} ya es ${nombreDelCargo} en esta Unidad.`;
         }
@@ -79,19 +94,23 @@ export function FormCargo({
       <p className="org-modal-nota">En {unidad.nombre}.</p>
 
       {persona ? (
-        <div className="org-cargo-elegida">
-          <span className="org-modal-persona">{persona.nombre}</span>
-          <span className="org-condicion">{CONDICION_ETIQUETA[persona.condicion]}</span>
-          <button
-            type="button"
-            className="org-modal-enlace"
-            onClick={() => {
-              setPersona(null);
-              busquedaRef.current?.focus();
-            }}
-          >
+        <div
+          ref={elegidaRef}
+          className="org-cargo-elegida"
+          role="group"
+          aria-label="Persona elegida"
+          tabIndex={-1}
+        >
+          <PersonaConCondicion persona={persona} />
+          <button type="button" className="org-modal-enlace" onClick={() => setPersona(null)}>
             Cambiar Persona
           </button>
+          {actual && (
+            <p className="org-modal-nota">
+              {persona.nombre} ya es {datos.nombreDeCargo(actual.cargoId)} en esta Unidad. Si eliges
+              otro Cargo, ese termina hoy y empieza el nuevo.
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -116,13 +135,6 @@ export function FormCargo({
         </>
       )}
 
-      {actual && persona && (
-        <p className="org-modal-nota" role="status">
-          {persona.nombre} ya es {datos.nombreDeCargo(actual.cargoId)} en esta Unidad. Si eliges
-          otro Cargo, ese termina hoy y empieza el nuevo.
-        </p>
-      )}
-
       <fieldset className="org-chips">
         <legend className="form-label">Cargo</legend>
         {catalogo.length === 0 ? (
@@ -143,56 +155,65 @@ export function FormCargo({
         )}
       </fieldset>
 
-      {avisos?.liderazgoSinMiembroFormal && persona && (
-        <p className="org-modal-advertencia" role="status">
-          {nombreDelCargo} es un Cargo de liderazgo y {persona.nombre} es{' '}
-          {CONDICION_ETIQUETA[persona.condicion]}, no Miembro formal. Puedes asignarlo igual.
-        </p>
-      )}
+      {/* Always there, so a screen reader hears the warning when it appears. */}
+      <div aria-live="polite">
+        {avisos?.liderazgoSinMiembroFormal && persona && (
+          <p className="org-modal-advertencia">
+            {nombreDelCargo} es un Cargo de liderazgo y {persona.nombre} es{' '}
+            {CONDICION_ETIQUETA[persona.condicion]}, no Miembro formal. Puedes asignarlo igual.
+          </p>
+        )}
+      </div>
     </PasoFormulario>
   );
+}
+
+/** What a screen reader hears of the search, from a live region that is always there. */
+function estadoDeBusqueda(busqueda: Busqueda): string {
+  switch (busqueda.estado) {
+    case 'buscando':
+      return 'Buscando…';
+    case 'lista':
+      if (busqueda.personas.length === 0) return 'Nadie con ese nombre en la Iglesia.';
+      return busqueda.personas.length === 1
+        ? '1 Persona encontrada.'
+        : `${busqueda.personas.length} Personas encontradas.`;
+    default:
+      return '';
+  }
 }
 
 function ResultadosDeBusqueda({
   busqueda,
   onElegir,
 }: {
-  busqueda: ReturnType<typeof useBusquedaDePersonas>;
+  busqueda: Busqueda;
   onElegir: (persona: PersonaBuscada) => void;
 }) {
-  switch (busqueda.estado) {
-    case 'corta':
-      return null;
-    case 'buscando':
-      return (
-        <p className="org-modal-nota" role="status">
-          Buscando…
-        </p>
-      );
-    case 'error':
-      return (
+  const estado = estadoDeBusqueda(busqueda);
+  return (
+    <>
+      <p className={estado ? 'org-modal-nota' : 'org-sr'} role="status">
+        {estado}
+      </p>
+      {busqueda.estado === 'error' && (
         <p className="org-modal-error" role="alert">
           {busqueda.mensaje}
         </p>
-      );
-    case 'lista':
-      return busqueda.personas.length === 0 ? (
-        <p className="org-modal-nota" role="status">
-          Nadie con ese nombre en la Iglesia.
-        </p>
-      ) : (
+      )}
+      {busqueda.estado === 'lista' && busqueda.personas.length > 0 && (
         <ul className="org-cargo-resultados" aria-label="Personas encontradas">
           {busqueda.personas.map((p) => (
             <li key={p.id}>
               <button type="button" className="org-cargo-resultado" onClick={() => onElegir(p)}>
-                <span className="org-modal-persona">{p.nombre}</span>
-                <span className="org-condicion">{CONDICION_ETIQUETA[p.condicion]}</span>
+                <PersonaConCondicion persona={p} />
               </button>
             </li>
           ))}
         </ul>
-      );
-  }
+      )}
+    </>
+  );
 }
 
 /** Ends a Cargo today, after saying whose and which; it stays in the history. */
@@ -205,7 +226,7 @@ export function FormTerminarCargo({
   onCancelar,
   onGuardando,
 }: PasoDeCargoProps & { asignacionId: string }) {
-  const asignacion = datos.datos.activas.find((a) => a.id === asignacionId);
+  const asignacion = datos.integrantes(unidad.id).find((a) => a.id === asignacionId);
   const persona = asignacion ? datos.nombreDePersona(asignacion.personaId) : '';
   const cargo = asignacion ? datos.nombreDeCargo(asignacion.cargoId) : '';
 

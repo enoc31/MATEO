@@ -16,8 +16,7 @@ import {
 import { CargosDeUnidad, type CargosEnPantalla } from './CargosDeUnidad';
 import { FormCargo, FormTerminarCargo } from './FormCargo';
 import { tipoMeta } from './chartUi';
-import { PasoFormulario } from './PasoFormulario';
-import { useFocoInicial } from './useFocoInicial';
+import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
 import { useDialogo } from './useDialogo';
 
 /**
@@ -87,8 +86,11 @@ export function UnidadDetalle({
     vista.unidadId === unidadId
       ? vista
       : { paso: 'detalle' as const, aviso: null, asignacionId: null };
-  const irA = (siguiente: Paso, avisoNuevo: string | null = null, cargo: string | null = null) =>
-    setVista({ unidadId, paso: siguiente, aviso: avisoNuevo, asignacionId: cargo });
+  const irA = (
+    siguiente: Paso,
+    avisoNuevo: string | null = null,
+    asignacionNueva: string | null = null,
+  ) => setVista({ unidadId, paso: siguiente, aviso: avisoNuevo, asignacionId: asignacionNueva });
 
   // Escape or the backdrop: a step goes back to the detail, the detail closes.
   const salir = () => {
@@ -108,15 +110,16 @@ export function UnidadDetalle({
   const esRaiz = unidad.parentId === null;
   const ancestros = org.ruta(unidad.id).slice(0, -1);
   const subunidades = org.hijos(unidad.id, mostrarArchivadas);
-  const alTerminar = {
+  // Every step goes back to the detail: with what it did, or cancelled.
+  const salida: SalidaDelPaso = {
     onListo: (texto: string) => irA('detalle', texto),
     onCancelar: () => irA('detalle'),
     onGuardando: setGuardando,
   };
-  const comunesDelPaso: PasoProps | null = editor && { editor, ...alTerminar };
+  const comunesDelPaso: PasoProps | null = editor && { editor, ...salida };
   const editorCargos = cargos?.editor ?? null;
   const comunesDeCargo = cargos &&
-    editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...alTerminar };
+    editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...salida };
 
   return createPortal(
     <div
@@ -178,11 +181,9 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {editor && unidad.archivada && (
+            {(editor || editorCargos) && unidad.archivada && (
               <p className="org-modal-nota">
-                {editorCargos
-                  ? 'Unidad archivada: no admite sub-Unidades ni Cargos nuevos.'
-                  : 'Unidad archivada: no admite sub-Unidades nuevas.'}
+                {notaDeArchivada(Boolean(editor), Boolean(editorCargos))}
               </p>
             )}
             {(editor || editorCargos) && (
@@ -283,11 +284,17 @@ export function UnidadDetalle({
   );
 }
 
-interface PasoProps {
+/** Focuses the element once, when its step opens. */
+function useFocoInicial<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return ref;
+}
+
+interface PasoProps extends SalidaDelPaso {
   editor: EditorOrganigrama;
-  onListo: (aviso: string) => void;
-  onCancelar: () => void;
-  onGuardando: (guardando: boolean) => void;
 }
 
 function FormSubunidad({
@@ -440,6 +447,14 @@ function FormTipo({
       </select>
     </PasoFormulario>
   );
+}
+
+/** What an archived Unidad no longer admits, of what this Usuario adds. */
+function notaDeArchivada(subunidades: boolean, cargos: boolean): string {
+  if (subunidades && cargos) return 'Unidad archivada: no admite sub-Unidades ni Cargos nuevos.';
+  return subunidades
+    ? 'Unidad archivada: no admite sub-Unidades nuevas.'
+    : 'Unidad archivada: no admite Cargos nuevos.';
 }
 
 /** How a destination reads in the list: its path below the root, or the root's name. */
