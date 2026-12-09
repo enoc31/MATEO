@@ -13,7 +13,7 @@ import {
   hoyEnLaIglesia,
   leerCargosDemo,
 } from './cargosDemo';
-import { condicionDe, type Condicion } from './condicion';
+import { anotarAltaDemo, condicionDe, type Condicion } from './condicion';
 import {
   UNIDAD_NO_ENCONTRADA,
   mensajeDeRechazo,
@@ -21,8 +21,7 @@ import {
   type IglesiaRef,
   type Organizacion,
 } from './organizacion';
-import type { Beneficiary } from './api';
-import { PERSONAS_DEMO_KEY } from './personasDemo';
+import { PERSONAS_DEMO_KEY, nuevaPersonaDemo, registrarPersonaDemo } from './personasDemo';
 
 /**
  * Cargos (#96), part of the Módulo Organización: the catalog of an Iglesia's
@@ -223,15 +222,25 @@ function validarUnidadYCargo(
   return null;
 }
 
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A day that exists, as yyyy-mm-dd: not 2001-02-30. */
+function esFechaReal(fecha: string): boolean {
+  if (!FECHA_ISO.test(fecha)) return false;
+  const dia = new Date(`${fecha}T00:00:00Z`);
+  return !Number.isNaN(dia.getTime()) && dia.toISOString().slice(0, 10) === fecha;
+}
 
 /** What the directory asks of a new Persona, as the database checks it (#98). */
 export function validarVisitante(visitante: NuevoVisitante): string | null {
   if (!visitante.nombre.trim() || !visitante.apellido.trim()) {
     return 'Escribe el nombre y el apellido del Visitante.';
   }
-  if (!FECHA.test(visitante.fechaNacimiento) || visitante.fechaNacimiento > hoyEnLaIglesia()) {
-    return 'Escribe una fecha de nacimiento que no sea futura.';
+  if (!esFechaReal(visitante.fechaNacimiento)) {
+    return 'Escribe la fecha de nacimiento del Visitante.';
+  }
+  if (visitante.fechaNacimiento > hoyEnLaIglesia()) {
+    return 'La fecha de nacimiento no puede ser futura.';
   }
   return null;
 }
@@ -269,6 +278,17 @@ export function avisosDeAsignacion(
       nueva.persona.condicion !== 'miembro_formal',
     reemplaza: actual && actual.cargoId !== nueva.cargoId ? actual : null,
   };
+}
+
+/**
+ * What the form says before registering a new Visitante with a Cargo (#98):
+ * she enters as Visitante, so a Cargo de liderazgo always warns.
+ */
+export function avisosDeVisitanteConCargo(
+  cargos: CargosDeIglesia,
+  cargoId: string,
+): Pick<AvisosDeAsignacion, 'liderazgoSinMiembroFormal'> {
+  return { liderazgoSinMiembroFormal: Boolean(cargos.cargo(cargoId)?.liderazgo) };
 }
 
 /** The Cargos on screen once a Unidad is archived (#97): its active Cargos ended. */
@@ -409,38 +429,25 @@ function asignarDemo(
 }
 
 /**
- * Registers a Visitante in the demo directory, as its form does, and gives
- * her the Cargo. If the Cargo cannot be saved, the directory is left as it
- * was: as in the database, nobody stays registered without her Cargo.
+ * Registers a Visitante in the demo directory, with her first Condición, and
+ * gives her the Cargo. If any step cannot be saved, the steps before it are
+ * taken back: as in the database, nobody stays registered without her Cargo.
  */
 function registrarVisitanteDemo(iglesiaId: string, nueva: VisitanteConCargo, autor: string): void {
-  const antes = localStorage.getItem(PERSONAS_DEMO_KEY);
-  const guardadas: unknown = JSON.parse(antes ?? '[]');
-  const { nombre, apellido, fechaNacimiento } = nueva.visitante;
-  const persona: Beneficiary = {
-    id: `ben-${Date.now()}`,
-    jornada_id: 'general-ekklesia',
-    nombre: nombre.trim(),
-    apellido: apellido.trim(),
-    cedula: '',
-    sexo: '',
-    fecha_nacimiento: fechaNacimiento,
-    tipo_donacion: ['Ekklesia'],
-    url_firma: null,
-    ong_id: iglesiaId,
-    created_at: new Date().toISOString(),
-    condicion: 'visitante',
-    motivo_inactividad: null,
-  };
-  localStorage.setItem(
-    PERSONAS_DEMO_KEY,
-    JSON.stringify([persona, ...(Array.isArray(guardadas) ? guardadas : [])]),
-  );
+  const persona = nuevaPersonaDemo(iglesiaId, nueva.visitante);
+  const deshacer: (() => void)[] = [];
   try {
+    deshacer.push(registrarPersonaDemo(persona));
+    deshacer.push(anotarAltaDemo(persona, autor));
     asignarDemo(iglesiaId, persona.id, nueva.unidadId, nueva.cargoId, autor);
   } catch (error) {
-    if (antes === null) localStorage.removeItem(PERSONAS_DEMO_KEY);
-    else localStorage.setItem(PERSONAS_DEMO_KEY, antes);
+    for (const paso of deshacer.reverse()) {
+      try {
+        paso();
+      } catch (fallo) {
+        console.warn('The demo could not take back a step of registering a Visitante.', fallo);
+      }
+    }
     throw error;
   }
 }
@@ -681,17 +688,22 @@ export const cargosApi = {
     if (!puedeAsignarCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
     const rechazo = validarVisitanteConCargo(org, cargos, nueva);
     if (rechazo) throw new Error(rechazo);
+    const visitante = {
+      ...nueva.visitante,
+      nombre: nueva.visitante.nombre.trim(),
+      apellido: nueva.visitante.apellido.trim(),
+    };
 
     if (supabaseConfig.isSimulationMode) {
-      registrarVisitanteDemo(iglesia.id, nueva, actor.nombre);
+      registrarVisitanteDemo(iglesia.id, { ...nueva, visitante }, actor.nombre);
       return crearCargos(datosDemo(iglesia.id, actor));
     }
 
-    const { nombre, apellido, fechaNacimiento } = nueva.visitante;
+    const { nombre, apellido, fechaNacimiento } = visitante;
     const { data, error } = await supabase
       .rpc('registrar_visitante_con_cargo', {
-        p_nombre: nombre.trim(),
-        p_apellido: apellido.trim(),
+        p_nombre: nombre,
+        p_apellido: apellido,
         p_fecha_nacimiento: fechaNacimiento,
         p_unidad_id: nueva.unidadId,
         p_cargo_id: nueva.cargoId,
@@ -701,7 +713,7 @@ export const cargosApi = {
     const asignacion = deFilaAsignacion(data);
     return conAsignacion(cargos, asignacion, {
       id: asignacion.personaId,
-      nombre: nombreCompleto({ nombre: nombre.trim(), apellido: apellido.trim() }),
+      nombre: nombreCompleto(visitante),
       condicion: 'visitante',
       fotoUrl: null,
     });

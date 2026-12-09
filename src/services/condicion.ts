@@ -150,6 +150,28 @@ function cambioInicial(persona: PersonaCondicion): StoredCambio {
   };
 }
 
+/**
+ * Keeps the first Condición of a Persona registered in Modo Demostración, with
+ * who registered her, as the database does (#98). Returns how to take it back.
+ */
+export function anotarAltaDemo(persona: PersonaCondicion, autorNombre: string): () => void {
+  const antes = localStorage.getItem(HISTORIAL_KEY);
+  try {
+    const historial = readJson<StoredCambio>(HISTORIAL_KEY);
+    historial.push({ ...cambioInicial(persona), autor_nombre: autorNombre });
+    localStorage.setItem(HISTORIAL_KEY, JSON.stringify(historial));
+  } catch (error) {
+    throw new Error(
+      'No se pudo guardar la Condición en este navegador. Libera espacio e inténtalo de nuevo.',
+      { cause: error },
+    );
+  }
+  return () => {
+    if (antes === null) localStorage.removeItem(HISTORIAL_KEY);
+    else localStorage.setItem(HISTORIAL_KEY, antes);
+  };
+}
+
 function mensajeDeError(error: { code?: string; message?: string }): string {
   switch (error.code) {
     case '42501':

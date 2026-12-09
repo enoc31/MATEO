@@ -13,6 +13,7 @@ import {
   CARGO_YA_TERMINADO,
   SIN_PERMISO_CARGOS,
   avisosDeAsignacion,
+  avisosDeVisitanteConCargo,
   cargosActivos,
   cargosApi,
   crearCargos,
@@ -225,9 +226,12 @@ describe('Cargos in the simulation', () => {
       fecha_nacimiento: '2001-05-14',
       ong_id: IGLESIA.id,
       condicion: 'visitante',
+      // As the database gives her: the directory filters and counts her alike.
+      cargo_eclesiastico: 'MIEMBRO GENERAL',
+      bautizado: false,
     });
     expect(await condicionApi.historial(directorio[0])).toMatchObject([
-      { condicion: 'visitante', motivo: null },
+      { condicion: 'visitante', motivo: null, autorNombre: 'Marta Ruiz' },
     ]);
     const [linea] = await cargosApi.historial(IGLESIA, JOVENES, SECRETARIO);
     expect(linea).toMatchObject({ personaNombre: 'Nora Vega', asignadoPor: 'Marta Ruiz' });
@@ -266,6 +270,7 @@ describe('Cargos in the simulation', () => {
   it('leaves the directory as it was when the Cargo cannot be saved', async () => {
     const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
     const directorio = localStorage.getItem('cnbv_beneficiaries');
+    const historial = localStorage.getItem('mateo_condicion_historial_v1');
     // The setup's localStorage is a mock: saving the Cargos fails, the rest is kept.
     const setItem = vi.mocked(localStorage.setItem);
     const guardar = setItem.getMockImplementation();
@@ -293,6 +298,7 @@ describe('Cargos in the simulation', () => {
       if (guardar) setItem.mockImplementation(guardar);
     }
     expect(localStorage.getItem('cnbv_beneficiaries')).toBe(directorio);
+    expect(localStorage.getItem('mateo_condicion_historial_v1')).toBe(historial);
   });
 
   it('gives only the active Cargos of the catalog', async () => {
@@ -553,7 +559,7 @@ describe('Cargos with Supabase', () => {
         data: null,
         error: {
           code: '23514',
-          message: 'Escribe una fecha de nacimiento que no sea futura.',
+          message: 'La fecha de nacimiento no puede ser futura.',
           hint: 'organigrama',
         },
       }),
@@ -571,7 +577,7 @@ describe('Cargos with Supabase', () => {
         },
         SECRETARIO,
       ),
-    ).rejects.toThrow('Escribe una fecha de nacimiento que no sea futura.');
+    ).rejects.toThrow('La fecha de nacimiento no puede ser futura.');
   });
 
   it('reads the active Cargos of a Persona with the names of the Cargo and the Unidad', async () => {
@@ -815,6 +821,20 @@ describe('Cargos with Supabase', () => {
 });
 
 describe('validarVisitante', () => {
+  it('a Cargo de liderazgo always warns for a new Visitante', () => {
+    const cargos = crearCargos({
+      catalogo: [
+        { id: 'c-lider', nombre: 'Líder', liderazgo: true, orden: 3, activo: true },
+        { id: 'c-miembro', nombre: 'Miembro', liderazgo: false, orden: 7, activo: true },
+      ],
+      activas: [],
+      personas: [],
+      leeTodas: true,
+    });
+    expect(avisosDeVisitanteConCargo(cargos, 'c-lider').liderazgoSinMiembroFormal).toBe(true);
+    expect(avisosDeVisitanteConCargo(cargos, 'c-miembro').liderazgoSinMiembroFormal).toBe(false);
+  });
+
   it('asks for the name, the last name and a birth date that is not in the future', () => {
     const nora = { nombre: 'Nora', apellido: 'Vega', fechaNacimiento: '2001-05-14' };
     expect(validarVisitante(nora)).toBeNull();
@@ -822,8 +842,11 @@ describe('validarVisitante', () => {
     expect(validarVisitante({ ...nora, nombre: ' ' })).toBe(
       'Escribe el nombre y el apellido del Visitante.',
     );
-    const fecha = 'Escribe una fecha de nacimiento que no sea futura.';
-    expect(validarVisitante({ ...nora, fechaNacimiento: '' })).toBe(fecha);
-    expect(validarVisitante({ ...nora, fechaNacimiento: '3000-01-01' })).toBe(fecha);
+    const falta = 'Escribe la fecha de nacimiento del Visitante.';
+    expect(validarVisitante({ ...nora, fechaNacimiento: '' })).toBe(falta);
+    expect(validarVisitante({ ...nora, fechaNacimiento: '2001-02-30' })).toBe(falta);
+    expect(validarVisitante({ ...nora, fechaNacimiento: '3000-01-01' })).toBe(
+      'La fecha de nacimiento no puede ser futura.',
+    );
   });
 });

@@ -80,6 +80,55 @@ const PERSONAS: PersonaDemo[] = [
   },
 ];
 
+/**
+ * A Persona registered in Modo Demostración with the minimum the directory
+ * asks (#98), with the defaults the database gives her.
+ */
+export function nuevaPersonaDemo(
+  iglesiaId: string,
+  datos: { nombre: string; apellido: string; fechaNacimiento: string },
+): Beneficiary {
+  return {
+    id: `ben-${Date.now()}`,
+    // No jornada: she was not registered at one.
+    jornada_id: '',
+    nombre: datos.nombre,
+    apellido: datos.apellido,
+    cedula: '',
+    sexo: '',
+    fecha_nacimiento: datos.fechaNacimiento,
+    tipo_donacion: [],
+    url_firma: null,
+    ong_id: iglesiaId,
+    created_at: new Date().toISOString(),
+    bautizado: false,
+    cargo_eclesiastico: 'MIEMBRO GENERAL',
+    condicion: 'visitante',
+    motivo_inactividad: null,
+  };
+}
+
+/** Adds a Persona to the demo directory, first, and returns how to take her out again. */
+export function registrarPersonaDemo(persona: Beneficiary): () => void {
+  const antes = localStorage.getItem(PERSONAS_DEMO_KEY);
+  try {
+    const guardadas: unknown = JSON.parse(antes ?? '[]');
+    localStorage.setItem(
+      PERSONAS_DEMO_KEY,
+      JSON.stringify([persona, ...(Array.isArray(guardadas) ? guardadas : [])]),
+    );
+  } catch (error) {
+    throw new Error(
+      'No se pudo registrar a la Persona en este navegador. Libera espacio e inténtalo de nuevo.',
+      { cause: error },
+    );
+  }
+  return () => {
+    if (antes === null) localStorage.removeItem(PERSONAS_DEMO_KEY);
+    else localStorage.setItem(PERSONAS_DEMO_KEY, antes);
+  };
+}
+
 export function personasDemoIglesia(): Beneficiary[] {
   return PERSONAS.map((p, i) => ({
     id: `demo-persona-${i + 1}`,

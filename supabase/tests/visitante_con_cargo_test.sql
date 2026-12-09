@@ -63,14 +63,14 @@ SET LOCAL ROLE authenticated;
 
 INSERT INTO nueva
 SELECT * FROM public.registrar_visitante_con_cargo(
-  '  Nora ', 'Vega', '2001-05-14', 'd1000000-0000-0000-0000-000000000098', (SELECT miembro FROM ids));
+  E'\t Nora ' || chr(160), 'Vega', '2001-05-14', 'd1000000-0000-0000-0000-000000000098', (SELECT miembro FROM ids));
 
 SELECT results_eq(
   $$SELECT b.nombre, b.apellido, b.fecha_nacimiento, b.condicion::text, b.ong_id
     FROM public.beneficiarios b JOIN nueva n ON n.persona_id = b.id$$,
   $$VALUES ('Nora'::text, 'Vega'::text, '2001-05-14'::date, 'visitante'::text,
             'c1000000-0000-0000-0000-000000000098'::uuid)$$,
-  'Nora is a Persona of the Iglesia, as Visitante, with her name trimmed'
+  'Nora is a Persona of the Iglesia, as Visitante, with her name trimmed of any blank'
 );
 SELECT results_eq(
   $$SELECT h.condicion::text, h.autor FROM public.condicion_historial h
@@ -145,7 +145,7 @@ SELECT throws_ok(
   $$SELECT public.registrar_visitante_con_cargo(
       'Nora', 'Vega', NULL, 'd1000000-0000-0000-0000-000000000098', (SELECT miembro FROM ids))$$,
   '23514',
-  'Escribe una fecha de nacimiento que no sea futura.',
+  'Escribe la fecha de nacimiento del Visitante.',
   'and a birth date'
 );
 SELECT throws_ok(
@@ -153,7 +153,7 @@ SELECT throws_ok(
       'Nora', 'Vega', public.hoy_en_la_iglesia() + 1, 'd1000000-0000-0000-0000-000000000098',
       (SELECT miembro FROM ids))$$,
   '23514',
-  'Escribe una fecha de nacimiento que no sea futura.',
+  'La fecha de nacimiento no puede ser futura.',
   'that is not in the future'
 );
 
