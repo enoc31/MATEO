@@ -788,7 +788,7 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
 
     fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'nora  vega' } });
     expect(
-      await within(form).findByText('Nadie con ese nombre en la Iglesia.'),
+      await within(form).findByText('Nadie activo con ese nombre en la Iglesia.'),
     ).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Registrar Visitante nuevo' }));
 
@@ -804,7 +804,7 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     fireEvent.click(within(form).getByRole('radio', { name: 'Líder' }));
     expect(
       within(form).getByText(
-        'Líder es un Cargo de liderazgo y Nora Vega entra como Visitante, no Miembro formal. Puedes asignarlo igual.',
+        'Líder es un Cargo de liderazgo y la Persona nueva entra como Visitante, no Miembro formal. Puedes asignarlo igual.',
       ),
     ).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Registrar y asignar' }));
@@ -845,6 +845,8 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     fireEvent.click(
       within(form).getByRole('button', { name: 'Buscar a la Persona en la Iglesia' }),
     );
+    // The error spoke of the Visitante's fields, which are gone.
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
     expect(within(form).getByLabelText('Persona')).toHaveFocus();
     expect(within(form).getByLabelText('Persona')).toHaveValue('rita');
     expect(within(form).getByRole('button', { name: 'Asignar Cargo' })).toBeInTheDocument();
@@ -899,7 +901,7 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     const { form } = await abrirAsignar('Ministerio de Jóvenes');
     fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'paredes' } });
     expect(
-      await within(form).findByText('Nadie con ese nombre en la Iglesia.'),
+      await within(form).findByText('Nadie activo con ese nombre en la Iglesia.'),
     ).toBeInTheDocument();
 
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

@@ -5,15 +5,16 @@ import {
   avisosDeAsignacion,
   avisosDeVisitanteConCargo,
   cargosActivos,
+  nombreCompleto,
   validarAsignacion,
   validarVisitanteConCargo,
   type CargosDeIglesia,
   type NuevoVisitante,
   type PersonaBuscada,
 } from '../../services/cargos';
-import { hoyEnLaIglesia } from '../../services/cargosDemo';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import type { Organizacion, Unidad } from '../../services/organizacion';
+import { getCaracasDateParts } from '../../utils/formatters';
 import type { EditorDeCargos } from './CargosDeUnidad';
 import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
 import { useBusquedaDePersonas, type Busqueda } from './useBusquedaDePersonas';
@@ -56,6 +57,7 @@ export function FormCargo({
   const [cargoId, setCargoId] = useState('');
   // Someone not found: registered as Visitante with the Cargo (#98).
   const [visitante, setVisitante] = useState<NuevoVisitante | null>(null);
+  const [guardando, setGuardando] = useState(false);
   const busquedaRef = useRef<HTMLInputElement>(null);
   const elegidaRef = useRef<HTMLDivElement>(null);
   const nombreRef = useRef<HTMLInputElement>(null);
@@ -75,7 +77,7 @@ export function FormCargo({
   const actual = persona ? datos.cargoActivo(persona.id, unidad.id) : undefined;
   const avisos = nueva ? avisosDeAsignacion(datos, nueva) : null;
   const nombreDelCargo = datos.nombreDeCargo(cargoId);
-  const nombreNuevo = visitante ? nombreDeVisitante(visitante) : '';
+  const nuevoVisitante = visitante && cargoId ? { visitante, unidadId: unidad.id, cargoId } : null;
   const liderazgoParaVisitante =
     registrando && avisosDeVisitanteConCargo(datos, cargoId).liderazgoSinMiembroFormal;
 
@@ -83,14 +85,11 @@ export function FormCargo({
     <PasoFormulario
       etiqueta="Asignar Cargo"
       textoEnviar={registrando ? 'Registrar y asignar' : 'Asignar Cargo'}
+      modo={registrando ? 'visitante' : persona ? 'persona' : 'busqueda'}
       validar={() => {
-        if (visitante) {
-          if (!cargoId) return 'Elige un Cargo.';
-          return validarVisitanteConCargo(org, datos, {
-            visitante,
-            unidadId: unidad.id,
-            cargoId,
-          });
+        if (registrando) {
+          if (!nuevoVisitante) return 'Elige un Cargo.';
+          return validarVisitanteConCargo(org, datos, nuevoVisitante);
         }
         if (!persona) return 'Busca y elige a la Persona.';
         if (!nueva) return 'Elige un Cargo.';
@@ -101,10 +100,11 @@ export function FormCargo({
         return validarAsignacion(org, datos, nueva);
       }}
       enviar={async () => {
-        if (visitante) {
-          await editor.registrarVisitante({ visitante, unidadId: unidad.id, cargoId });
+        if (nuevoVisitante) {
+          await editor.registrarVisitante(nuevoVisitante);
+          const { nombre, apellido } = nuevoVisitante.visitante;
           onListo(
-            `Se registró a ${nombreNuevo} como Visitante; ahora es ${nombreDelCargo} en ${unidad.nombre}.`,
+            `Se registró a ${nombreCompleto({ nombre: nombre.trim(), apellido: apellido.trim() })} como Visitante; ahora es ${nombreDelCargo} en ${unidad.nombre}.`,
           );
           return;
         }
@@ -118,7 +118,10 @@ export function FormCargo({
         );
       }}
       onCancelar={onCancelar}
-      onGuardando={onGuardando}
+      onGuardando={(valor) => {
+        setGuardando(valor);
+        onGuardando(valor);
+      }}
     >
       <p className="org-modal-nota">En {unidad.nombre}.</p>
 
@@ -126,6 +129,7 @@ export function FormCargo({
         <CamposDeVisitante
           visitante={visitante}
           nombreRef={nombreRef}
+          bloqueado={guardando}
           onCambio={setVisitante}
           onBuscar={() => setVisitante(null)}
         />
@@ -138,7 +142,12 @@ export function FormCargo({
           tabIndex={-1}
         >
           <PersonaConCondicion persona={persona} />
-          <button type="button" className="org-modal-enlace" onClick={() => setPersona(null)}>
+          <button
+            type="button"
+            className="org-modal-enlace"
+            disabled={guardando}
+            onClick={() => setPersona(null)}
+          >
             Cambiar Persona
           </button>
           {actual && (
@@ -170,7 +179,8 @@ export function FormCargo({
           <ResultadosDeBusqueda busqueda={busqueda} onElegir={setPersona} />
           {busqueda.estado === 'lista' && (
             <p className="org-modal-nota">
-              ¿No está en la Iglesia?{' '}
+              Si está Inactiva, cambia su Condición en su ficha de «Miembros y Comunidad». Si no
+              está en la Iglesia:{' '}
               <button
                 type="button"
                 className="org-modal-enlace"
@@ -195,6 +205,7 @@ export function FormCargo({
                 name="org-cargo"
                 value={c.id}
                 checked={cargoId === c.id}
+                disabled={guardando}
                 onChange={() => setCargoId(c.id)}
               />
               <span>{c.nombre}</span>
@@ -207,11 +218,11 @@ export function FormCargo({
       <div aria-live="polite">
         {liderazgoParaVisitante && (
           <p className="org-modal-advertencia">
-            {nombreDelCargo} es un Cargo de liderazgo y {nombreNuevo || 'la Persona nueva'} entra
-            como Visitante, no Miembro formal. Puedes asignarlo igual.
+            {nombreDelCargo} es un Cargo de liderazgo y la Persona nueva entra como Visitante, no
+            Miembro formal. Puedes asignarlo igual.
           </p>
         )}
-        {!registrando && avisos?.liderazgoSinMiembroFormal && persona && (
+        {avisos?.liderazgoSinMiembroFormal && persona && (
           <p className="org-modal-advertencia">
             {nombreDelCargo} es un Cargo de liderazgo y {persona.nombre} es{' '}
             {CONDICION_ETIQUETA[persona.condicion]}, no Miembro formal. Puedes asignarlo igual.
@@ -221,8 +232,6 @@ export function FormCargo({
     </PasoFormulario>
   );
 }
-
-const nombreDeVisitante = (v: NuevoVisitante) => `${v.nombre.trim()} ${v.apellido.trim()}`.trim();
 
 /** The text searched, as the start of the new Visitante: her first name, then the rest. */
 function visitanteDesde(texto: string): NuevoVisitante {
@@ -234,17 +243,25 @@ function visitanteDesde(texto: string): NuevoVisitante {
 function CamposDeVisitante({
   visitante,
   nombreRef,
+  bloqueado,
   onCambio,
   onBuscar,
 }: {
   visitante: NuevoVisitante;
   nombreRef: RefObject<HTMLInputElement | null>;
+  /** While she is being saved: nothing changes under the save. */
+  bloqueado: boolean;
   onCambio: (visitante: NuevoVisitante) => void;
   onBuscar: () => void;
 }) {
-  const tituloId = useId();
-  const notaId = useId();
+  const id = useId();
+  const tituloId = `${id}-titulo`;
+  const notaId = `${id}-nota`;
   const campo = (clave: keyof NuevoVisitante) => ({
+    id: `${id}-${clave}`,
+    className: 'app-input',
+    'aria-required': true,
+    disabled: bloqueado,
     value: visitante[clave],
     onChange: (e: ChangeEvent<HTMLInputElement>) =>
       onCambio({ ...visitante, [clave]: e.target.value }),
@@ -258,37 +275,24 @@ function CamposDeVisitante({
       <p id={notaId} className="org-modal-nota">
         Entra al directorio como Visitante, con su primera Condición en el historial.
       </p>
-      <label className="form-label" htmlFor="org-visitante-nombre">
+      <label className="form-label" htmlFor={`${id}-nombre`}>
         Nombre
       </label>
-      <input
-        id="org-visitante-nombre"
-        ref={nombreRef}
-        className="app-input"
-        autoComplete="off"
-        aria-describedby={notaId}
-        {...campo('nombre')}
-      />
-      <label className="form-label" htmlFor="org-visitante-apellido">
+      <input ref={nombreRef} autoComplete="off" aria-describedby={notaId} {...campo('nombre')} />
+      <label className="form-label" htmlFor={`${id}-apellido`}>
         Apellido
       </label>
-      <input
-        id="org-visitante-apellido"
-        className="app-input"
-        autoComplete="off"
-        {...campo('apellido')}
-      />
-      <label className="form-label" htmlFor="org-visitante-nacimiento">
+      <input autoComplete="off" {...campo('apellido')} />
+      <label className="form-label" htmlFor={`${id}-fechaNacimiento`}>
         Fecha de nacimiento
       </label>
-      <input
-        id="org-visitante-nacimiento"
-        type="date"
-        className="app-input"
-        max={hoyEnLaIglesia()}
-        {...campo('fechaNacimiento')}
-      />
-      <button type="button" className="org-modal-enlace org-visitante-buscar" onClick={onBuscar}>
+      <input type="date" max={getCaracasDateParts().dateString} {...campo('fechaNacimiento')} />
+      <button
+        type="button"
+        className="org-modal-enlace org-visitante-buscar"
+        disabled={bloqueado}
+        onClick={onBuscar}
+      >
         Buscar a la Persona en la Iglesia
       </button>
     </div>
@@ -301,7 +305,7 @@ function estadoDeBusqueda(busqueda: Busqueda): string {
     case 'buscando':
       return 'Buscando…';
     case 'lista':
-      if (busqueda.personas.length === 0) return 'Nadie con ese nombre en la Iglesia.';
+      if (busqueda.personas.length === 0) return 'Nadie activo con ese nombre en la Iglesia.';
       return busqueda.personas.length === 1
         ? '1 Persona encontrada.'
         : `${busqueda.personas.length} Personas encontradas.`;

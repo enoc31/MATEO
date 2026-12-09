@@ -323,7 +323,8 @@ function paraBuscar(texto: string): string {
   return texto.toLocaleLowerCase('es').replace(/[áéíóúüñ]/g, (c) => SIN_TILDE[c]);
 }
 
-const nombreCompleto = (p: { nombre: string; apellido: string }) =>
+/** «Nombre Apellido», as the Organigrama names a Persona. */
+export const nombreCompleto = (p: { nombre: string; apellido: string }) =>
   `${p.nombre} ${p.apellido}`.trim();
 
 /** How a Cargo or a Unidad is named when its name cannot be read. */
