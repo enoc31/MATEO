@@ -19,17 +19,17 @@
 --   resolving the tenant from the document, as before.
 -- - registrar_gasto_ekklesia takes the Líder de ministerio path only when the
 --   Usuario holds no broader role (Administrador or Tesorero).
--- - The signer perfil (admin, tesorero, pastor) comes from all of the
---   Usuario's roles: they sign with the first perfil of the pair that nobody
---   has signed yet, in the order admin, tesorero, pastor. The same Usuario
---   still cannot sign a document twice.
--- - The seed functions compare the tenant null-safely, so an authenticated
---   Usuario without an Iglesia is refused. Calls without a session (server
---   code) are still not checked.
+-- - The perfil firmante (admin, tesorero, pastor; column perfil_firmante)
+--   comes from all of the Usuario's roles: they sign with the first perfil of
+--   the pair that nobody has signed yet, in the order admin, tesorero, pastor.
+--   The same Usuario still cannot sign a document twice.
 -- - Error messages and entry descriptions that 20261122000200 stored
 --   double-encoded ("anulaciÃ³n") are written in plain UTF-8 again.
 --
--- is_super_admin() still reads the single role until the contract step (#89).
+-- Not in this batch:
+-- - is_super_admin() still reads the single role until the contract step (#89).
+-- - Pastor and Líder de ministerio keep Iglesia-wide or own-record access;
+--   their Alcance arrives with #102.
 -- =============================================================================
 
 SET lock_timeout = '5s';
@@ -44,6 +44,7 @@ CREATE OR REPLACE FUNCTION public._ekklesia_perfiles_usuario()
 RETURNS TEXT[]
 LANGUAGE sql
 STABLE
+SECURITY INVOKER
 SET search_path = public
 AS $$
   SELECT ARRAY(
@@ -68,6 +69,7 @@ CREATE OR REPLACE FUNCTION public._ekklesia_perfil_firmante(
 RETURNS TEXT
 LANGUAGE sql
 STABLE
+SECURITY INVOKER
 SET search_path = public
 AS $$
   SELECT t.perfil
@@ -77,6 +79,11 @@ AS $$
   ORDER BY t.orden
   LIMIT 1;
 $$;
+
+REVOKE ALL ON FUNCTION public._ekklesia_perfiles_usuario() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._ekklesia_perfiles_usuario() TO authenticated;
+REVOKE ALL ON FUNCTION public._ekklesia_perfil_firmante(TEXT, TEXT[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._ekklesia_perfil_firmante(TEXT, TEXT[]) TO authenticated;
 
 -- =============================================================================
 -- Policies
@@ -2377,7 +2384,7 @@ BEGIN
   IF v_user_id IS NOT NULL THEN
     v_user_ong := public.get_user_ong_id();
     IF NOT public.is_super_admin()
-       AND NOT (COALESCE(v_user_ong = p_ong_id, FALSE) AND public.has_any_role(ARRAY['admin_iglesia', 'administrador', 'tesorero'])) THEN
+       AND NOT (v_user_ong = p_ong_id AND public.has_any_role(ARRAY['admin_iglesia', 'administrador', 'tesorero'])) THEN
       RAISE EXCEPTION 'No autorizado para inicializar los catálogos de esta iglesia.' USING ERRCODE = '42501';
     END IF;
   END IF;
@@ -2520,7 +2527,7 @@ BEGIN
   IF v_user_id IS NOT NULL THEN
     v_user_ong := public.get_user_ong_id();
     IF NOT public.is_super_admin()
-       AND NOT (COALESCE(v_user_ong = p_ong_id, FALSE) AND public.has_any_role(ARRAY['admin_iglesia', 'administrador', 'tesorero'])) THEN
+       AND NOT (v_user_ong = p_ong_id AND public.has_any_role(ARRAY['admin_iglesia', 'administrador', 'tesorero'])) THEN
       RAISE EXCEPTION 'No autorizado para inicializar el plan de cuentas de esta iglesia.' USING ERRCODE = '42501';
     END IF;
   END IF;

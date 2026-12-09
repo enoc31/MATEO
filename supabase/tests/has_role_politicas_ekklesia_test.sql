@@ -113,7 +113,7 @@ INSERT INTO public.politica_firmas_ekklesia (ong_id, activa, par_perfiles, modo,
 VALUES ('a1000000-0000-0000-0000-000000000111', TRUE, 'tesorero_pastor', 'exigir', 0.00);
 
 -- Registers a direct expense of 200 USD in the caller's Iglesia.
-CREATE FUNCTION pg_temp.registrar(p_ong UUID, p_tercero UUID, p_descripcion TEXT, p_doc TEXT)
+CREATE FUNCTION pg_temp.registrar_gasto_directo(p_ong UUID, p_tercero UUID, p_descripcion TEXT, p_doc TEXT)
 RETURNS JSONB
 LANGUAGE sql
 AS $$
@@ -134,9 +134,10 @@ AS $$
   );
 $$;
 
--- Registers a cash expense through the first expense flow (still used by
--- /api/expenses/ekklesia) and returns its state.
-CREATE FUNCTION pg_temp.registrar_v1(p_descripcion TEXT)
+-- Registers a cash expense through the first expense flow
+-- (registrar_gasto_ekklesia, still used by /api/expenses/ekklesia) and returns
+-- its state.
+CREATE FUNCTION pg_temp.registrar_gasto_primer_flujo(p_descripcion TEXT)
 RETURNS TEXT
 LANGUAGE sql
 AS $$
@@ -162,7 +163,7 @@ $$;
 -- The B Tesorero registers an expense (no signature policy in B: the OP is issued).
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'b2000000-0000-0000-0000-000000000111', true);
-SELECT pg_temp.registrar(
+SELECT pg_temp.registrar_gasto_directo(
   'b1000000-0000-0000-0000-000000000111', 'b6000000-0000-0000-0000-000000000111',
   'HR111 gasto B', 'HR111-B1'
 );
@@ -173,7 +174,7 @@ SELECT pg_temp.registrar(
 SELECT set_config('request.jwt.claim.sub', 'a3000000-0000-0000-0000-000000000111', true);
 
 SELECT throws_ok(
-  $$SELECT pg_temp.registrar(
+  $$SELECT pg_temp.registrar_gasto_directo(
       'a1000000-0000-0000-0000-000000000111', 'a6000000-0000-0000-0000-000000000111',
       'HR111 pastor', 'HR111-P1')$$,
   '42501',
@@ -209,7 +210,7 @@ SELECT throws_ok(
 );
 
 SELECT lives_ok(
-  $$SELECT pg_temp.registrar(
+  $$SELECT pg_temp.registrar_gasto_directo(
       'a1000000-0000-0000-0000-000000000111', 'a6000000-0000-0000-0000-000000000111',
       'HR111 gasto dual', 'HR111-A1')$$,
   'Pastor + Tesorero registers a direct expense'
@@ -260,7 +261,7 @@ SELECT lives_ok(
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a5000000-0000-0000-0000-000000000111', true);
-SELECT pg_temp.registrar(
+SELECT pg_temp.registrar_gasto_directo(
   'a1000000-0000-0000-0000-000000000111', 'a6000000-0000-0000-0000-000000000111',
   'HR111 gasto tesorero', 'HR111-A2'
 );
@@ -301,7 +302,7 @@ SELECT is(
 SELECT set_config('request.jwt.claim.sub', 'a7000000-0000-0000-0000-000000000111', true);
 
 SELECT is(
-  pg_temp.registrar_v1('HR111 gasto líder'),
+  pg_temp.registrar_gasto_primer_flujo('HR111 gasto líder'),
   'pendiente_aprobacion',
   'A Líder de ministerio alone registers an expense pending approval'
 );
@@ -309,7 +310,7 @@ SELECT is(
 SELECT set_config('request.jwt.claim.sub', 'a8000000-0000-0000-0000-000000000111', true);
 
 SELECT is(
-  pg_temp.registrar_v1('HR111 gasto líder tesorero'),
+  pg_temp.registrar_gasto_primer_flujo('HR111 gasto líder tesorero'),
   'contabilizado',
   'Líder de ministerio + Tesorero registers and posts the expense as Tesorero'
 );
