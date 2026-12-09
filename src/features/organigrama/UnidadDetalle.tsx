@@ -14,6 +14,7 @@ import {
   type Unidad,
 } from '../../services/organizacion';
 import { CargosDeUnidad, type CargosEnPantalla } from './CargosDeUnidad';
+import { FormArchivar } from './FormArchivar';
 import { FormCargo, FormTerminarCargo } from './FormCargo';
 import { tipoMeta } from './chartUi';
 import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
@@ -29,9 +30,12 @@ export interface EditorOrganigrama {
   cambiarTipo(unidadId: string, tipoId: string): Promise<Organizacion>;
   /** Moves the Unidad, with its whole branch, below another one (#94). */
   moverUnidad(unidadId: string, destinoId: string): Promise<Organizacion>;
+  /** Archives the Unidad; its active Cargos end today (#97). */
+  archivar(unidadId: string): Promise<Organizacion>;
 }
 
-type Paso = 'detalle' | 'agregar' | 'renombrar' | 'tipo' | 'mover' | 'cargo' | 'terminar';
+type Paso =
+  'detalle' | 'agregar' | 'renombrar' | 'tipo' | 'mover' | 'archivar' | 'cargo' | 'terminar';
 
 interface Vista {
   unidadId: string;
@@ -117,6 +121,12 @@ export function UnidadDetalle({
     onGuardando: setGuardando,
   };
   const comunesDelPaso: PasoProps | null = editor && { editor, ...salida };
+  // An archived Unidad hides: the dialog goes on at its Unidad superior, saying so.
+  const alArchivar = (texto: string) => {
+    const superiorId = unidad.parentId ?? unidad.id;
+    setVista({ unidadId: superiorId, paso: 'detalle', aviso: texto, asignacionId: null });
+    onOpen(superiorId);
+  };
   const editorCargos = cargos?.editor ?? null;
   const comunesDeCargo = cargos &&
     editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...salida };
@@ -217,6 +227,15 @@ export function UnidadDetalle({
                     <button type="button" className="btn btn-outline" onClick={() => irA('mover')}>
                       Mover
                     </button>
+                    {!unidad.archivada && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => irA('archivar')}
+                      >
+                        Archivar
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -273,6 +292,17 @@ export function UnidadDetalle({
         )}
         {comunesDelPaso && paso === 'mover' && (
           <FormMover {...comunesDelPaso} org={org} unidad={unidad} />
+        )}
+        {comunesDelPaso && paso === 'archivar' && (
+          <FormArchivar
+            {...salida}
+            onListo={alArchivar}
+            org={org}
+            unidad={unidad}
+            cargos={cargos?.datos ?? null}
+            archivar={comunesDelPaso.editor.archivar}
+            onAbrir={onOpen}
+          />
         )}
         {comunesDeCargo && paso === 'cargo' && <FormCargo {...comunesDeCargo} org={org} />}
         {comunesDeCargo && paso === 'terminar' && asignacionId && (

@@ -13,7 +13,7 @@ import {
   iglesiaDe,
   organizacionApi,
   puedeEditarEstructura,
-  type ActorOrganizacion,
+  type ActorArchivo,
   type IglesiaRef,
   type Organizacion,
 } from '../../services/organizacion';
@@ -68,12 +68,16 @@ async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promis
   }
 }
 
-/** The commands on the Unidades of the Organigrama on screen; each change replaces it. */
+/**
+ * The commands on the Unidades of the Organigrama on screen; each change
+ * replaces it. Archiving also ends Cargos, so they are read again.
+ */
 function crearEditor(
   iglesia: IglesiaRef,
   org: Organizacion,
-  actor: ActorOrganizacion,
+  actor: ActorArchivo,
   onCambio: (org: Organizacion) => void,
+  onCargosTerminados: () => void,
 ): EditorOrganigrama {
   const aplicar = async (cambio: Promise<Organizacion>) => {
     const nueva = await cambio;
@@ -89,6 +93,11 @@ function crearEditor(
       aplicar(organizacionApi.cambiarTipo(iglesia, org, unidadId, tipoId, actor)),
     moverUnidad: (unidadId, destinoId) =>
       aplicar(organizacionApi.moverUnidad(iglesia, org, unidadId, destinoId, actor)),
+    archivar: async (unidadId) => {
+      const archivada = await aplicar(organizacionApi.archivar(iglesia, org, unidadId, actor));
+      onCargosTerminados();
+      return archivada;
+    },
   };
 }
 
@@ -160,6 +169,13 @@ export const OrganigramaPage: React.FC = () => {
     [iglesia],
   );
 
+  // After archiving, the Cargos of the Unidad ended: what is on screen reads them again.
+  const releerCargos = useCallback(async () => {
+    if (!iglesia) return;
+    const lectura = await leerCargos(iglesia, roles);
+    setCarga((antes) => (antes.estado === 'listo' ? { ...antes, ...lectura } : antes));
+  }, [iglesia, roles]);
+
   useEffect(() => {
     void cargar();
   }, [cargar]);
@@ -194,8 +210,12 @@ export const OrganigramaPage: React.FC = () => {
 
   const editor =
     profile && puedeEditarEstructura(profile)
-      ? crearEditor(iglesia, carga.org, profile, (org) =>
-          setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
+      ? crearEditor(
+          iglesia,
+          carga.org,
+          { nombre: profile.nombre_completo, roles: profile.roles },
+          (org) => setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
+          () => void releerCargos(),
         )
       : null;
 

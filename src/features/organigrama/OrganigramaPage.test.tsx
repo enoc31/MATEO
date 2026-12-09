@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
 import { cargosApi } from '../../services/cargos';
 import { organizacionApi } from '../../services/organizacion';
@@ -106,6 +106,18 @@ async function openOrganigrama() {
   render(<OrganigramaPage />);
   await screen.findByRole('heading', { name: 'Estructura y Ministerios' });
   await findBox('Iglesia Bautista Emanuel');
+}
+
+/** Opens the Organigrama and the detail of a Unidad shown in the chart. */
+async function abrirDetalle(unidad: string) {
+  await openOrganigrama();
+  fireEvent.click(await findBox(unidad));
+  return screen.findByRole('dialog', { name: unidad });
+}
+
+async function cerrar(detalle: HTMLElement) {
+  fireEvent.click(within(detalle).getByRole('button', { name: 'Cerrar' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 }
 
 /** The Iglesia of the tests, saved in the simulation with the given Convención. */
@@ -437,6 +449,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
       within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
     ).not.toBeInTheDocument();
     expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
+    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
 
     fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
     fireEvent.change(within(detalle).getByLabelText('Nombre'), {
@@ -730,12 +743,6 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     vi.restoreAllMocks();
   });
 
-  async function abrirDetalle(unidad: string) {
-    await openOrganigrama();
-    fireEvent.click(await findBox(unidad));
-    return screen.findByRole('dialog', { name: unidad });
-  }
-
   async function abrirAsignar(unidad: string) {
     const detalle = await abrirDetalle(unidad);
     fireEvent.click(within(detalle).getByRole('button', { name: 'Asignar Cargo' }));
@@ -746,11 +753,6 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
   async function elegirPersona(form: HTMLElement, texto: string, nombre: string) {
     fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: texto } });
     fireEvent.click(await within(form).findByRole('button', { name: new RegExp(`^${nombre}`) }));
-  }
-
-  async function cerrar(detalle: HTMLElement) {
-    fireEvent.click(within(detalle).getByRole('button', { name: 'Cerrar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }
 
   it('gives a Cargo to a Persona of the Iglesia, and the box shows it without reloading', async () => {
@@ -881,5 +883,102 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     expect(
       within(detalle).queryByRole('button', { name: /^Terminar el Cargo/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(personasDemoIglesia().map((p) => ({ ...p, ong_id: 'iglesia-1' }))),
+    );
+    inOrganization('ekklesia', ['secretario']);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names the Cargos that end before archiving, then goes on at the Unidad superior', async () => {
+    const detalle = await abrirDetalle('Consejo de Diáconos');
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Archivar' }));
+
+    const form = within(detalle).getByRole('form', { name: 'Archivar Unidad' });
+    expect(form).toHaveTextContent('Este Cargo termina hoy y queda en su historial:');
+    expect(within(form).getByRole('listitem')).toHaveTextContent('Andrés Rojas, Diácono');
+    const archivar = within(form).getByRole('button', { name: 'Archivar' });
+    expect(archivar).toHaveFocus();
+    expect(archivar).toHaveAccessibleDescription(/Andrés Rojas, Diácono/);
+    fireEvent.click(archivar);
+
+    const raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('status')).toHaveTextContent(
+      'Se archivó Consejo de Diáconos. Su Cargo activo terminó hoy.',
+    );
+    expect(within(raiz).getByRole('heading', { name: 'Iglesia Bautista Emanuel' })).toHaveFocus();
+    expect(
+      within(raiz).queryByRole('button', { name: 'Consejo de Diáconos' }),
+    ).not.toBeInTheDocument();
+    await cerrar(raiz);
+    await expectNoBox('Consejo de Diáconos');
+
+    // Archived, it keeps its history: the Cargo ended by whoever archived it,
+    // and the Cargos on screen were read again.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+    fireEvent.click(await findBox('Consejo de Diáconos'));
+    const archivada = await screen.findByRole('dialog', { name: 'Consejo de Diáconos' });
+    expect(await within(archivada).findByText(/terminado por Marta Ruiz/)).toBeInTheDocument();
+    expect(within(archivada).getByRole('region', { name: 'Integrantes (0)' })).toBeInTheDocument();
+    expect(within(archivada).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
+  });
+
+  it('says why a Unidad with active sub-Unidades is not archived, and opens them', async () => {
+    const detalle = await abrirDetalle('Ministerio de Alabanza');
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Archivar' }));
+
+    const paso = within(detalle).getByRole('region', { name: 'Archivar Unidad' });
+    const volver = within(paso).getByRole('button', { name: 'Volver' });
+    expect(volver).toHaveFocus();
+    expect(volver).toHaveAccessibleDescription(
+      'No se puede archivar «Ministerio de Alabanza» mientras tenga sub-Unidades activas: archívalas o muévelas primero.',
+    );
+    expect(
+      within(within(paso).getByRole('list', { name: 'Sub-Unidades activas:' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Coro', 'Sonido y Multimedia']);
+    expect(within(paso).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(paso).getByRole('button', { name: 'Coro' }));
+    expect(await screen.findByRole('dialog', { name: 'Coro' })).toBeInTheDocument();
+  });
+
+  it('says why archiving failed, and keeps the step', async () => {
+    vi.spyOn(organizacionApi, 'archivar').mockRejectedValue(
+      new Error('No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.'),
+    );
+    const detalle = await abrirDetalle('Comité de Eventos');
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Archivar' }));
+    const form = within(detalle).getByRole('form', { name: 'Archivar Unidad' });
+    expect(form).toHaveTextContent('No tiene Cargos activos.');
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Archivar' }));
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.',
+    );
+    expect(within(form).getByRole('button', { name: 'Archivar' })).toBeEnabled();
+  });
+
+  it('the root is never archived, and a Pastor archives nothing', async () => {
+    let detalle = await abrirDetalle('Iglesia Bautista Emanuel');
+    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
+    await cerrar(detalle);
+    cleanup();
+
+    inOrganization('ekklesia', ['pastor']);
+    detalle = await abrirDetalle('Ministerio de Damas');
+    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
   });
 });

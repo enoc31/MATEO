@@ -958,6 +958,22 @@
   font-size: 0.85rem;
 }
 
+/* Archivar (#97): what archiving does, and the Cargos it ends. */
+.org-archivar-aviso {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.org-archivar-aviso p {
+  margin: 0;
+}
+
+.org-modal-advertencia ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
 .org-terminar {
   margin-left: auto;
   font-size: 0.85rem;

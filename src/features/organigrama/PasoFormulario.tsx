@@ -14,6 +14,8 @@ interface PasoFormularioProps extends Omit<SalidaDelPaso, 'onListo'> {
   enviar: () => Promise<void>;
   /** A step without fields focuses its button when it opens. */
   enfocarEnviar?: boolean;
+  /** The id of what the button does, read with it: a confirmation's warning. */
+  describeEnviar?: string;
   children?: React.ReactNode;
 }
 
@@ -26,6 +28,7 @@ export function PasoFormulario({
   onCancelar,
   onGuardando,
   enfocarEnviar = false,
+  describeEnviar,
   children,
 }: PasoFormularioProps) {
   const enviarRef = useRef<HTMLButtonElement>(null);
@@ -72,7 +75,13 @@ export function PasoFormulario({
         </p>
       )}
       <div className="org-modal-acciones">
-        <button ref={enviarRef} type="submit" className="btn btn-primary" disabled={guardando}>
+        <button
+          ref={enviarRef}
+          type="submit"
+          className="btn btn-primary"
+          aria-describedby={describeEnviar}
+          disabled={guardando}
+        >
           {guardando ? 'Guardando…' : textoEnviar}
         </button>
         <button type="button" className="btn btn-outline" disabled={guardando} onClick={onCancelar}>
