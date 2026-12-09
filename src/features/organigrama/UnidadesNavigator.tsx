@@ -1,10 +1,18 @@
-import React, { useState, type ReactNode } from 'react';
+import React, { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion, Unidad } from '../../services/organizacion';
+import { AvataresDeLideres } from './Avatares';
+import { resumenCargos, textoPersonas } from './cargosTexto';
 import { tipoMeta, unidadLabel } from './chartUi';
+
+/** The leaders' avatars a row of the navigator shows. */
+const AVATARES_EN_FILA = 3;
 
 interface UnidadesNavigatorProps {
   org: Organizacion;
+  /** The Cargos of the Iglesia (#96); null when they could not be read. */
+  cargos: CargosDeIglesia | null;
   expanded: ReadonlySet<string>;
   showArchived: boolean;
   focusUnit: string | null;
@@ -18,6 +26,7 @@ interface UnidadesNavigatorProps {
  */
 export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
   org,
+  cargos,
   expanded,
   showArchived,
   focusUnit,
@@ -25,6 +34,7 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
   onSelect,
 }) => {
   const [query, setQuery] = useState('');
+  const resumenId = useId();
   const q = query.trim().toLocaleLowerCase('es');
   // While searching, every match shows its path, so branches cannot be folded.
   const searching = q.length > 0;
@@ -62,12 +72,24 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
             type="button"
             className="org-row-main"
             aria-label={unidadLabel(u.nombre, org.tipoNombre(u), u.archivada)}
+            aria-describedby={cargos ? `${resumenId}-${u.id}` : undefined}
             aria-current={selected ? 'true' : undefined}
             onClick={() => onSelect(u.id)}
           >
             <span className="org-row-name">{u.nombre}</span>
-            <span className="org-row-meta">{tipoMeta(org.tipoNombre(u), u.archivada)}</span>
+            <span className="org-row-meta">
+              {tipoMeta(org.tipoNombre(u), u.archivada)}
+              {cargos && ` · ${textoPersonas(cargos.personasConCargo(u.id))}`}
+            </span>
+            {cargos && (
+              <span id={`${resumenId}-${u.id}`} className="org-sr">
+                {resumenCargos(cargos, u.id)}
+              </span>
+            )}
           </button>
+          {cargos && (
+            <AvataresDeLideres cargos={cargos} unidadId={u.id} maximo={AVATARES_EN_FILA} />
+          )}
         </div>
         {open && kids.length > 0 && <ul>{kids.map((k) => renderRow(k, depth + 1))}</ul>}
       </li>

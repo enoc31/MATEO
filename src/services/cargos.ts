@@ -236,7 +236,7 @@ const nombreCompleto = (p: { nombre: string; apellido: string }) =>
   `${p.nombre} ${p.apellido}`.trim();
 
 /** How a Persona the Usuario cannot read is named. */
-const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
+export const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
 /** The message for a refused write of a Cargo. */
 function mensajeDeEscritura(error: { code?: string; message?: string; hint?: string | null }) {

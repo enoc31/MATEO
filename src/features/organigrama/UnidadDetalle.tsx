@@ -13,6 +13,8 @@ import {
   type Organizacion,
   type Unidad,
 } from '../../services/organizacion';
+import type { CargoEnHistorial, CargosDeIglesia } from '../../services/cargos';
+import { CargosDeUnidad } from './CargosDeUnidad';
 import { tipoMeta } from './chartUi';
 import { useDialogo } from './useDialogo';
 
@@ -40,6 +42,9 @@ interface Vista {
 interface UnidadDetalleProps {
   org: Organizacion;
   unidadId: string;
+  /** The Cargos of the Iglesia (#96); null when they could not be read. */
+  cargos: CargosDeIglesia | null;
+  cargarHistorial: (unidadId: string) => Promise<CargoEnHistorial[]>;
   /** Null for whoever only reads the Organigrama. */
   editor: EditorOrganigrama | null;
   /** The archived sub-Unidades are listed only with «Archivadas», as in the chart. */
@@ -56,6 +61,8 @@ interface UnidadDetalleProps {
 export function UnidadDetalle({
   org,
   unidadId,
+  cargos,
+  cargarHistorial,
   editor,
   mostrarArchivadas,
   onClose,
@@ -192,6 +199,15 @@ export function UnidadDetalle({
               <p className="org-modal-nota">
                 La raíz lleva el nombre de la Iglesia: se cambia en el Perfil de la Iglesia.
               </p>
+            )}
+
+            {cargos && (
+              <CargosDeUnidad
+                cargos={cargos}
+                unidadId={unidad.id}
+                idBase={tituloId}
+                cargarHistorial={cargarHistorial}
+              />
             )}
 
             <section aria-labelledby={`${tituloId}-sub`}>

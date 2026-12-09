@@ -1,7 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
+import { cargosApi } from '../../services/cargos';
 import { organizacionApi } from '../../services/organizacion';
+import { personasDemoIglesia } from '../../services/personasDemo';
 
 vi.mock('../../supabaseConfig', () => ({
   supabaseConfig: {
@@ -547,5 +549,132 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
       screen.getByText('El Organigrama está disponible para las Iglesias.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Organigrama' })).not.toBeInTheDocument();
+  });
+});
+
+// ── Cargos (#96): leaders and Personas in the boxes, the navigator and the detail ─────────
+describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    // The demo directory, as Personas of the Iglesia of the tests.
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(personasDemoIglesia().map((p) => ({ ...p, ong_id: 'iglesia-1' }))),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('each box says its leaders and how many Personas have a Cargo, or «Sin líder»', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    expect(jovenes).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz. 4 Personas.');
+    expect(jovenes).toHaveTextContent('Andrés Rojas, Carmen Díaz');
+    expect(jovenes).toHaveTextContent('4 Personas');
+    expect(await findBox('Consejo de Diáconos')).toHaveAccessibleDescription(
+      'Sin líder. 1 Persona.',
+    );
+    expect(await findBox('Iglesia Bautista Emanuel')).toHaveAccessibleDescription(
+      'Líderes: Pedro Salazar, Lucía Fernández. 2 Personas.',
+    );
+    expect(
+      within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
+    ).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz. 4 Personas.');
+  });
+
+  it('the detail lists the leaders, the integrantes with their Cargo and Condición, and the history', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+
+    fireEvent.click(await findBox('Ministerio de Caballeros'));
+    const caballeros = await screen.findByRole('dialog', { name: 'Ministerio de Caballeros' });
+    expect(within(caballeros).getByText('Sin líder.')).toBeInTheDocument();
+    const historial = within(caballeros).getByRole('region', { name: 'Historial de Cargos' });
+    expect(await within(historial).findByText('Miguel Paredes · Líder')).toBeInTheDocument();
+    expect(within(historial).getByText('Del 06/02/2022 al 19/04/2026')).toBeInTheDocument();
+    expect(
+      within(historial).getByText(
+        'Asignado por Secretaría de la Iglesia · terminado por Secretaría de la Iglesia',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(await findBox('Ministerio de Jóvenes'));
+    const jovenes = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    const lideres = within(jovenes).getByRole('region', { name: 'Líderes' });
+    expect(
+      within(lideres)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['ARAndrés RojasLíder', 'CDCarmen DíazColíder']);
+    const integrantes = within(jovenes).getByRole('region', { name: 'Integrantes · 4' });
+    expect(within(integrantes).getByText('Javier Torres').closest('li')).toHaveTextContent(
+      'Javier TorresMiembroVisitante',
+    );
+    expect(await within(jovenes).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
+  });
+
+  it('for a Pastor, the Unidades are outside the Alcance: leaders yes, integrantes no', async () => {
+    inOrganization('ekklesia', ['pastor']);
+    await openOrganigrama();
+
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    expect(jovenes).toHaveAccessibleDescription(
+      'Líderes: Andrés Rojas, Carmen Díaz. Fuera de tu Alcance.',
+    );
+    expect(jovenes.closest('.org-box')).toHaveClass('is-fuera');
+
+    fireEvent.click(jovenes);
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    expect(
+      within(detalle).getByText(
+        'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(
+      'Andrés Rojas',
+    );
+    expect(within(detalle).queryByRole('region', { name: /Integrantes/ })).toBeNull();
+    expect(within(detalle).queryByRole('region', { name: 'Historial de Cargos' })).toBeNull();
+  });
+
+  it('shows the Organigrama without its Cargos when they cannot be read, and says so', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(cargosApi, 'cargar').mockRejectedValueOnce(new Error('sin red'));
+
+    await openOrganigrama();
+
+    expect(
+      screen.getByText(
+        'No pudimos cargar los Cargos de la Iglesia. El Organigrama se muestra sin líderes ni Personas.',
+      ),
+    ).toBeInTheDocument();
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    expect(jovenes).not.toHaveAccessibleDescription();
+    expect(jovenes).not.toHaveTextContent('Personas');
+  });
+
+  it('says why the history could not be read, and retries', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const historial = vi
+      .spyOn(cargosApi, 'historial')
+      .mockRejectedValueOnce(new Error('No se pudo cargar el historial de Cargos de la Unidad.'));
+    await openOrganigrama();
+
+    fireEvent.click(await findBox('Ministerio de Jóvenes'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    expect(await within(detalle).findByRole('alert')).toHaveTextContent(
+      'No se pudo cargar el historial de Cargos de la Unidad.',
+    );
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Reintentar' }));
+
+    expect(await within(detalle).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
+    expect(historial).toHaveBeenCalledTimes(2);
   });
 });

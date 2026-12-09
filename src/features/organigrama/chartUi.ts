@@ -1,9 +1,12 @@
 import { createContext, useContext } from 'react';
+import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 
 /** What the boxes of the chart need from the screen: the data and the shared view state. */
 export interface ChartUi {
   org: Organizacion;
+  /** The Cargos of the Iglesia (#96); null when they could not be read. */
+  cargos: CargosDeIglesia | null;
   focusUnit: string | null;
   expanded: ReadonlySet<string>;
   showArchived: boolean;

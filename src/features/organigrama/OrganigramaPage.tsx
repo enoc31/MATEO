@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
+import { cargosApi, type CargosDeIglesia } from '../../services/cargos';
 import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
   organizacionApi,
@@ -20,6 +21,8 @@ type Carga =
       org: Organizacion;
       convencion: Convencion | null;
       avisoConvencion: string | null;
+      cargos: CargosDeIglesia | null;
+      avisoCargos: string | null;
     };
 
 type LecturaConvencion = Pick<
@@ -37,6 +40,22 @@ async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
       convencion: null,
       avisoConvencion:
         'No pudimos cargar la Convención de la Iglesia. El Organigrama se muestra sin ella.',
+    };
+  }
+}
+
+type LecturaCargos = Pick<Extract<Carga, { estado: 'listo' }>, 'cargos' | 'avisoCargos'>;
+
+/** Without its Cargos the Organigrama still shows its Unidades, and says so. */
+async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promise<LecturaCargos> {
+  try {
+    return { cargos: await cargosApi.cargar(iglesia, { roles }), avisoCargos: null };
+  } catch (err) {
+    console.warn('No se pudieron cargar los Cargos:', err);
+    return {
+      cargos: null,
+      avisoCargos:
+        'No pudimos cargar los Cargos de la Iglesia. El Organigrama se muestra sin líderes ni Personas.',
     };
   }
 }
@@ -74,23 +93,35 @@ export const OrganigramaPage: React.FC = () => {
   const iglesiaId = activeOng?.tipo_organizacion === 'ekklesia' ? activeOng.id : undefined;
   const iglesiaNombre = activeOng?.nombre ?? '';
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
+  // The roles as a value, so a new profile object with the same roles reads nothing again.
+  const rolesClave = (profile?.roles ?? []).join(',');
 
   const cargar = useCallback(async () => {
     if (!iglesiaId) return;
     setCarga({ estado: 'cargando' });
     try {
-      const [org, lectura] = await Promise.all([
-        organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre }),
+      const iglesia = { id: iglesiaId, nombre: iglesiaNombre };
+      const [org, lectura, lecturaCargos] = await Promise.all([
+        organizacionApi.cargar(iglesia),
         leerConvencion(iglesiaId),
+        leerCargos(iglesia, rolesClave ? rolesClave.split(',') : []),
       ]);
-      setCarga({ estado: 'listo', org, ...lectura });
+      setCarga({ estado: 'listo', org, ...lectura, ...lecturaCargos });
     } catch (err) {
       setCarga({
         estado: 'error',
         mensaje: err instanceof Error ? err.message : 'No se pudo cargar el Organigrama.',
       });
     }
-  }, [iglesiaId, iglesiaNombre]);
+  }, [iglesiaId, iglesiaNombre, rolesClave]);
+
+  const cargarHistorial = useCallback(
+    (unidadId: string) =>
+      cargosApi.historial({ id: iglesiaId ?? '', nombre: iglesiaNombre }, unidadId, {
+        roles: rolesClave ? rolesClave.split(',') : [],
+      }),
+    [iglesiaId, iglesiaNombre, rolesClave],
+  );
 
   useEffect(() => {
     void cargar();
@@ -137,6 +168,9 @@ export const OrganigramaPage: React.FC = () => {
         org={carga.org}
         convencion={carga.convencion}
         avisoConvencion={carga.avisoConvencion}
+        cargos={carga.cargos}
+        avisoCargos={carga.avisoCargos}
+        cargarHistorial={cargarHistorial}
         editor={editor}
       />
     </ReactFlowProvider>

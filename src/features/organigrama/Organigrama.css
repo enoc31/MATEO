@@ -692,3 +692,139 @@
 .org-modal-form .form-label {
   margin-bottom: -0.5rem;
 }
+
+/* ── Cargos (#96): leaders, Personas and history ───────────────────────────── */
+
+/* Read by screen readers only: the box says its leaders through aria-describedby. */
+.org-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.org-avatares {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.org-avatares .org-avatar + .org-avatar {
+  margin-left: -6px;
+}
+
+.org-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--org-surface);
+  border-radius: 50%;
+  background: var(--org-surface-selected);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+/* Nothing in a box shrinks: a long name takes two lines and then is cut. */
+.org-box-main > * {
+  flex-shrink: 0;
+}
+
+.org-box-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.org-box-lideres {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.org-box-lideres-nombres {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--neutral-dark);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.org-box-personas {
+  font-size: 12px;
+  color: var(--org-text-soft);
+}
+
+/* Outside the Alcance: a dashed border, the number of Personas not shown. */
+.org-box.is-fuera {
+  border-right-style: dashed;
+  border-bottom-style: dashed;
+  border-left-style: dashed;
+  border-color: var(--org-edge-archived);
+}
+
+.org-row .org-avatares {
+  margin-left: auto;
+}
+
+.org-modal-personas,
+.org-modal-historial {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-modal-personas li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.org-modal-historial li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.org-modal-persona {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--neutral-dark);
+}
+
+.org-condicion {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--org-surface-soft);
+  color: var(--org-text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.org-modal-candado {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--org-edge-archived);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  color: var(--org-text-muted);
+}
+
+.org-modal-candado svg {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
