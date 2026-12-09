@@ -446,6 +446,10 @@ describe('Moving a Unidad in the simulation', () => {
     expect(validarMovimiento(ARBOL, 'no-existe', 'u-ala')).toBe(
       'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
     );
+    // As in the database: an archived destination is refused before a cycle.
+    expect(validarMovimiento(ARBOL, 'u-pro', 'u-pro')).toBe(
+      'Una Unidad archivada no admite sub-Unidades nuevas.',
+    );
   });
 
   it('moves a Unidad with its whole branch, and keeps it', async () => {
@@ -467,9 +471,11 @@ describe('Moving a Unidad in the simulation', () => {
     await expect(
       organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-jov', 'u-cel', SECRETARIO),
     ).rejects.toThrow('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
-    await expect(
-      organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-ala', { roles: ['pastor'] }),
-    ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor_iglesia']) {
+      await expect(
+        organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-ala', { roles: [rol] }),
+      ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+    }
   });
 });
 

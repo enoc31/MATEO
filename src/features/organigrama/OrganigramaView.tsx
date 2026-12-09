@@ -142,12 +142,14 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   };
 
   /** Opens a Unidad of that Organigrama: its path expanded, its box focused and framed. */
-  const enfocarEn = (o: Organizacion, id: string) => {
+  const enfocarEn = (organizacion: Organizacion, id: string) => {
     abrirDetalle(id);
     const next = new Set(expanded);
-    for (const ancestro of o.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    for (const ancestro of organizacion.ruta(id).slice(0, -1)) next.add(ancestro.id);
     setExpanded(next);
-    const box = layoutOrg(o, next, showArchived, convencion).nodes.filter((n) => n.id === id);
+    const box = layoutOrg(organizacion, next, showArchived, convencion).nodes.filter(
+      (n) => n.id === id,
+    );
     // Centred, at the current zoom or close enough to read it.
     const zoom = Math.max(rf.getZoom(), START_ZOOM);
     frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });

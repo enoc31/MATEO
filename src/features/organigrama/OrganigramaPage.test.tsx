@@ -316,6 +316,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
       within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
     ).not.toBeInTheDocument();
     expect(within(detalle).queryByRole('button', { name: 'Renombrar' })).not.toBeInTheDocument();
+    expect(within(detalle).queryByRole('button', { name: 'Mover' })).not.toBeInTheDocument();
 
     // A sub-Unidad is a link to its own detail.
     fireEvent.click(within(detalle).getByRole('button', { name: 'Adolescentes' }));

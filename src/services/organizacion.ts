@@ -99,46 +99,50 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
+/** The Unidad that may move there, or why it may not. */
+type Movimiento = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+
 /**
- * Why the Unidad cannot move below that one, or null when it can: the root
- * does not move, and no Unidad lands inside its own branch or below an
- * archived Unidad. The same rules the database applies.
+ * The rules of a move, in the order the database checks them: the Unidad and
+ * its destination are in the Iglesia, the destination is not archived, the
+ * root does not move, and no Unidad lands inside its own branch.
  */
+function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Movimiento {
+  const rechazo = (mensaje: string): Movimiento => ({ unidad: null, rechazo: mensaje });
+  const unidad = org.unidad(unidadId);
+  if (!unidad) return rechazo(UNIDAD_NO_ENCONTRADA);
+  const destino = org.unidad(destinoId);
+  if (!destino) return rechazo('Elige una Unidad superior del Organigrama de tu Iglesia.');
+  if (destino.archivada) return rechazo('Una Unidad archivada no admite sub-Unidades nuevas.');
+  if (unidad.parentId === null) return rechazo('La raíz de la Iglesia no se mueve.');
+  if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
+    return rechazo('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
+  }
+  return { unidad, rechazo: null };
+}
+
+/** Why the Unidad cannot move below that one, or null when it can. The rules of the database. */
 export function validarMovimiento(
   org: Organizacion,
   unidadId: string,
   destinoId: string,
 ): string | null {
-  const unidad = org.unidad(unidadId);
-  if (!unidad) return UNIDAD_NO_ENCONTRADA;
-  if (unidad.parentId === null) return 'La raíz de la Iglesia no se mueve.';
-  const destino = org.unidad(destinoId);
-  if (!destino) return 'Elige una Unidad superior del Organigrama de tu Iglesia.';
-  if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
-    return 'Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.';
-  }
-  if (destino.archivada) return 'Una Unidad archivada no admite sub-Unidades nuevas.';
-  return null;
+  return revisarMovimiento(org, unidadId, destinoId).rechazo;
 }
 
 /**
- * Where a Unidad can move, in the order of the tree: every Unidad outside its
- * own branch that is not archived, but the one it already hangs from.
+ * Where a Unidad can move, in the order of the tree: every Unidad the rules
+ * allow, but the one it already hangs from.
  */
 export function destinosDeMovimiento(org: Organizacion, unidadId: string): Unidad[] {
-  const unidad = org.unidad(unidadId);
-  if (!unidad || unidad.parentId === null) return [];
-  const destinos: Unidad[] = [];
-  const recorrer = (u: Unidad) => {
-    if (u.id === unidad.id) return; // its own branch
-    if (!u.archivada && u.id !== unidad.parentId) destinos.push(u);
-    for (const hijo of org.hijos(u.id, true)) recorrer(hijo);
-  };
-  recorrer(org.raiz);
-  return destinos;
+  const actual = org.unidad(unidadId)?.parentId;
+  const enOrden = (u: Unidad): Unidad[] => [u, ...org.hijos(u.id, true).flatMap(enOrden)];
+  return enOrden(org.raiz).filter(
+    (d) => d.id !== actual && validarMovimiento(org, unidadId, d.id) === null,
+  );
 }
 
-/** The Unidad to rename, retype or move. Throws `mensajeSiEsRaiz` for the root, which allows none. */
+/** The Unidad to rename or retype. Throws `mensajeSiEsRaiz` for the root, which allows neither. */
 function unidadNoRaiz(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
   const unidad = org.unidad(unidadId);
   if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
@@ -440,9 +444,8 @@ export const organizacionApi = {
     actor: ActorOrganizacion,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const rechazo = validarMovimiento(org, unidadId, destinoId);
-    if (rechazo) throw new Error(rechazo);
-    const unidad = unidadNoRaiz(org, unidadId, 'La raíz de la Iglesia no se mueve.');
+    const { unidad, rechazo } = revisarMovimiento(org, unidadId, destinoId);
+    if (rechazo !== null) throw new Error(rechazo);
     if (unidad.parentId === destinoId) return org;
 
     if (supabaseConfig.isSimulationMode) {

@@ -189,7 +189,7 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
       await expect(nav.getByRole('button', { name: 'Danza, Ministerio' })).toBeVisible();
     });
 
-    test('el Administrador mueve una Unidad con su rama y el organigrama la encuadra donde quedó', async ({
+    test('el Administrador mueve una Unidad con su rama y el Organigrama la encuadra donde quedó', async ({
       page,
     }) => {
       const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
