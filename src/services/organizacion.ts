@@ -227,6 +227,9 @@ function mensajeDeEscritura(error: { code?: string; message?: string; hint?: str
   });
 }
 
+/** The columns of a Tipo de unidad, as the module reads it. */
+export const TIPO_COLUMNAS = 'id, nombre, orden, activo';
+
 // ── Modo Demostración: the Organigrama of the demo Iglesia, kept in this browser ──
 // Versioned: a new demo Organigrama replaces the copies saved by older versions.
 const demoKey = (iglesiaId: string) => `mateo_organigrama_v1_${iglesiaId}`;
@@ -280,6 +283,19 @@ function nuevoIdDemo(): string {
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   return `demo-u-${aleatorio}`;
 }
+
+/**
+ * The demo's Tipos de unidad, for their catalog (#100): saved with the
+ * Organigrama, and in use while any Unidad, archived or not, has one.
+ */
+export const tiposDeUnidadDemo = {
+  guardar(iglesia: IglesiaRef, tipos: readonly TipoUnidad[]): void {
+    guardarDemo(iglesia, leerDemo(iglesia).unidades, tipos);
+  },
+  enUso(iglesia: IglesiaRef, tipoId: string): boolean {
+    return leerDemo(iglesia).unidades.some((u) => u.tipoId === tipoId);
+  },
+};
 
 /** Builds the queries over one Iglesia's Unidades and Tipos de unidad. */
 export function crearOrganizacion(
@@ -391,7 +407,7 @@ export const organizacionApi = {
 
     const [unidadesRes, tiposRes] = await Promise.all([
       supabase.from('unidades').select(UNIDAD_COLUMNAS).eq('ong_id', iglesia.id),
-      supabase.from('tipos_unidad').select('id, nombre, orden, activo').eq('ong_id', iglesia.id),
+      supabase.from('tipos_unidad').select(TIPO_COLUMNAS).eq('ong_id', iglesia.id),
     ]);
     const error = unidadesRes.error ?? tiposRes.error;
     if (error) {
