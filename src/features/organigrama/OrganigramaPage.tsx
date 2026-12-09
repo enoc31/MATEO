@@ -113,6 +113,8 @@ function crearEditorCargos(
 ): EditorDeCargos {
   return {
     asignar: async (nueva) => onCambio(await cargosApi.asignar(iglesia, org, cargos, nueva, actor)),
+    registrarVisitante: async (nueva) =>
+      onCambio(await cargosApi.registrarVisitante(iglesia, org, cargos, nueva, actor)),
     terminar: async (asignacionId) =>
       onCambio(await cargosApi.terminar(iglesia, cargos, asignacionId, actor)),
     buscarPersonas,

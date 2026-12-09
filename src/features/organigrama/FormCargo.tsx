@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from 'react';
 import {
   BUSQUEDA_MINIMA,
   CARGO_YA_TERMINADO,
   avisosDeAsignacion,
+  avisosDeVisitanteConCargo,
   cargosActivos,
   validarAsignacion,
+  validarVisitanteConCargo,
   type CargosDeIglesia,
+  type NuevoVisitante,
   type PersonaBuscada,
 } from '../../services/cargos';
+import { hoyEnLaIglesia } from '../../services/cargosDemo';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 import type { EditorDeCargos } from './CargosDeUnidad';
@@ -34,7 +38,8 @@ function PersonaConCondicion({ persona }: { persona: PersonaBuscada }) {
  * Gives a Cargo in the Unidad (#96): a Persona of the whole Iglesia and a
  * Cargo of the catalog. It warns, without blocking, when a Cargo de liderazgo
  * goes to someone who is not a Miembro formal, and explains the replacement
- * when the Persona already has a Cargo there.
+ * when the Persona already has a Cargo there. Someone not in the Iglesia yet
+ * is registered as Visitante with the Cargo, in one step (#98).
  */
 export function FormCargo({
   org,
@@ -49,27 +54,44 @@ export function FormCargo({
   const [texto, setTexto] = useState('');
   const [persona, setPersona] = useState<PersonaBuscada | null>(null);
   const [cargoId, setCargoId] = useState('');
+  // Someone not found: registered as Visitante with the Cargo (#98).
+  const [visitante, setVisitante] = useState<NuevoVisitante | null>(null);
   const busquedaRef = useRef<HTMLInputElement>(null);
   const elegidaRef = useRef<HTMLDivElement>(null);
+  const nombreRef = useRef<HTMLInputElement>(null);
   const busqueda = useBusquedaDePersonas(editor.buscarPersonas, texto);
+  const registrando = visitante !== null;
 
   // The focus follows the step: the search while there is no Persona, then the
-  // Persona chosen, so the control that had it never just disappears.
+  // Persona chosen or the name of the new one, so the control that had it
+  // never just disappears.
   useEffect(() => {
-    if (persona) elegidaRef.current?.focus();
+    if (registrando) nombreRef.current?.focus();
+    else if (persona) elegidaRef.current?.focus();
     else busquedaRef.current?.focus();
-  }, [persona]);
+  }, [persona, registrando]);
 
   const nueva = persona && cargoId ? { persona, unidadId: unidad.id, cargoId } : null;
   const actual = persona ? datos.cargoActivo(persona.id, unidad.id) : undefined;
   const avisos = nueva ? avisosDeAsignacion(datos, nueva) : null;
   const nombreDelCargo = datos.nombreDeCargo(cargoId);
+  const nombreNuevo = visitante ? nombreDeVisitante(visitante) : '';
+  const liderazgoParaVisitante =
+    registrando && avisosDeVisitanteConCargo(datos, cargoId).liderazgoSinMiembroFormal;
 
   return (
     <PasoFormulario
       etiqueta="Asignar Cargo"
-      textoEnviar="Asignar Cargo"
+      textoEnviar={registrando ? 'Registrar y asignar' : 'Asignar Cargo'}
       validar={() => {
+        if (visitante) {
+          if (!cargoId) return 'Elige un Cargo.';
+          return validarVisitanteConCargo(org, datos, {
+            visitante,
+            unidadId: unidad.id,
+            cargoId,
+          });
+        }
         if (!persona) return 'Busca y elige a la Persona.';
         if (!nueva) return 'Elige un Cargo.';
         // The service would change nothing; the form says why.
@@ -79,6 +101,13 @@ export function FormCargo({
         return validarAsignacion(org, datos, nueva);
       }}
       enviar={async () => {
+        if (visitante) {
+          await editor.registrarVisitante({ visitante, unidadId: unidad.id, cargoId });
+          onListo(
+            `Se registró a ${nombreNuevo} como Visitante; ahora es ${nombreDelCargo} en ${unidad.nombre}.`,
+          );
+          return;
+        }
         if (!nueva) return;
         await editor.asignar(nueva);
         const reemplazo = avisos?.reemplaza
@@ -93,7 +122,14 @@ export function FormCargo({
     >
       <p className="org-modal-nota">En {unidad.nombre}.</p>
 
-      {persona ? (
+      {visitante ? (
+        <CamposDeVisitante
+          visitante={visitante}
+          nombreRef={nombreRef}
+          onCambio={setVisitante}
+          onBuscar={() => setVisitante(null)}
+        />
+      ) : persona ? (
         <div
           ref={elegidaRef}
           className="org-cargo-elegida"
@@ -132,6 +168,18 @@ export function FormCargo({
             duplicar a nadie; las Personas Inactivas no aparecen.
           </p>
           <ResultadosDeBusqueda busqueda={busqueda} onElegir={setPersona} />
+          {busqueda.estado === 'lista' && (
+            <p className="org-modal-nota">
+              ¿No está en la Iglesia?{' '}
+              <button
+                type="button"
+                className="org-modal-enlace"
+                onClick={() => setVisitante(visitanteDesde(texto))}
+              >
+                Registrar Visitante nuevo
+              </button>
+            </p>
+          )}
         </>
       )}
 
@@ -157,7 +205,13 @@ export function FormCargo({
 
       {/* Always there, so a screen reader hears the warning when it appears. */}
       <div aria-live="polite">
-        {avisos?.liderazgoSinMiembroFormal && persona && (
+        {liderazgoParaVisitante && (
+          <p className="org-modal-advertencia">
+            {nombreDelCargo} es un Cargo de liderazgo y {nombreNuevo || 'la Persona nueva'} entra
+            como Visitante, no Miembro formal. Puedes asignarlo igual.
+          </p>
+        )}
+        {!registrando && avisos?.liderazgoSinMiembroFormal && persona && (
           <p className="org-modal-advertencia">
             {nombreDelCargo} es un Cargo de liderazgo y {persona.nombre} es{' '}
             {CONDICION_ETIQUETA[persona.condicion]}, no Miembro formal. Puedes asignarlo igual.
@@ -165,6 +219,79 @@ export function FormCargo({
         )}
       </div>
     </PasoFormulario>
+  );
+}
+
+const nombreDeVisitante = (v: NuevoVisitante) => `${v.nombre.trim()} ${v.apellido.trim()}`.trim();
+
+/** The text searched, as the start of the new Visitante: her first name, then the rest. */
+function visitanteDesde(texto: string): NuevoVisitante {
+  const [nombre = '', ...resto] = texto.trim().split(/\s+/);
+  return { nombre, apellido: resto.join(' '), fechaNacimiento: '' };
+}
+
+/** The minimum the directory asks of a new Persona (#98); she enters as Visitante. */
+function CamposDeVisitante({
+  visitante,
+  nombreRef,
+  onCambio,
+  onBuscar,
+}: {
+  visitante: NuevoVisitante;
+  nombreRef: RefObject<HTMLInputElement | null>;
+  onCambio: (visitante: NuevoVisitante) => void;
+  onBuscar: () => void;
+}) {
+  const tituloId = useId();
+  const notaId = useId();
+  const campo = (clave: keyof NuevoVisitante) => ({
+    value: visitante[clave],
+    onChange: (e: ChangeEvent<HTMLInputElement>) =>
+      onCambio({ ...visitante, [clave]: e.target.value }),
+  });
+
+  return (
+    <div className="org-visitante" role="group" aria-labelledby={tituloId}>
+      <p id={tituloId} className="org-visitante-titulo">
+        Visitante nuevo
+      </p>
+      <p id={notaId} className="org-modal-nota">
+        Entra al directorio como Visitante, con su primera Condición en el historial.
+      </p>
+      <label className="form-label" htmlFor="org-visitante-nombre">
+        Nombre
+      </label>
+      <input
+        id="org-visitante-nombre"
+        ref={nombreRef}
+        className="app-input"
+        autoComplete="off"
+        aria-describedby={notaId}
+        {...campo('nombre')}
+      />
+      <label className="form-label" htmlFor="org-visitante-apellido">
+        Apellido
+      </label>
+      <input
+        id="org-visitante-apellido"
+        className="app-input"
+        autoComplete="off"
+        {...campo('apellido')}
+      />
+      <label className="form-label" htmlFor="org-visitante-nacimiento">
+        Fecha de nacimiento
+      </label>
+      <input
+        id="org-visitante-nacimiento"
+        type="date"
+        className="app-input"
+        max={hoyEnLaIglesia()}
+        {...campo('fechaNacimiento')}
+      />
+      <button type="button" className="org-modal-enlace org-visitante-buscar" onClick={onBuscar}>
+        Buscar a la Persona en la Iglesia
+      </button>
+    </div>
   );
 }
 

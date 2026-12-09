@@ -780,6 +780,76 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     );
   });
 
+  it('registers someone not in the Iglesia as Visitante with the Cargo (#98)', async () => {
+    const { detalle, form } = await abrirAsignar('Ministerio de Damas');
+    expect(
+      within(form).queryByRole('button', { name: 'Registrar Visitante nuevo' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'nora  vega' } });
+    expect(
+      await within(form).findByText('Nadie con ese nombre en la Iglesia.'),
+    ).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Registrar Visitante nuevo' }));
+
+    const nueva = within(form).getByRole('group', { name: 'Visitante nuevo' });
+    expect(within(nueva).getByLabelText('Nombre')).toHaveFocus();
+    expect(within(nueva).getByLabelText('Nombre')).toHaveValue('nora');
+    expect(within(nueva).getByLabelText('Apellido')).toHaveValue('vega');
+    fireEvent.change(within(nueva).getByLabelText('Nombre'), { target: { value: 'Nora' } });
+    fireEvent.change(within(nueva).getByLabelText('Apellido'), { target: { value: 'Vega' } });
+    fireEvent.change(within(nueva).getByLabelText('Fecha de nacimiento'), {
+      target: { value: '2001-05-14' },
+    });
+    fireEvent.click(within(form).getByRole('radio', { name: 'Líder' }));
+    expect(
+      within(form).getByText(
+        'Líder es un Cargo de liderazgo y Nora Vega entra como Visitante, no Miembro formal. Puedes asignarlo igual.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Registrar y asignar' }));
+
+    expect(
+      await within(detalle).findByText(
+        'Se registró a Nora Vega como Visitante; ahora es Líder en Ministerio de Damas.',
+      ),
+    ).toBeInTheDocument();
+    const integrantes = within(detalle).getByRole('region', { name: 'Integrantes (2)' });
+    expect(integrantes).toHaveTextContent('Nora Vega');
+    expect(integrantes).toHaveTextContent('Visitante');
+    const directorio = JSON.parse(localStorage.getItem('cnbv_beneficiaries') ?? '[]');
+    expect(directorio[0]).toMatchObject({
+      nombre: 'Nora',
+      apellido: 'Vega',
+      fecha_nacimiento: '2001-05-14',
+      condicion: 'visitante',
+    });
+  });
+
+  it('asks for what the new Visitante is missing, and goes back to the search', async () => {
+    const { form } = await abrirAsignar('Ministerio de Damas');
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'rita' } });
+    fireEvent.click(await within(form).findByRole('button', { name: 'Registrar Visitante nuevo' }));
+    fireEvent.click(within(form).getByRole('radio', { name: 'Miembro' }));
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Registrar y asignar' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Escribe el nombre y el apellido del Visitante.',
+    );
+    fireEvent.change(within(form).getByLabelText('Apellido'), { target: { value: 'Paz' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Registrar y asignar' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Escribe la fecha de nacimiento del Visitante.',
+    );
+
+    fireEvent.click(
+      within(form).getByRole('button', { name: 'Buscar a la Persona en la Iglesia' }),
+    );
+    expect(within(form).getByLabelText('Persona')).toHaveFocus();
+    expect(within(form).getByLabelText('Persona')).toHaveValue('rita');
+    expect(within(form).getByRole('button', { name: 'Asignar Cargo' })).toBeInTheDocument();
+  });
+
   it('warns when a Cargo de liderazgo goes to someone who is not a Miembro formal, and explains the replacement', async () => {
     const { detalle, form } = await abrirAsignar('Ministerio de Jóvenes');
 
