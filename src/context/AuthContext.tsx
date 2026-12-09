@@ -5,6 +5,7 @@ import { isSimulationMode } from '../services/api';
 import { checkAndSyncBCVRate } from '../utils/bcvSync';
 import { resolveUserRoles } from '../utils/rolePermissions';
 import { loadUserRoles } from '../services/userRoles';
+import { simulatedOrganizationFor } from '../services/simulatedTenants';
 
 export type UserRole =
   | 'administrador'
@@ -246,11 +247,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           roles: resolveUserRoles(storedProfile.rol, null),
         };
         setProfile(profileData);
-        setActiveOng({
-          id: profileData.ong_id || '11111111-1111-1111-1111-111111111111',
-          nombre: 'Convención Nacional Bautista de Venezuela (Simulado)',
-          logo_url: 'https://cnbv.org/wp-content/uploads/2020/09/logo-cnbv.jpg',
-        });
+        setActiveOng(simulatedOrganizationFor(profileData.ong_id));
       } else {
         setProfile(null);
         setActiveOng(null);

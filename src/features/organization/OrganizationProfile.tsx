@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Building2, Upload, Save, X, AlertCircle, Lock, Trash2, CheckCircle2 } from 'lucide-react';
 import { api, type Ong, type UpdateOngParams } from '../../services/api';
+import { camposConvencion, convencionDe, validarConvencion } from '../../services/convencion';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../components/NotificationProvider';
 import { LocationSelector } from '../../components/LocationSelector';
 import { formatFullAddress, parseFullAddress } from '../../data/venezuelaLocations';
+import { ConvencionCampos, ConvencionFicha } from './ConvencionPerfil';
 import './OrganizationProfile.css';
 
 export const OrganizationProfile: React.FC = () => {
@@ -34,7 +36,14 @@ export const OrganizationProfile: React.FC = () => {
   const [parroquia, setParroquia] = useState('Candelaria');
   const [direccionDetalle, setDireccionDetalle] = useState('');
 
+  // Convención (#92): only an Iglesia has one.
+  const [convencionNombre, setConvencionNombre] = useState('');
+  const [convencionContacto, setConvencionContacto] = useState('');
+  const [errorConvencion, setErrorConvencion] = useState<string | null>(null);
+
   const targetOngId = activeOng?.id || profile?.ong_id;
+  // Only an Iglesia has a Convención (#92).
+  const isEkklesia = ongData?.tipo_organizacion === 'ekklesia';
   const canEdit =
     profile?.rol === 'administrador' ||
     profile?.rol === 'admin_iglesia' ||
@@ -53,6 +62,10 @@ export const OrganizationProfile: React.FC = () => {
     setMunicipio(parsedLoc.municipio);
     setParroquia(parsedLoc.parroquia);
     setDireccionDetalle(parsedLoc.direccionDetalle);
+
+    setConvencionNombre(ong.convencion_nombre || '');
+    setConvencionContacto(ong.convencion_contacto || '');
+    setErrorConvencion(null);
   }, []);
 
   const loadOrganization = useCallback(async () => {
@@ -112,6 +125,12 @@ export const OrganizationProfile: React.FC = () => {
       return;
     }
 
+    const rechazoConvencion = isEkklesia
+      ? validarConvencion(convencionNombre, convencionContacto)
+      : null;
+    setErrorConvencion(rechazoConvencion);
+    if (rechazoConvencion) return;
+
     setSaving(true);
     try {
       const fullDireccion = formatFullAddress(estado, municipio, parroquia, direccionDetalle);
@@ -123,6 +142,7 @@ export const OrganizationProfile: React.FC = () => {
         sitio_web: sitioWeb.trim() || null,
         direccion: fullDireccion,
         logo_url: logoUrl.trim() || null,
+        ...(isEkklesia ? camposConvencion(convencionNombre, convencionContacto) : {}),
       };
 
       const updated = await api.updateOng(targetOngId, updates);
@@ -191,7 +211,6 @@ export const OrganizationProfile: React.FC = () => {
     );
   }
 
-  const isEkklesia = ongData.tipo_organizacion === 'ekklesia';
   const daysRemaining = calculateDaysRemaining(ongData.trial_ends_at);
   const parsedLoc = parseFullAddress(ongData.direccion);
 
@@ -463,6 +482,16 @@ export const OrganizationProfile: React.FC = () => {
             />
           </div>
 
+          {isEkklesia && (
+            <ConvencionCampos
+              nombre={convencionNombre}
+              contacto={convencionContacto}
+              error={errorConvencion}
+              onNombre={setConvencionNombre}
+              onContacto={setConvencionContacto}
+            />
+          )}
+
           {/* Botones de Acción de Guardado */}
           <div className="op-edit-actions">
             <button
@@ -559,6 +588,8 @@ export const OrganizationProfile: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {isEkklesia && <ConvencionFicha convencion={convencionDe(ongData)} />}
         </div>
       )}
     </div>
