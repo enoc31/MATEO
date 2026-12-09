@@ -586,12 +586,6 @@ async function activosDemo(iglesia: IglesiaRef, leeTodas: boolean): Promise<Carg
   }));
 }
 
-/**
- * Rows a request reads at most: the max_rows of PostgREST (supabase/config.toml,
- * and the hosted default). A whole Iglesia is read page by page.
- */
-const FILAS_POR_PAGINA = 1000;
-
 interface FilaHistorial extends FilaAsignacion {
   creado_por: string | null;
   terminado_por: string | null;
@@ -943,21 +937,17 @@ export const cargosApi = {
       activos = await activosDemo(iglesia, leeTodasLasAsignaciones(lector));
     } else {
       // The database lets each Usuario read the Cargos they may.
-      const filas: FilaCargoDePersona[] = [];
-      for (let desde = 0; ; desde += FILAS_POR_PAGINA) {
-        const { data, error } = await supabase
+      const { filas, error } = await todasLasFilas<FilaCargoDePersona>((desde, hasta) =>
+        supabase
           .from('asignaciones_cargo')
           .select(CARGO_DE_PERSONA_COLUMNAS)
           .eq('ong_id', iglesia.id)
           .is('hasta', null)
           .order('id')
-          .range(desde, desde + FILAS_POR_PAGINA - 1);
-        if (error) {
-          throw new Error('No se pudieron leer los Cargos de las Personas.', { cause: error });
-        }
-        const pagina = (data ?? []) as unknown as FilaCargoDePersona[];
-        filas.push(...pagina);
-        if (pagina.length < FILAS_POR_PAGINA) break;
+          .range(desde, hasta),
+      );
+      if (error) {
+        throw new Error('No se pudieron leer los Cargos de las Personas.', { cause: error });
       }
       activos = filas.map((f) => ({ personaId: f.persona_id, cargo: deFilaCargoDePersona(f) }));
     }
