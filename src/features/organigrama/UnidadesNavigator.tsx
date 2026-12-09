@@ -21,7 +21,7 @@ interface UnidadesNavigatorProps {
 }
 
 /**
- * Left navigator of the Organigrama: the tree of Unidades with a search box.
+ * The Unidades tab of the navigator: the tree of Unidades with a search box.
  * It shares with the chart which branches are expanded.
  */
 export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
@@ -104,41 +104,22 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
   const tree = renderRow(org.raiz, 0);
 
   return (
-    <aside className="org-side card" aria-label="Navegador del Organigrama">
-      <div className="org-tabs" role="tablist" aria-label="Navegador">
-        <button
-          type="button"
-          role="tab"
-          id="org-tab-unidades"
-          aria-selected="true"
-          aria-controls="org-pane-unidades"
-          className="is-on"
-        >
-          Unidades
-        </button>
+    <>
+      <div className="org-search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          type="search"
+          placeholder="Buscar Unidad…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Buscar Unidad"
+        />
       </div>
-      <div
-        className="org-pane"
-        role="tabpanel"
-        id="org-pane-unidades"
-        aria-labelledby="org-tab-unidades"
-      >
-        <div className="org-search">
-          <Search size={16} aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Buscar Unidad…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Buscar Unidad"
-          />
-        </div>
-        {tree ? (
-          <ul className="org-tree">{tree}</ul>
-        ) : (
-          <p className="org-empty">Ninguna Unidad se llama así.</p>
-        )}
-      </div>
-    </aside>
+      {tree ? (
+        <ul className="org-tree">{tree}</ul>
+      ) : (
+        <p className="org-empty">Ninguna Unidad se llama así.</p>
+      )}
+    </>
   );
 };

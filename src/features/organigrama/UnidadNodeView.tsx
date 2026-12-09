@@ -19,11 +19,15 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
   const isOpen = ui.expanded.has(u.id);
   const tipo = ui.org.tipoNombre(u);
   const { cargos } = ui;
+  // Highlighted for the Persona chosen in the navigator (#99), with her Cargo here.
+  const cargoResaltado = ui.resaltadas.get(u.id);
+  const cargoId = `${resumenId}-persona`;
   const classes = [
     'org-box',
     tonoClase(ui.org, u),
     u.archivada ? 'is-archived' : '',
     u.id === ui.focusUnit ? 'is-focus' : '',
+    cargoResaltado ? 'is-persona' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -31,11 +35,24 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
   return (
     <div className={classes} data-unidad-id={u.id}>
       <Handle type="target" position={Position.Top} isConnectable={false} className="org-handle" />
+      {cargoResaltado && (
+        <>
+          <span className="org-box-cargo" aria-hidden="true">
+            {cargoResaltado}
+          </span>
+          <span id={cargoId} className="org-sr">
+            {`${ui.personaResaltada ?? 'La Persona elegida'} es ${cargoResaltado}.`}
+          </span>
+        </>
+      )}
       <button
         type="button"
         className="org-box-main"
         aria-label={unidadLabel(u.nombre, tipo, u.archivada)}
-        aria-describedby={cargos ? resumenId : undefined}
+        aria-describedby={
+          [cargoResaltado ? cargoId : null, cargos ? resumenId : null].filter(Boolean).join(' ') ||
+          undefined
+        }
         aria-pressed={u.id === ui.focusUnit}
         onClick={() => ui.abrir(u.id)}
       >

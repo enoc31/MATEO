@@ -27,6 +27,10 @@
   --org-tono-2: #7c3aed;
   --org-tono-3: #0f766e;
   --org-tono-4: #be185d;
+  /* The Unidades of the Persona chosen (#99): amber, 3:1 on white for the ring. */
+  --org-persona: #d97706;
+  --org-persona-strong: #b45309; /* white text on it keeps 4.5:1 */
+  --org-persona-bg: #fffbeb;
 }
 
 .org-page {
@@ -105,6 +109,108 @@
   gap: 8px;
   flex: 1;
   min-height: 0;
+}
+
+.org-pane[hidden] {
+  display: none;
+}
+
+/* ---------- Personas tab (#99) ---------- */
+
+.org-personas {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.org-persona {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.org-persona:hover {
+  background: var(--org-surface-soft);
+}
+
+.org-persona.is-selected {
+  background: var(--org-persona-bg);
+  box-shadow: inset 3px 0 0 var(--org-persona);
+}
+
+.org-persona-nombre {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.org-persona-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--org-text-soft);
+}
+
+.org-persona-tarjeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--org-persona);
+  border-radius: 10px;
+  background: var(--org-persona-bg);
+}
+
+.org-persona-tarjeta-cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.org-persona-tarjeta h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.org-persona-tarjeta ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-persona-cerrar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--org-text-muted);
+  cursor: pointer;
+}
+
+.org-persona-cerrar:hover {
+  background: var(--org-surface);
 }
 
 .org-search {
@@ -221,6 +327,8 @@
 
 .org-row-chev:focus-visible,
 .org-row-main:focus-visible,
+.org-persona:focus-visible,
+.org-persona-cerrar:focus-visible,
 .org-tabs button:focus-visible,
 .org-zoom button:focus-visible,
 .org-box-main:focus-visible,
@@ -373,6 +481,33 @@
 
 .org-box.is-archived .org-box-type {
   color: var(--org-text-muted);
+}
+
+.org-box.is-persona {
+  background: var(--org-persona-bg);
+  box-shadow:
+    0 0 0 3px var(--org-persona),
+    var(--shadow-md);
+}
+
+/* The Persona's Cargo in this Unidad, over the top edge of the box. */
+.org-box-cargo {
+  position: absolute;
+  top: -12px;
+  right: 12px;
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--org-persona-strong);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .org-box.is-focus {

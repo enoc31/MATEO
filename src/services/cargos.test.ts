@@ -80,6 +80,46 @@ describe('Cargos in the simulation', () => {
     expect(cargos.personasConCargo('demo-u-coro')).toBe(0);
   });
 
+  it('lists the Personas who serve, by name, each with her Cargos in the catalog order', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const enUnidades = (personaId: string) =>
+      cargos
+        .cargosDePersona(personaId)
+        .map((a) => `${cargos.nombreDeCargo(a.cargoId)} en ${a.unidadId}`);
+
+    // Miguel and Rosa had Cargos that ended: they no longer serve.
+    expect(cargos.personasVisibles().map((p) => p.nombre)).toEqual([
+      'Andrés Rojas',
+      'Carmen Díaz',
+      'Javier Torres',
+      'Lucía Fernández',
+      'Pedro Salazar',
+      'Sofía Herrera',
+    ]);
+    expect(enUnidades('demo-persona-1')).toEqual([
+      'Pastor en demo-u-raiz',
+      'Anciano en demo-u-ancianos',
+    ]);
+    expect(enUnidades('demo-persona-4')).toEqual([
+      'Líder en demo-u-alabanza',
+      'Colíder en demo-u-jovenes',
+    ]);
+    expect(enUnidades('demo-persona-7')).toEqual([]);
+  });
+
+  it('stops listing a Persona whose last Cargo ended, though her name is still known', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    // As the screen keeps them once a Cargo ends: the Persona stays, her Cargo goes.
+    const despues = crearCargos({
+      ...cargos.datos,
+      activas: cargos.datos.activas.filter((a) => a.personaId !== 'demo-persona-5'),
+    });
+
+    expect(despues.nombreDePersona('demo-persona-5')).toBe('Javier Torres');
+    expect(despues.personasVisibles().map((p) => p.id)).not.toContain('demo-persona-5');
+    expect(despues.cargosDePersona('demo-persona-5')).toEqual([]);
+  });
+
   it('lets a Pastor read only the Cargos de liderazgo, without the number of Personas', async () => {
     const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
     const delTesorero = await cargosApi.cargar(IGLESIA, { roles: ['tesorero'] });
@@ -89,6 +129,16 @@ describe('Cargos in the simulation', () => {
       'Carmen Díaz · Colíder',
     ]);
     expect(delPastor.personasConCargo(JOVENES)).toBeNull();
+    // Until the Alcance (#102), the Personas a Pastor sees serving are the leaders.
+    expect(delPastor.personasVisibles().map((p) => p.nombre)).toEqual([
+      'Andrés Rojas',
+      'Carmen Díaz',
+      'Lucía Fernández',
+      'Pedro Salazar',
+    ]);
+    expect(delPastor.cargosDePersona('demo-persona-1').map((a) => a.cargoId)).toEqual([
+      'demo-cargo-pastor',
+    ]);
     expect(delTesorero.integrantes(JOVENES)).toHaveLength(4);
     expect(
       (await cargosApi.historial(IGLESIA, 'demo-u-coro', PASTOR)).map((c) => c.personaNombre),

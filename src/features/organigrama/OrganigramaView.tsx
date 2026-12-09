@@ -24,6 +24,8 @@ import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
 import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
+import { OrgNavigator } from './OrgNavigator';
+import { PersonasNavigator } from './PersonasNavigator';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
 type Flow = ReactFlowInstance<OrgNode, Edge>;
@@ -82,6 +84,8 @@ function frameRect(rf: Flow, canvas: HTMLElement | null, rect: Rect | null, zoom
 
 /** «Ajustar todo»: every visible Unidad, never closer than 100 %. */
 const FIT_ALL: FrameZoom = { min: MIN_ZOOM, max: 1, padding: '6%' };
+/** The Unidades of a Persona, together, with room for the badges over the boxes. */
+const FIT_PERSONA: FrameZoom = { min: MIN_ZOOM, max: 1, padding: '12%' };
 
 /** Own component, so only the label re-renders on every pan or zoom frame. */
 function ZoomLabel() {
@@ -117,6 +121,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   const [showArchived, setShowArchived] = useState(false);
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<string | null>(null);
+  // The Persona chosen in the navigator (#99): her Unidades are highlighted.
+  const [personaElegida, setPersonaElegida] = useState<string | null>(null);
   const [flowReady, setFlowReady] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const framedOnEntry = useRef(false);
@@ -164,12 +170,42 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
   const selectUnit = (id: string) => enfocarEn(org, id);
 
+  const datosDeCargos = cargos?.datos ?? null;
+  const resaltadas = new Map(
+    personaElegida && datosDeCargos
+      ? datosDeCargos
+          .cargosDePersona(personaElegida)
+          .map((a) => [a.unidadId, datosDeCargos.nombreDeCargo(a.cargoId)] as const)
+      : [],
+  );
+
+  /** Highlights the Unidades of a Persona: their paths expanded, all of them framed at once. */
+  const elegirPersona = (personaId: string | null) => {
+    setPersonaElegida(personaId);
+    if (!personaId || !datosDeCargos) return;
+    const suyas = new Set(datosDeCargos.cargosDePersona(personaId).map((a) => a.unidadId));
+    if (suyas.size === 0) return;
+    const next = new Set(expanded);
+    for (const id of suyas) {
+      for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    }
+    setExpanded(next);
+    const boxes = layoutOrg(org, next, showArchived, convencion).nodes.filter((n) =>
+      suyas.has(n.id),
+    );
+    frameRect(rf, canvasRef.current, boundsOf(boxes), FIT_PERSONA);
+  };
+
   const chartUi: ChartUi = {
     org,
-    cargos: cargos?.datos ?? null,
+    cargos: datosDeCargos,
     focusUnit,
     expanded,
     showArchived,
+    resaltadas,
+    personaResaltada: personaElegida
+      ? (datosDeCargos?.nombreDePersona(personaElegida) ?? null)
+      : null,
     toggle,
     abrir: abrirDetalle,
   };
@@ -190,8 +226,10 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     },
   };
 
-  const minimapColor = (n: OrgNode) =>
-    n.id === focusUnit ? 'var(--primary)' : 'var(--org-minimap-node)';
+  const minimapColor = (n: OrgNode) => {
+    if (n.id === focusUnit) return 'var(--primary)';
+    return resaltadas.has(n.id) ? 'var(--org-persona)' : 'var(--org-minimap-node)';
+  };
 
   return (
     <div className="org-page">
@@ -211,14 +249,30 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
       </header>
 
       <div className="org-body">
-        <UnidadesNavigator
-          org={org}
-          cargos={cargos?.datos ?? null}
-          expanded={expanded}
-          showArchived={showArchived}
-          focusUnit={focusUnit}
-          onToggle={toggle}
-          onSelect={selectUnit}
+        <OrgNavigator
+          unidades={
+            <UnidadesNavigator
+              org={org}
+              cargos={datosDeCargos}
+              expanded={expanded}
+              showArchived={showArchived}
+              focusUnit={focusUnit}
+              onToggle={toggle}
+              onSelect={selectUnit}
+            />
+          }
+          personas={
+            <PersonasNavigator
+              org={org}
+              cargos={datosDeCargos}
+              elegida={personaElegida}
+              onElegir={elegirPersona}
+              onAbrirUnidad={selectUnit}
+            />
+          }
+          onCambiarPestana={(pestana) => {
+            if (pestana !== 'personas') setPersonaElegida(null);
+          }}
         />
 
         <section className="org-main" aria-label="Organigrama">

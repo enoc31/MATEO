@@ -26,6 +26,11 @@ export function textoPersonas(cuantas: number): string {
   return cuantas === 1 ? '1 Persona' : `${cuantas} Personas`;
 }
 
+/** «2 Cargos» or «1 Cargo». */
+export function textoCargos(cuantos: number): string {
+  return cuantos === 1 ? '1 Cargo' : `${cuantos} Cargos`;
+}
+
 /** «Líderes: Andrés Rojas, Carmen Díaz», «Líder: Ana Pérez» or «Sin líder». */
 function textoLideres(cargos: CargosDeIglesia, unidadId: string): string {
   const nombres = cargos.lideres(unidadId).map((a) => cargos.nombreDePersona(a.personaId));

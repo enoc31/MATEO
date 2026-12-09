@@ -1099,3 +1099,156 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
     expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
   });
 });
+
+describe('OrganigramaPage: the Personas tab (simulation)', () => {
+  const IGLESIA = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(personasDemoIglesia().map((p) => ({ ...p, ong_id: 'iglesia-1' }))),
+    );
+  });
+
+  async function abrirPersonas() {
+    await openOrganigrama();
+    fireEvent.click(within(navigator()).getByRole('tab', { name: 'Personas' }));
+    return within(navigator()).getByRole('list', { name: 'Personas que sirven' });
+  }
+
+  /** The boxes highlighted, by name: the order of the DOM says nothing. */
+  const resaltadas = () =>
+    [...chart().querySelectorAll('.org-box.is-persona .org-box-main')]
+      .map((box) => box.getAttribute('aria-label') ?? '')
+      .sort((a, b) => a.localeCompare(b, 'es'));
+
+  it('lists who serves, by name, with her Condición and how many Cargos she has', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    const lista = await abrirPersonas();
+
+    const filas = within(lista).getAllByRole('button');
+    expect(filas.map((f) => f.querySelector('.org-persona-nombre')?.textContent)).toEqual([
+      'Andrés Rojas',
+      'Carmen Díaz',
+      'Javier Torres',
+      'Lucía Fernández',
+      'Pedro Salazar',
+      'Sofía Herrera',
+    ]);
+    expect(filas[0]).toHaveTextContent('Andrés RojasCongregante2 Cargos');
+    expect(filas[2]).toHaveTextContent('Javier TorresVisitante1 Cargo');
+
+    fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Persona' }), {
+      target: { value: 'fer' },
+    });
+    expect(
+      within(lista)
+        .getAllByRole('button')
+        .map((f) => f.textContent),
+    ).toEqual(['Lucía FernándezMiembro formal2 Cargos']);
+  });
+
+  it('highlights every Unidad of the Persona chosen, with her Cargo, and opens her branches', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    // Carmen also serves in Adolescentes, a sub-Unidad of Jóvenes the chart starts with closed.
+    const org = await organizacionApi.cargar(IGLESIA);
+    const cargos = await cargosApi.cargar(IGLESIA, { roles: ['secretario'] });
+    await cargosApi.asignar(
+      IGLESIA,
+      org,
+      cargos,
+      {
+        persona: { id: 'demo-persona-4', nombre: 'Carmen Díaz', condicion: 'congregante' },
+        unidadId: 'demo-u-adolescentes',
+        cargoId: 'demo-cargo-miembro',
+      },
+      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+    );
+    const lista = await abrirPersonas();
+    await expectNoBox('Adolescentes');
+
+    fireEvent.click(within(lista).getByRole('button', { name: /^Carmen Díaz/ }));
+
+    expect(within(lista).getByRole('button', { name: /^Carmen Díaz/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(await findBox('Adolescentes')).toHaveAccessibleDescription(
+      'Carmen Díaz es Miembro. Sin líder. 1 Persona.',
+    );
+    expect(await findBox('Ministerio de Alabanza')).toHaveAccessibleDescription(
+      /^Carmen Díaz es Líder\. /,
+    );
+    expect(resaltadas()).toEqual([
+      'Adolescentes, Ministerio',
+      'Ministerio de Alabanza, Ministerio',
+      'Ministerio de Jóvenes, Ministerio',
+    ]);
+    expect(within(navigator()).getByRole('status')).toHaveTextContent(
+      'Carmen Díaz: 3 Unidades resaltadas en el organigrama.',
+    );
+    expect(
+      within(navigator())
+        .getByRole('list', { name: 'Cargos de Carmen Díaz' })
+        .querySelectorAll('li'),
+    ).toHaveLength(3);
+  });
+
+  it('opens a Unidad from the card, and stops highlighting when asked or when leaving the tab', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    const lista = await abrirPersonas();
+    fireEvent.click(within(lista).getByRole('button', { name: /^Pedro Salazar/ }));
+    const tarjeta = within(navigator()).getByRole('region', { name: 'Pedro Salazar' });
+
+    fireEvent.click(
+      within(tarjeta).getByRole('button', { name: 'Anciano en Consejo de Ancianos' }),
+    );
+    const detalle = await screen.findByRole('dialog', { name: 'Consejo de Ancianos' });
+    await cerrar(detalle);
+
+    fireEvent.click(
+      within(tarjeta).getByRole('button', { name: 'Dejar de resaltar a Pedro Salazar' }),
+    );
+    await waitFor(() => expect(resaltadas()).toEqual([]));
+    expect(within(navigator()).queryByRole('region')).not.toBeInTheDocument();
+
+    fireEvent.click(within(lista).getByRole('button', { name: /^Lucía Fernández/ }));
+    await waitFor(() => expect(resaltadas()).toHaveLength(2));
+    fireEvent.click(within(navigator()).getByRole('tab', { name: 'Unidades' }));
+    await waitFor(() => expect(resaltadas()).toEqual([]));
+  });
+
+  it('moves between the tabs with the arrow keys', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    await openOrganigrama();
+    const unidades = within(navigator()).getByRole('tab', { name: 'Unidades' });
+    unidades.focus();
+
+    fireEvent.keyDown(unidades, { key: 'ArrowRight' });
+
+    const personas = within(navigator()).getByRole('tab', { name: 'Personas' });
+    expect(personas).toHaveFocus();
+    expect(personas).toHaveAttribute('aria-selected', 'true');
+    expect(personas).toHaveAttribute('tabindex', '0');
+    expect(unidades).toHaveAttribute('tabindex', '-1');
+    expect(within(navigator()).getByRole('tabpanel', { name: 'Personas' })).toBeVisible();
+    fireEvent.keyDown(personas, { key: 'Home' });
+    expect(unidades).toHaveFocus();
+    expect(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' })).toBeVisible();
+  });
+
+  it('shows a Pastor the leaders only, and says so', async () => {
+    inOrganization('ekklesia', ['pastor']);
+    const lista = await abrirPersonas();
+
+    expect(
+      within(lista)
+        .getAllByRole('button')
+        .map((f) => f.querySelector('.org-persona-nombre')?.textContent),
+    ).toEqual(['Andrés Rojas', 'Carmen Díaz', 'Lucía Fernández', 'Pedro Salazar']);
+    expect(
+      within(navigator()).getByText('Por ahora ves a quienes tienen un Cargo de liderazgo.'),
+    ).toBeInTheDocument();
+  });
+});
