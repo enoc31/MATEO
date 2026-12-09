@@ -1,15 +1,26 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import {
-  ASIGNACIONES_READ_ALL_ROLES,
+  GLOBAL_ROLES,
   ORG_EDIT_ROLES,
   hasAnyRole,
   type RoleHolder,
 } from '../utils/rolePermissions';
 import { nombreDeAutor, nombresDeAutores } from './autores';
-import { demoCargos } from './cargosDemo';
+import {
+  conCargosTerminados,
+  guardarCargosDemo,
+  hoyEnLaIglesia,
+  leerCargosDemo,
+} from './cargosDemo';
 import { condicionDe, type Condicion } from './condicion';
-import { UNIDAD_NO_ENCONTRADA, type IglesiaRef, type Organizacion } from './organizacion';
+import {
+  UNIDAD_NO_ENCONTRADA,
+  mensajeDeRechazo,
+  type IglesiaRef,
+  type Organizacion,
+} from './organizacion';
+import { PERSONAS_DEMO_KEY } from './personasDemo';
 
 /**
  * Cargos (#96), part of the Módulo Organización: the catalog of an Iglesia's
@@ -77,8 +88,8 @@ export interface DatosDeCargos {
   /** The active Cargos this Usuario may read: all, or only those of leadership. */
   activas: readonly Asignacion[];
   personas: readonly PersonaCargo[];
-  /** Personas with an active Cargo per Unidad, also the ones this Usuario may not read. */
-  conteo: Readonly<Record<string, number>>;
+  /** Whether this Usuario reads every Cargo, and not only those of leadership. */
+  leeTodas: boolean;
 }
 
 /** The queries over an Iglesia's Cargos. */
@@ -92,8 +103,11 @@ export interface CargosDeIglesia {
   lideres(unidadId: string): Asignacion[];
   /** Every active Cargo of the Unidad this Usuario may read, by Cargo and name. */
   integrantes(unidadId: string): Asignacion[];
-  /** How many Personas have a Cargo in the Unidad. */
-  personasConCargo(unidadId: string): number;
+  /**
+   * How many Personas have a Cargo in the Unidad, or null when this Usuario
+   * may not see them all: the Unidad is outside their Alcance.
+   */
+  personasConCargo(unidadId: string): number | null;
   /** The Persona's active Cargo in the Unidad: at most one. */
   cargoActivo(personaId: string, unidadId: string): Asignacion | undefined;
 }
@@ -117,9 +131,9 @@ export function puedeAsignarCargos(actor: RoleHolder | null | undefined): boolea
   return hasAnyRole(actor, ORG_EDIT_ROLES);
 }
 
-/** The global Roles read every Cargo; the others, only those of leadership (#102 widens it). */
-export function leeTodosLosCargos(lector: RoleHolder | null | undefined): boolean {
-  return hasAnyRole(lector, ASIGNACIONES_READ_ALL_ROLES);
+/** The Roles globales read every Cargo; the others, only those of leadership (#102 widens it). */
+export function leeTodasLasAsignaciones(lector: RoleHolder | null | undefined): boolean {
+  return hasAnyRole(lector, GLOBAL_ROLES);
 }
 
 /** Builds the queries over what a Usuario knows of an Iglesia's Cargos. */
@@ -144,7 +158,7 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     lideres: (unidadId) =>
       integrantes(unidadId).filter((a) => cargoPorId.get(a.cargoId)?.liderazgo),
     integrantes,
-    personasConCargo: (unidadId) => datos.conteo[unidadId] ?? 0,
+    personasConCargo: (unidadId) => (datos.leeTodas ? integrantes(unidadId).length : null),
     cargoActivo: (personaId, unidadId) =>
       datos.activas.find((a) => a.personaId === personaId && a.unidadId === unidadId),
   };
@@ -192,9 +206,15 @@ export function avisosDeAsignacion(
   };
 }
 
-/** Today as YYYY-MM-DD, in this browser's time zone. */
-function hoy(): string {
-  return new Date().toLocaleDateString('en-CA');
+/** The assignments a Usuario may read: all, or only those of leadership. */
+function legibles<A extends Asignacion>(
+  asignaciones: readonly A[],
+  catalogo: readonly Cargo[],
+  leeTodas: boolean,
+): A[] {
+  if (leeTodas) return [...asignaciones];
+  const liderazgo = new Set(catalogo.filter((c) => c.liderazgo).map((c) => c.id));
+  return asignaciones.filter((a) => liderazgo.has(a.cargoId));
 }
 
 const SIN_TILDE: Record<string, string> = {
@@ -212,57 +232,21 @@ function paraBuscar(texto: string): string {
   return texto.toLocaleLowerCase('es').replace(/[áéíóúüñ]/g, (c) => SIN_TILDE[c]);
 }
 
-/** The Cargos with one more assignment, which replaces the Persona's Cargo in that Unidad. */
-function conAsignacion(
-  cargos: CargosDeIglesia,
-  nueva: Asignacion,
-  persona: PersonaCargo,
-): CargosDeIglesia {
-  const { datos } = cargos;
-  const reemplazada = cargos.cargoActivo(nueva.personaId, nueva.unidadId);
-  return crearCargos({
-    ...datos,
-    activas: [...datos.activas.filter((a) => a.id !== reemplazada?.id), nueva],
-    personas: [...datos.personas.filter((p) => p.id !== persona.id), persona],
-    conteo: reemplazada
-      ? datos.conteo
-      : { ...datos.conteo, [nueva.unidadId]: (datos.conteo[nueva.unidadId] ?? 0) + 1 },
-  });
-}
+const nombreCompleto = (p: { nombre: string; apellido: string }) =>
+  `${p.nombre} ${p.apellido}`.trim();
 
-/** The Cargos without an assignment that ended. */
-function sinAsignacion(cargos: CargosDeIglesia, terminada: Asignacion): CargosDeIglesia {
-  const { datos } = cargos;
-  return crearCargos({
-    ...datos,
-    activas: datos.activas.filter((a) => a.id !== terminada.id),
-    conteo: {
-      ...datos.conteo,
-      [terminada.unidadId]: Math.max(0, (datos.conteo[terminada.unidadId] ?? 0) - 1),
-    },
-  });
-}
+/** How a Persona the Usuario cannot read is named. */
+const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
-/**
- * The message for a refused write. The rules of the Cargos raise their message
- * with HINT 'organigrama'; RLS refuses with 42501; anything else gets a generic one.
- */
+/** The message for a refused write of a Cargo. */
 function mensajeDeEscritura(error: { code?: string; message?: string; hint?: string | null }) {
-  if (error.hint === 'organigrama' && error.message) return error.message;
-  if (error.code === '42501') return SIN_PERMISO_CARGOS;
-  return 'No se pudo guardar el Cargo. Inténtalo de nuevo.';
+  return mensajeDeRechazo(error, {
+    sinPermiso: SIN_PERMISO_CARGOS,
+    generico: 'No se pudo guardar el Cargo. Inténtalo de nuevo.',
+  });
 }
 
-// ── Modo Demostración: the Cargos of the demo Iglesia, kept in this browser ──
-const demoKey = (iglesiaId: string) => `mateo_cargos_v1_${iglesiaId}`;
-/** The directory of Modo Demostración, kept by api.ts. */
-const DIRECTORIO_KEY = 'cnbv_beneficiaries';
-
-interface CargosGuardados {
-  catalogo: Cargo[];
-  asignaciones: AsignacionConAutores[];
-}
-
+// ── Modo Demostración ──
 interface PersonaDelDirectorio {
   id: string;
   nombre: string;
@@ -272,61 +256,38 @@ interface PersonaDelDirectorio {
   foto_url?: string | null;
 }
 
-function leerDemo(iglesiaId: string): CargosGuardados {
-  const guardado = localStorage.getItem(demoKey(iglesiaId));
-  if (guardado) {
-    try {
-      const datos = JSON.parse(guardado) as Partial<CargosGuardados>;
-      if (Array.isArray(datos.catalogo) && Array.isArray(datos.asignaciones)) {
-        return { catalogo: datos.catalogo, asignaciones: datos.asignaciones };
-      }
-    } catch (error) {
-      console.warn('The saved demo Cargos are unreadable; starting from the template.', error);
-    }
-  }
-  return demoCargos();
-}
-
-function guardarDemo(iglesiaId: string, datos: CargosGuardados) {
-  try {
-    localStorage.setItem(demoKey(iglesiaId), JSON.stringify(datos));
-  } catch (error) {
-    throw new Error(
-      'No se pudo guardar el Cargo en este navegador. Libera espacio e inténtalo de nuevo.',
-      { cause: error },
-    );
-  }
-}
-
+/** The Personas of the Iglesia in the demo directory; none if it cannot be read. */
 function directorioDemo(iglesiaId: string): PersonaDelDirectorio[] {
-  const raw = localStorage.getItem(DIRECTORIO_KEY);
-  const personas: unknown = raw ? JSON.parse(raw) : [];
-  return Array.isArray(personas)
-    ? (personas as PersonaDelDirectorio[]).filter((p) => p.ong_id === iglesiaId)
-    : [];
-}
-
-const nombreCompleto = (p: { nombre: string; apellido: string }) =>
-  `${p.nombre} ${p.apellido}`.trim();
-
-function sinAutores({ id, personaId, unidadId, cargoId, desde, hasta }: Asignacion): Asignacion {
-  return { id, personaId, unidadId, cargoId, desde, hasta };
+  try {
+    const personas: unknown = JSON.parse(localStorage.getItem(PERSONAS_DEMO_KEY) ?? '[]');
+    return Array.isArray(personas)
+      ? (personas as PersonaDelDirectorio[]).filter((p) => p.ong_id === iglesiaId)
+      : [];
+  } catch (error) {
+    console.warn('The demo directory is unreadable; the Cargos show without names.', error);
+    return [];
+  }
 }
 
 function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
-  const { catalogo, asignaciones } = leerDemo(iglesiaId);
-  const liderazgo = new Set(catalogo.filter((c) => c.liderazgo).map((c) => c.id));
-  const activas = asignaciones.filter((a) => a.hasta === null);
-  const conteo: Record<string, number> = {};
-  for (const a of activas) conteo[a.unidadId] = (conteo[a.unidadId] ?? 0) + 1;
-
-  const legibles = leeTodosLosCargos(lector)
-    ? activas
-    : activas.filter((a) => liderazgo.has(a.cargoId));
-  const conCargo = new Set(legibles.map((a) => a.personaId));
+  const { catalogo, asignaciones } = leerCargosDemo(iglesiaId);
+  const leeTodas = leeTodasLasAsignaciones(lector);
+  const activas = legibles(
+    asignaciones.filter((a) => a.hasta === null),
+    catalogo,
+    leeTodas,
+  ).map(({ id, personaId, unidadId, cargoId, desde, hasta }) => ({
+    id,
+    personaId,
+    unidadId,
+    cargoId,
+    desde,
+    hasta,
+  }));
+  const conCargo = new Set(activas.map((a) => a.personaId));
   return {
     catalogo,
-    activas: legibles.map(sinAutores),
+    activas,
     personas: directorioDemo(iglesiaId)
       .filter((p) => conCargo.has(p.id))
       .map((p) => ({
@@ -335,7 +296,7 @@ function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
         condicion: condicionDe(p),
         fotoUrl: p.foto_url ?? null,
       })),
-    conteo,
+    leeTodas,
   };
 }
 
@@ -348,29 +309,8 @@ function nuevoIdDemo(): string {
   return `demo-asignacion-${aleatorio}`;
 }
 
-/**
- * In Modo Demostración, a Persona who becomes Inactiva leaves all their Cargos
- * today, with whoever changed the Condición as the author: what the database
- * does with a trigger.
- */
-export function terminarCargosDePersonaDemo(
-  iglesiaId: string,
-  personaId: string,
-  autor: string,
-): void {
-  const guardados = leerDemo(iglesiaId);
-  const fin = hoy();
-  let termino = false;
-  const asignaciones = guardados.asignaciones.map((a) => {
-    if (a.personaId !== personaId || a.hasta !== null) return a;
-    termino = true;
-    return { ...a, hasta: fin, terminadoPor: autor };
-  });
-  if (termino) guardarDemo(iglesiaId, { ...guardados, asignaciones });
-}
-
 // ── Supabase ──
-interface CargoRow {
+interface FilaCargo {
   id: string;
   nombre: string;
   es_liderazgo: boolean;
@@ -378,7 +318,7 @@ interface CargoRow {
   activo: boolean;
 }
 
-interface AsignacionRow {
+interface FilaAsignacion {
   id: string;
   persona_id: string;
   unidad_id: string;
@@ -394,21 +334,19 @@ interface PersonaEmbebida {
   foto_url: string | null;
 }
 
-interface ActivaRow extends AsignacionRow {
+interface FilaActiva extends FilaAsignacion {
   persona: PersonaEmbebida | null;
 }
 
-interface HistorialRow extends AsignacionRow {
+interface FilaHistorial extends FilaAsignacion {
   creado_por: string | null;
   terminado_por: string | null;
   persona: Pick<PersonaEmbebida, 'nombre' | 'apellido'> | null;
 }
 
 const ASIGNACION_COLUMNAS = 'id, persona_id, unidad_id, cargo_id, desde, hasta';
-/** How a Persona the Usuario cannot read is named. */
-const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
-function deFila(row: AsignacionRow): Asignacion {
+function deFilaAsignacion(row: FilaAsignacion): Asignacion {
   return {
     id: row.id,
     personaId: row.persona_id,
@@ -419,7 +357,7 @@ function deFila(row: AsignacionRow): Asignacion {
   };
 }
 
-function deCargoRow(row: CargoRow): Cargo {
+function deFilaCargo(row: FilaCargo): Cargo {
   return {
     id: row.id,
     nombre: row.nombre,
@@ -437,15 +375,27 @@ function ordenDeHistorial(a: Asignacion, b: Asignacion): number {
   );
 }
 
+/** The Cargos with one more assignment, which replaces the Persona's Cargo in that Unidad. */
+function conAsignacion(
+  cargos: CargosDeIglesia,
+  nueva: Asignacion,
+  persona: PersonaCargo,
+): CargosDeIglesia {
+  const { datos } = cargos;
+  const reemplazada = cargos.cargoActivo(nueva.personaId, nueva.unidadId);
+  return crearCargos({
+    ...datos,
+    activas: [...datos.activas.filter((a) => a.id !== reemplazada?.id), nueva],
+    personas: [...datos.personas.filter((p) => p.id !== persona.id), persona],
+  });
+}
+
 export const cargosApi = {
-  /**
-   * The catalog, the active Cargos the Usuario may read and how many Personas
-   * have a Cargo in each Unidad. RLS decides what each Usuario reads.
-   */
+  /** The catalog and the active Cargos the Usuario may read. RLS decides what each one reads. */
   async cargar(iglesia: IglesiaRef, lector: RoleHolder): Promise<CargosDeIglesia> {
     if (supabaseConfig.isSimulationMode) return crearCargos(datosDemo(iglesia.id, lector));
 
-    const [catalogoRes, activasRes, conteoRes] = await Promise.all([
+    const [catalogoRes, activasRes] = await Promise.all([
       supabase
         .from('cargos')
         .select('id, nombre, es_liderazgo, orden, activo')
@@ -455,9 +405,8 @@ export const cargosApi = {
         .select(`${ASIGNACION_COLUMNAS}, persona:persona_id(nombre, apellido, condicion, foto_url)`)
         .eq('ong_id', iglesia.id)
         .is('hasta', null),
-      supabase.rpc('personas_con_cargo_por_unidad'),
     ]);
-    const error = catalogoRes.error ?? activasRes.error ?? conteoRes.error;
+    const error = catalogoRes.error ?? activasRes.error;
     if (error) {
       throw new Error(
         'No se pudieron cargar los Cargos. Revisa tu conexión e inténtalo de nuevo.',
@@ -467,7 +416,7 @@ export const cargosApi = {
       );
     }
 
-    const filas = (activasRes.data ?? []) as unknown as ActivaRow[];
+    const filas = (activasRes.data ?? []) as unknown as FilaActiva[];
     const personas = new Map<string, PersonaCargo>();
     for (const fila of filas) {
       personas.set(fila.persona_id, {
@@ -477,15 +426,11 @@ export const cargosApi = {
         fotoUrl: fila.persona?.foto_url ?? null,
       });
     }
-    const conteo: Record<string, number> = {};
-    for (const c of (conteoRes.data ?? []) as { unidad_id: string; personas: number }[]) {
-      conteo[c.unidad_id] = c.personas;
-    }
     return crearCargos({
-      catalogo: ((catalogoRes.data ?? []) as CargoRow[]).map(deCargoRow),
-      activas: filas.map(deFila),
+      catalogo: ((catalogoRes.data ?? []) as FilaCargo[]).map(deFilaCargo),
+      activas: filas.map(deFilaAsignacion),
       personas: [...personas.values()],
-      conteo,
+      leeTodas: leeTodasLasAsignaciones(lector),
     });
   },
 
@@ -496,12 +441,13 @@ export const cargosApi = {
     lector: RoleHolder,
   ): Promise<CargoEnHistorial[]> {
     if (supabaseConfig.isSimulationMode) {
-      const { catalogo, asignaciones } = leerDemo(iglesia.id);
-      const liderazgo = new Set(catalogo.filter((c) => c.liderazgo).map((c) => c.id));
+      const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
       const nombres = new Map(directorioDemo(iglesia.id).map((p) => [p.id, nombreCompleto(p)]));
-      return asignaciones
-        .filter((a) => a.unidadId === unidadId)
-        .filter((a) => leeTodosLosCargos(lector) || liderazgo.has(a.cargoId))
+      return legibles(
+        asignaciones.filter((a) => a.unidadId === unidadId),
+        catalogo,
+        leeTodasLasAsignaciones(lector),
+      )
         .map((a) => ({ ...a, personaNombre: nombres.get(a.personaId) ?? PERSONA_SIN_NOMBRE }))
         .sort(ordenDeHistorial);
     }
@@ -516,11 +462,11 @@ export const cargosApi = {
     if (error) {
       throw new Error('No se pudo cargar el historial de Cargos de la Unidad.', { cause: error });
     }
-    const filas = (data ?? []) as unknown as HistorialRow[];
+    const filas = (data ?? []) as unknown as FilaHistorial[];
     const autores = await nombresDeAutores(filas.flatMap((f) => [f.creado_por, f.terminado_por]));
     return filas
       .map((f) => ({
-        ...deFila(f),
+        ...deFilaAsignacion(f),
         personaNombre: f.persona ? nombreCompleto(f.persona) : PERSONA_SIN_NOMBRE,
         asignadoPor: nombreDeAutor(autores, f.creado_por),
         terminadoPor: nombreDeAutor(autores, f.terminado_por),
@@ -551,24 +497,23 @@ export const cargosApi = {
       const persona = directorioDemo(iglesia.id).find((p) => p.id === nueva.persona.id);
       if (!persona) throw new Error(PERSONA_NO_ENCONTRADA);
       if (condicionDe(persona) === 'inactivo') throw new Error(PERSONA_INACTIVA);
-      const guardados = leerDemo(iglesia.id);
-      const fecha = hoy();
-      const asignaciones = guardados.asignaciones.map((a) =>
-        a.personaId === nueva.persona.id && a.unidadId === nueva.unidadId && a.hasta === null
-          ? { ...a, hasta: fecha, terminadoPor: actor.nombre }
-          : a,
+      const guardados = leerCargosDemo(iglesia.id);
+      const asignaciones = conCargosTerminados(
+        guardados.asignaciones,
+        (a) => a.personaId === nueva.persona.id && a.unidadId === nueva.unidadId,
+        actor.nombre,
       );
       asignaciones.push({
         id: nuevoIdDemo(),
         personaId: nueva.persona.id,
         unidadId: nueva.unidadId,
         cargoId: nueva.cargoId,
-        desde: fecha,
+        desde: hoyEnLaIglesia(),
         hasta: null,
         asignadoPor: actor.nombre,
         terminadoPor: null,
       });
-      guardarDemo(iglesia.id, { ...guardados, asignaciones });
+      guardarCargosDemo(iglesia.id, { ...guardados, asignaciones });
       return crearCargos(datosDemo(iglesia.id, actor));
     }
 
@@ -578,9 +523,9 @@ export const cargosApi = {
         p_unidad_id: nueva.unidadId,
         p_cargo_id: nueva.cargoId,
       })
-      .single<AsignacionRow>();
+      .single<FilaAsignacion>();
     if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
-    return conAsignacion(cargos, deFila(data), {
+    return conAsignacion(cargos, deFilaAsignacion(data), {
       ...nueva.persona,
       fotoUrl: cargos.persona(nueva.persona.id)?.fotoUrl ?? null,
     });
@@ -598,15 +543,16 @@ export const cargosApi = {
     if (!asignacion) throw new Error(CARGO_YA_TERMINADO);
 
     if (supabaseConfig.isSimulationMode) {
-      const guardados = leerDemo(iglesia.id);
+      const guardados = leerCargosDemo(iglesia.id);
       if (!guardados.asignaciones.some((a) => a.id === asignacionId && a.hasta === null)) {
         throw new Error(CARGO_YA_TERMINADO);
       }
-      const fecha = hoy();
-      guardarDemo(iglesia.id, {
+      guardarCargosDemo(iglesia.id, {
         ...guardados,
-        asignaciones: guardados.asignaciones.map((a) =>
-          a.id === asignacionId ? { ...a, hasta: fecha, terminadoPor: actor.nombre } : a,
+        asignaciones: conCargosTerminados(
+          guardados.asignaciones,
+          (a) => a.id === asignacionId,
+          actor.nombre,
         ),
       });
       return crearCargos(datosDemo(iglesia.id, actor));
@@ -614,9 +560,12 @@ export const cargosApi = {
 
     const { error } = await supabase
       .rpc('terminar_cargo', { p_asignacion_id: asignacionId })
-      .single<AsignacionRow>();
+      .single<FilaAsignacion>();
     if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
-    return sinAsignacion(cargos, asignacion);
+    return crearCargos({
+      ...cargos.datos,
+      activas: cargos.datos.activas.filter((a) => a.id !== asignacionId),
+    });
   },
 
   /**

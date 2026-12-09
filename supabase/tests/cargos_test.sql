@@ -4,7 +4,7 @@
 -- Cargo of a Persona ends when they become Inactiva.
 BEGIN;
 
-SELECT plan(39);
+SELECT plan(42);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000096', 'Iglesia Cargos', 'ekklesia'),
@@ -66,7 +66,10 @@ INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id, condicion, motiv
   ('p96-ajena', 'Eva', 'Pérez', 'c2000000-0000-0000-0000-000000000096', 'congregante', NULL);
 
 -- e2 Administrador · e3 Secretario · e4 Pastor · e5 Tesorero · e6 Administrador of the other Iglesia
+-- e7 Auditor · e8 Líder de ministerio
 INSERT INTO auth.users (id, email) VALUES
+  ('e7000000-0000-0000-0000-000000000096', 'cargos-auditor@example.test'),
+  ('e8000000-0000-0000-0000-000000000096', 'cargos-lider@example.test'),
   ('e2000000-0000-0000-0000-000000000096', 'cargos-admin@example.test'),
   ('e3000000-0000-0000-0000-000000000096', 'cargos-secretario@example.test'),
   ('e4000000-0000-0000-0000-000000000096', 'cargos-pastor@example.test'),
@@ -80,7 +83,9 @@ FROM (VALUES
   ('e3000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'secretario'),
   ('e4000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'pastor'),
   ('e5000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'tesorero'),
-  ('e6000000-0000-0000-0000-000000000096', 'c2000000-0000-0000-0000-000000000096', 'admin_iglesia')
+  ('e6000000-0000-0000-0000-000000000096', 'c2000000-0000-0000-0000-000000000096', 'admin_iglesia'),
+  ('e7000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'auditor_iglesia'),
+  ('e8000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'lider_ministerio')
 ) AS v (id, ong_id, rol)
 WHERE p.id = v.id;
 
@@ -96,7 +101,7 @@ INSERT INTO primera
 SELECT * FROM public.asignar_cargo('p96-ana', 'd1000000-0000-0000-0000-000000000096', (SELECT lider FROM ids));
 
 SELECT ok(
-  (SELECT cargo_id = (SELECT lider FROM ids) AND desde = current_date AND hasta IS NULL
+  (SELECT cargo_id = (SELECT lider FROM ids) AND desde = public.hoy_en_la_iglesia() AND hasta IS NULL
           AND creado_por = 'e3000000-0000-0000-0000-000000000096' FROM primera),
   'The Secretario gives Ana the Cargo of Líder in Jóvenes, from today and by them'
 );
@@ -112,7 +117,7 @@ SELECT isnt(
   'Another Cargo in the same Unidad starts a new assignment'
 );
 SELECT ok(
-  (SELECT hasta = current_date AND terminado_por = 'e3000000-0000-0000-0000-000000000096'
+  (SELECT hasta = public.hoy_en_la_iglesia() AND terminado_por = 'e3000000-0000-0000-0000-000000000096'
    FROM public.asignaciones_cargo WHERE id = (SELECT id FROM primera)),
   'and the Cargo it replaces ends today, by whoever replaced it'
 );
@@ -176,7 +181,7 @@ SELECT * FROM public.terminar_cargo(
    WHERE persona_id = 'p96-luis' AND unidad_id = (SELECT raiz FROM ids) AND hasta IS NULL)
 );
 SELECT ok(
-  (SELECT hasta = current_date AND terminado_por = 'e3000000-0000-0000-0000-000000000096' FROM terminada),
+  (SELECT hasta = public.hoy_en_la_iglesia() AND terminado_por = 'e3000000-0000-0000-0000-000000000096' FROM terminada),
   'Ending a Cargo keeps today and whoever ended it'
 );
 SELECT throws_ok(
@@ -232,7 +237,7 @@ SELECT throws_ok(
   NULL,
   'RLS refuses a direct assignment from a Pastor'
 );
-UPDATE public.asignaciones_cargo SET hasta = current_date WHERE persona_id = 'p96-ana';
+UPDATE public.asignaciones_cargo SET hasta = public.hoy_en_la_iglesia() WHERE persona_id = 'p96-ana';
 RESET ROLE;
 SELECT is(
   (SELECT count(*)::int FROM public.asignaciones_cargo WHERE persona_id = 'p96-ana' AND hasta IS NULL),
@@ -251,11 +256,39 @@ SELECT is(
   8,
   'Any Usuario of the Iglesia reads its catalog'
 );
+SELECT throws_ok(
+  $$INSERT INTO public.cargos (ong_id, nombre, orden)
+    VALUES ('c1000000-0000-0000-0000-000000000096', 'Tesorero de Unidad', 9)$$,
+  '42501',
+  NULL,
+  'A Pastor does not add Cargos to the catalog'
+);
+UPDATE public.cargos SET activo = false WHERE nombre = 'Miembro';
 SELECT is(
-  (SELECT personas FROM public.personas_con_cargo_por_unidad()
-   WHERE unidad_id = 'd1000000-0000-0000-0000-000000000096'),
-  1,
-  'A Pastor counts every Persona with a Cargo in a Unidad, also the ones they cannot read'
+  (SELECT activo FROM public.cargos WHERE nombre = 'Miembro'),
+  true,
+  'nor changes them'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'e8000000-0000-0000-0000-000000000096', true);
+SELECT is(
+  (SELECT count(*)::int FROM public.asignaciones_cargo),
+  3,
+  'A Líder de ministerio reads only the Cargos of leadership too'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'e7000000-0000-0000-0000-000000000096', true);
+SELECT is(
+  (SELECT count(*)::int FROM public.asignaciones_cargo),
+  4,
+  'The Auditor reads every assignment of the Iglesia'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'e3000000-0000-0000-0000-000000000096', true);
+SELECT lives_ok(
+  $$INSERT INTO public.cargos (ong_id, nombre, orden)
+    VALUES ('c1000000-0000-0000-0000-000000000096', 'Tesorero de Unidad', 9)$$,
+  'The Secretario adds a Cargo to the catalog'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'e5000000-0000-0000-0000-000000000096', true);
@@ -270,11 +303,6 @@ SELECT is(
   (SELECT count(*)::int FROM public.asignaciones_cargo),
   0,
   'An Administrador of another Iglesia reads none of them'
-);
-SELECT is(
-  (SELECT count(*)::int FROM public.personas_con_cargo_por_unidad()),
-  0,
-  'nor counts them'
 );
 SELECT is(
   (SELECT count(*)::int FROM public.buscar_personas_iglesia('Pérez')),
@@ -316,7 +344,7 @@ SELECT is(
 );
 SELECT is(
   (SELECT count(*)::int FROM public.asignaciones_cargo
-   WHERE persona_id = 'p96-ana' AND hasta = current_date
+   WHERE persona_id = 'p96-ana' AND hasta = public.hoy_en_la_iglesia()
      AND terminado_por = 'e2000000-0000-0000-0000-000000000096'),
   2,
   'today, with whoever changed the Condición as their author'

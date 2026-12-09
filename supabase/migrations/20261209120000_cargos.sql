@@ -19,10 +19,22 @@
 -- Access until the Alcance exists (#102): any Usuario of the Iglesia reads the
 -- catalog and the assignments of leadership; the other assignments only the
 -- global roles. Only the Administrador and the Secretario write.
+--
+-- «Today» is the date in Venezuela, where the Iglesias are, and not the
+-- server's UTC date: a Cargo given at 9 p.m. starts that same day.
 -- =============================================================================
 
 SET lock_timeout = '5s';
 SET statement_timeout = '60s';
+
+CREATE OR REPLACE FUNCTION public.hoy_en_la_iglesia()
+RETURNS DATE
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT (now() AT TIME ZONE 'America/Caracas')::DATE;
+$$;
 
 CREATE TABLE public.cargos (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -48,7 +60,7 @@ CREATE TABLE public.asignaciones_cargo (
   persona_id TEXT NOT NULL REFERENCES public.beneficiarios(id) ON DELETE CASCADE,
   unidad_id UUID NOT NULL,
   cargo_id UUID NOT NULL,
-  desde DATE NOT NULL DEFAULT current_date,
+  desde DATE NOT NULL DEFAULT public.hoy_en_la_iglesia(),
   hasta DATE,
   -- Set by trg_asignaciones_cargo_validar from the session, never by the client.
   creado_por UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -94,7 +106,7 @@ BEGIN
     NEW.terminado_por := NULL;
     NEW.hasta := NULL;
     IF v_app THEN
-      NEW.desde := current_date;
+      NEW.desde := public.hoy_en_la_iglesia();
     END IF;
 
     SELECT b.condicion INTO v_condicion
@@ -135,7 +147,7 @@ BEGIN
   END IF;
   NEW.terminado_por := auth.uid();
   IF v_app THEN
-    NEW.hasta := current_date;
+    NEW.hasta := public.hoy_en_la_iglesia();
   END IF;
   RETURN NEW;
 END;
@@ -158,7 +170,7 @@ SET search_path = public
 AS $$
 BEGIN
   UPDATE public.asignaciones_cargo
-  SET hasta = current_date
+  SET hasta = public.hoy_en_la_iglesia()
   WHERE persona_id = NEW.id
     AND hasta IS NULL;
   RETURN NULL;
@@ -312,27 +324,6 @@ FOR UPDATE TO authenticated
 USING (ong_id = public.get_user_ong_id() AND public.puede_editar_organigrama(ong_id))
 WITH CHECK (ong_id = public.get_user_ong_id() AND public.puede_editar_organigrama(ong_id));
 
--- How many Personas have an active Cargo in each Unidad of the Iglesia. Every
--- Usuario of the Iglesia gets the numbers, also when RLS hides the Cargos that
--- are not of leadership from them: how many, never who.
-CREATE OR REPLACE FUNCTION public.personas_con_cargo_por_unidad()
-RETURNS TABLE (unidad_id UUID, personas INTEGER)
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public
-AS $$
-  SELECT a.unidad_id, count(*)::INTEGER
-  FROM public.asignaciones_cargo a
-  WHERE a.ong_id = public.get_user_ong_id()
-    AND a.hasta IS NULL
-    AND public.es_usuario_de_iglesia()
-  GROUP BY a.unidad_id;
-$$;
-
-REVOKE ALL ON FUNCTION public.personas_con_cargo_por_unidad() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.personas_con_cargo_por_unidad() TO authenticated;
-
 -- -----------------------------------------------------------------------------
 -- Commands
 -- -----------------------------------------------------------------------------
@@ -356,7 +347,7 @@ DECLARE
 BEGIN
   IF v_ong_id IS NULL OR NOT public.puede_editar_organigrama(v_ong_id) THEN
     RAISE EXCEPTION 'Solo el Administrador o el Secretario asignan Cargos.'
-      USING ERRCODE = 'insufficient_privilege', HINT = 'organigrama';
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
 
   -- One assignment at a time per Persona and Unidad: whoever comes second sees
@@ -376,7 +367,7 @@ BEGIN
     RETURN v_actual;
   END IF;
   IF FOUND THEN
-    UPDATE public.asignaciones_cargo SET hasta = current_date WHERE id = v_actual.id;
+    UPDATE public.asignaciones_cargo SET hasta = public.hoy_en_la_iglesia() WHERE id = v_actual.id;
   END IF;
 
   INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
@@ -402,11 +393,11 @@ DECLARE
 BEGIN
   IF v_ong_id IS NULL OR NOT public.puede_editar_organigrama(v_ong_id) THEN
     RAISE EXCEPTION 'Solo el Administrador o el Secretario terminan Cargos.'
-      USING ERRCODE = 'insufficient_privilege', HINT = 'organigrama';
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
 
   UPDATE public.asignaciones_cargo
-  SET hasta = current_date
+  SET hasta = public.hoy_en_la_iglesia()
   WHERE id = p_asignacion_id
     AND ong_id = v_ong_id
     AND hasta IS NULL

@@ -160,20 +160,25 @@ function asegurarPermiso(actor: ActorOrganizacion): void {
 }
 
 /**
- * The message for a refused write. The rules of the Organigrama raise their
- * message with HINT 'organigrama' (check_violation, or no_data_found for a
- * Unidad that is not there); any other refusal gets a generic one.
+ * The message for a refused write. The rules of the Organigrama and its Cargos
+ * raise their message with HINT 'organigrama' (check_violation, or
+ * no_data_found for a row that is not there); a missing permission is 42501;
+ * any other refusal gets a generic message.
  */
-function mensajeDeEscritura(error: {
-  code?: string;
-  message?: string;
-  hint?: string | null;
-}): string {
-  if (error.code === '42501') return SIN_PERMISO_ORGANIGRAMA;
-  if (error.hint === 'organigrama' && error.message) {
-    return error.message;
-  }
-  return 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.';
+export function mensajeDeRechazo(
+  error: { code?: string; message?: string; hint?: string | null },
+  mensajes: { sinPermiso: string; generico: string },
+): string {
+  if (error.code === '42501') return mensajes.sinPermiso;
+  if (error.hint === 'organigrama' && error.message) return error.message;
+  return mensajes.generico;
+}
+
+function mensajeDeEscritura(error: { code?: string; message?: string; hint?: string | null }) {
+  return mensajeDeRechazo(error, {
+    sinPermiso: SIN_PERMISO_ORGANIGRAMA,
+    generico: 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.',
+  });
 }
 
 // ── Modo Demostración: the Organigrama of the demo Iglesia, kept in this browser ──

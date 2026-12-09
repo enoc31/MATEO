@@ -1,6 +1,9 @@
 import type { Beneficiary } from './api';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
 
+/** Where Modo Demostración keeps the directory of Personas (api.ts seeds it). */
+export const PERSONAS_DEMO_KEY = 'cnbv_beneficiaries';
+
 type PersonaDemo = Pick<
   Beneficiary,
   | 'nombre'

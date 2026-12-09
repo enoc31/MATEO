@@ -34,7 +34,8 @@ const JOVENES = 'demo-u-jovenes';
 const LIDER = 'demo-cargo-lider';
 const COLIDER = 'demo-cargo-colider';
 const MIEMBRO = 'demo-cargo-miembro';
-const hoy = () => new Date().toLocaleDateString('en-CA');
+/** Today in Venezuela, where the Iglesias are. */
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
 
 /** The first Persona the search gives for the text. */
 async function buscar(texto: string): Promise<PersonaBuscada> {
@@ -76,7 +77,7 @@ describe('Cargos in the simulation', () => {
     expect(cargos.personasConCargo('demo-u-coro')).toBe(0);
   });
 
-  it('lets a Pastor read only the Cargos de liderazgo, but count every Persona', async () => {
+  it('lets a Pastor read only the Cargos de liderazgo, without the number of Personas', async () => {
     const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
     const delTesorero = await cargosApi.cargar(IGLESIA, { roles: ['tesorero'] });
 
@@ -84,7 +85,7 @@ describe('Cargos in the simulation', () => {
       'Andrés Rojas · Líder',
       'Carmen Díaz · Colíder',
     ]);
-    expect(delPastor.personasConCargo(JOVENES)).toBe(4);
+    expect(delPastor.personasConCargo(JOVENES)).toBeNull();
     expect(delTesorero.integrantes(JOVENES)).toHaveLength(4);
     expect(
       (await cargosApi.historial(IGLESIA, 'demo-u-coro', PASTOR)).map((c) => c.personaNombre),
@@ -331,7 +332,7 @@ describe('Cargos with Supabase', () => {
         },
       ],
       personas: [{ ...LUIS, fotoUrl: 'https://example.test/luis.jpg' }],
-      conteo: { 'u-jov': 1 },
+      leeTodas: true,
     });
 
   beforeEach(() => {
@@ -422,12 +423,28 @@ describe('Cargos with Supabase', () => {
     supabase.from.mockImplementation((tabla: string) => {
       const respuesta = Promise.resolve(respuestas[tabla]);
       return {
-        select: () => ({ eq: () => Object.assign(respuesta, { is: () => respuesta }) }),
+        select: () => cadena(respuesta),
       };
     });
   }
 
-  it('loads the catalog, the active Cargos with their Personas, and the count of each Unidad', async () => {
+  type Cadena = Promise<{ data: unknown; error: unknown }> & {
+    eq: () => Cadena;
+    is: () => Cadena;
+    in: () => Cadena;
+  };
+
+  /** A query that answers whatever filters it gets. */
+  function cadena(respuesta: Promise<{ data: unknown; error: unknown }>): Cadena {
+    const consulta: Cadena = Object.assign(respuesta, {
+      eq: () => consulta,
+      is: () => consulta,
+      in: () => consulta,
+    });
+    return consulta;
+  }
+
+  it('loads the catalog and the active Cargos with their Personas', async () => {
     tablas({
       cargos: {
         data: [{ id: 'c-lider', nombre: 'Líder', es_liderazgo: true, orden: 3, activo: true }],
@@ -453,15 +470,63 @@ describe('Cargos with Supabase', () => {
         error: null,
       },
     });
-    supabase.rpc.mockResolvedValue({ data: [{ unidad_id: 'u-jov', personas: 3 }], error: null });
 
-    const cargos = await cargosApi.cargar(IGLESIA, PASTOR);
+    const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
+    const delSecretario = await cargosApi.cargar(IGLESIA, SECRETARIO);
 
-    expect(supabase.rpc).toHaveBeenCalledWith('personas_con_cargo_por_unidad');
-    expect(cargos.lideres('u-jov').map((a) => cargos.persona(a.personaId)?.nombre)).toEqual([
+    expect(delPastor.lideres('u-jov').map((a) => delPastor.persona(a.personaId)?.nombre)).toEqual([
       'Luis Gómez',
     ]);
-    expect(cargos.personasConCargo('u-jov')).toBe(3);
+    expect(delPastor.personasConCargo('u-jov')).toBeNull();
+    expect(delSecretario.personasConCargo('u-jov')).toBe(1);
+  });
+
+  it('reads the history of a Unidad with the names of its authors', async () => {
+    tablas({
+      asignaciones_cargo: {
+        data: [
+          {
+            id: 'a-1',
+            persona_id: 'p-luis',
+            unidad_id: 'u-jov',
+            cargo_id: 'c-miembro',
+            desde: '2025-03-02',
+            hasta: '2026-01-04',
+            creado_por: 'u-marta',
+            terminado_por: 'u-oculto',
+            persona: { nombre: 'Luis', apellido: 'Gómez' },
+          },
+          {
+            id: 'a-2',
+            persona_id: 'p-otra',
+            unidad_id: 'u-jov',
+            cargo_id: 'c-lider',
+            desde: '2026-01-04',
+            hasta: null,
+            creado_por: 'u-marta',
+            terminado_por: null,
+            persona: null,
+          },
+        ],
+        error: null,
+      },
+      usuarios_perfiles: {
+        data: [{ id: 'u-marta', nombre_completo: 'Marta Ruiz' }],
+        error: null,
+      },
+    });
+
+    const historial = await cargosApi.historial(IGLESIA, 'u-jov', SECRETARIO);
+
+    expect(historial).toMatchObject([
+      { id: 'a-2', personaNombre: 'Persona de la Iglesia', asignadoPor: 'Marta Ruiz' },
+      {
+        id: 'a-1',
+        personaNombre: 'Luis Gómez',
+        asignadoPor: 'Marta Ruiz',
+        terminadoPor: 'Usuario de la Iglesia',
+      },
+    ]);
   });
 
   it('gives a plain message, without the database error, when it cannot load', async () => {
@@ -470,7 +535,6 @@ describe('Cargos with Supabase', () => {
       cargos: { data: null, error: failure },
       asignaciones_cargo: { data: [], error: null },
     });
-    supabase.rpc.mockResolvedValue({ data: [], error: null });
 
     const carga = cargosApi.cargar(IGLESIA, SECRETARIO);
 

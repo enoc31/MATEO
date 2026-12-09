@@ -1,10 +1,18 @@
+import { getCaracasDateParts } from '../utils/formatters';
 import type { AsignacionConAutores, Cargo } from './cargos';
 
 /**
- * The Cargos of the demonstration Iglesia (#96): the template catalog and who
- * serves where. The Unidades are those of organizacionDemo.ts and the Personas
- * those of personasDemo.ts, by id.
+ * Modo Demostración of the Cargos (#96): the template of the demonstration
+ * Iglesia and the copy kept in this browser. The Unidades are those of
+ * organizacionDemo.ts and the Personas those of personasDemo.ts, by id.
  */
+
+/** The Cargos of an Iglesia as the demo keeps them, authors by name. */
+export interface CargosGuardados {
+  catalogo: Cargo[];
+  asignaciones: AsignacionConAutores[];
+}
+
 const CATALOGO: Cargo[] = [
   { id: 'demo-cargo-pastor', nombre: 'Pastor', liderazgo: true, orden: 1, activo: true },
   { id: 'demo-cargo-copastor', nombre: 'Copastor', liderazgo: true, orden: 2, activo: true },
@@ -42,7 +50,7 @@ const ASIGNACIONES: DemoCargo[] = [
   [8, 'demo-u-coro', 'miembro', '2021-08-15', '2026-02-22'],
 ];
 
-export function demoCargos(): { catalogo: Cargo[]; asignaciones: AsignacionConAutores[] } {
+function plantilla(): CargosGuardados {
   return {
     catalogo: CATALOGO.map((c) => ({ ...c })),
     asignaciones: ASIGNACIONES.map(([persona, unidadId, cargo, desde, hasta], i) => ({
@@ -56,4 +64,72 @@ export function demoCargos(): { catalogo: Cargo[]; asignaciones: AsignacionConAu
       terminadoPor: hasta ? AUTOR : null,
     })),
   };
+}
+
+// Versioned: a new template replaces the copies saved by older versions.
+const demoKey = (iglesiaId: string) => `mateo_cargos_v1_${iglesiaId}`;
+
+/** Today in Venezuela, as the database dates a Cargo. */
+export function hoyEnLaIglesia(): string {
+  return getCaracasDateParts().dateString;
+}
+
+/** The Cargos kept in this browser, or the template the first time. */
+export function leerCargosDemo(iglesiaId: string): CargosGuardados {
+  const guardado = localStorage.getItem(demoKey(iglesiaId));
+  if (guardado) {
+    try {
+      const datos = JSON.parse(guardado) as Partial<CargosGuardados>;
+      if (Array.isArray(datos.catalogo) && Array.isArray(datos.asignaciones)) {
+        return { catalogo: datos.catalogo, asignaciones: datos.asignaciones };
+      }
+    } catch (error) {
+      console.warn('The saved demo Cargos are unreadable; starting from the template.', error);
+    }
+  }
+  return plantilla();
+}
+
+export function guardarCargosDemo(iglesiaId: string, datos: CargosGuardados): void {
+  try {
+    localStorage.setItem(demoKey(iglesiaId), JSON.stringify(datos));
+  } catch (error) {
+    throw new Error(
+      'No se pudo guardar el Cargo en este navegador. Libera espacio e inténtalo de nuevo.',
+      { cause: error },
+    );
+  }
+}
+
+/** The assignments with the active ones that match ended today, by the author. */
+export function conCargosTerminados(
+  asignaciones: readonly AsignacionConAutores[],
+  terminar: (a: AsignacionConAutores) => boolean,
+  autor: string,
+): AsignacionConAutores[] {
+  const hoy = hoyEnLaIglesia();
+  return asignaciones.map((a) =>
+    a.hasta === null && terminar(a) ? { ...a, hasta: hoy, terminadoPor: autor } : a,
+  );
+}
+
+/**
+ * A Persona who becomes Inactiva leaves all their Cargos today, with whoever
+ * changed the Condición as the author: what the database does with a trigger.
+ */
+export function terminarCargosDePersonaDemo(
+  iglesiaId: string,
+  personaId: string,
+  autor: string,
+): void {
+  const guardados = leerCargosDemo(iglesiaId);
+  if (!guardados.asignaciones.some((a) => a.personaId === personaId && a.hasta === null)) return;
+  guardarCargosDemo(iglesiaId, {
+    ...guardados,
+    asignaciones: conCargosTerminados(
+      guardados.asignaciones,
+      (a) => a.personaId === personaId,
+      autor,
+    ),
+  });
 }

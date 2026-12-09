@@ -2,7 +2,8 @@ import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import { CONDICION_MANAGE_ROLES, hasAnyRole } from '../utils/rolePermissions';
 import { nombreDeAutor, nombresDeAutores } from './autores';
-import { terminarCargosDePersonaDemo } from './cargos';
+import { terminarCargosDePersonaDemo } from './cargosDemo';
+import { PERSONAS_DEMO_KEY } from './personasDemo';
 
 /**
  * Condición de membresía (#95) of an Iglesia's Persona: its rules, the
@@ -111,7 +112,7 @@ export interface CambioCondicion {
 }
 
 /** The Personas of Modo Demostración, kept by api.ts under this key. */
-const PERSONAS_KEY = 'cnbv_beneficiaries';
+const PERSONAS_KEY = PERSONAS_DEMO_KEY;
 const HISTORIAL_KEY = 'mateo_condicion_historial_v1';
 
 interface StoredCambio {
