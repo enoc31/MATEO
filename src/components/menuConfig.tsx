@@ -18,7 +18,9 @@ import {
   Landmark,
   Settings,
   Banknote,
+  Network,
 } from 'lucide-react';
+import { IGLESIA_SYSTEM_ROLES } from '../utils/rolePermissions';
 
 export type OrganizationType = 'ong' | 'ekklesia';
 export type NavigationSectionGroup = 'principal' | 'operacion' | 'gestion';
@@ -202,6 +204,13 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
       'director',
       'auxiliar_campo',
     ],
+  },
+  {
+    id: 'estructura',
+    label: 'Estructura y Ministerios',
+    iconName: 'Network',
+    color: '#6366F1',
+    roles: [...IGLESIA_SYSTEM_ROLES],
   },
   {
     id: 'finance',
@@ -503,17 +512,7 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
     iconName: 'UserCheck',
     color: '#EC4899',
     section: 'gestion',
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'lider_ministerio',
-      'secretario',
-      'coordinador',
-      'director',
-      'auxiliar_campo',
-    ],
+    roles: [...IGLESIA_SYSTEM_ROLES, 'coordinador', 'director', 'auxiliar_campo'],
     submodules: [
       {
         id: 'miembros',
@@ -531,6 +530,14 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
           'auxiliar_campo',
         ],
         matchPaths: ['miembros'],
+      },
+      {
+        id: 'estructura',
+        label: 'Estructura y Ministerios',
+        to: '/app/estructura',
+        iconName: 'Network',
+        roles: [...IGLESIA_SYSTEM_ROLES],
+        matchPaths: ['estructura'],
       },
       {
         id: 'calendar',
@@ -886,6 +893,8 @@ export const getMenuIcon = (name: string, size = 20) => {
       return <Settings {...props} />;
     case 'Banknote':
       return <Banknote {...props} />;
+    case 'Network':
+      return <Network {...props} />;
     default:
       return null;
   }
