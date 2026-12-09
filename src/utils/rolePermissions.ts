@@ -48,6 +48,17 @@ export const BANCOS_VENEZUELA: string[] = [
 
 export const ADMIN_ROLES = ['administrador', 'admin_iglesia'] as const;
 
+/** Every Rol de sistema of an Iglesia (ADR 0005), including the legacy Administrador General. */
+export const IGLESIA_SYSTEM_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'lider_ministerio',
+  'auditor_iglesia',
+  'secretario',
+] as const;
+
 export const FINANCE_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -82,6 +93,9 @@ export const EXPENSE_APPROVE_ROLES = [
   'pastor',
   'director',
 ] as const;
+
+/** Who changes the Unidades of the Organigrama: sub-Unidades, names and Tipos (#93). */
+export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
 
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
