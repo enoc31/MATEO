@@ -12,6 +12,11 @@ import {
   Users,
 } from 'lucide-react';
 import type { Beneficiary } from '../../services/api';
+import { condicionDe, type FiltroCondicion } from '../../services/condicion';
+import { CargosDePersona } from './CargosDePersona';
+import { CondicionBadge } from './CondicionBadge';
+import { CondicionOptions } from './CondicionFields';
+import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import './MembersDataTable.css';
 
 export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar' | 'lideres';
@@ -24,6 +29,8 @@ export interface MembersDataTableProps {
   onCargoFilterChange: (value: string) => void;
   bautizadoFilter: string;
   onBautizadoFilterChange: (value: string) => void;
+  condicionFilter: FiltroCondicion;
+  onCondicionFilterChange: (value: FiltroCondicion) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
   currentPage: number;
@@ -31,6 +38,8 @@ export interface MembersDataTableProps {
   onViewProfile: (member: Beneficiary) => void;
   onEditMember: (member: Beneficiary) => void;
   onNewMember?: () => void;
+  /** The active Cargos of each Persona (#99); none outside an Iglesia. */
+  cargos?: CargosDelDirectorio | null;
 }
 
 const LEADER_CARGOS = new Set([
@@ -58,6 +67,8 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   onCargoFilterChange,
   bautizadoFilter,
   onBautizadoFilterChange,
+  condicionFilter,
+  onCondicionFilterChange,
   pageSize,
   onPageSizeChange,
   currentPage,
@@ -65,6 +76,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   onViewProfile,
   onEditMember,
   onNewMember,
+  cargos = null,
 }) => {
   const [activeTab, setActiveTab] = useState<MemberTableTab>('todos');
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
@@ -75,9 +87,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   const tabFilteredMembers = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
     return members.filter((member) => {
-      const isBautizado =
-        Boolean(member.bautizado) ||
-        (Array.isArray(member.tipo_donacion) && member.tipo_donacion.includes('Bautizado'));
+      const isBautizado = Boolean(member.bautizado);
 
       if (activeTab === 'bautizados' && !isBautizado) return false;
       if (activeTab === 'por_bautizar' && isBautizado) return false;
@@ -94,6 +104,9 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       if (bautizadoFilter === 'bautizado' && !isBautizado) return false;
       if (bautizadoFilter === 'no_bautizado' && isBautizado) return false;
+      if (condicionFilter !== 'todos' && condicionDe(member) !== condicionFilter) {
+        return false;
+      }
 
       if (term) {
         const fullName = `${member.nombre || ''} ${member.apellido || ''}`.toLowerCase();
@@ -107,7 +120,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       return true;
     });
-  }, [members, activeTab, searchTerm, cargoFilter, bautizadoFilter]);
+  }, [members, activeTab, searchTerm, cargoFilter, bautizadoFilter, condicionFilter]);
 
   const totalFiltered = tabFilteredMembers.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
@@ -293,6 +306,19 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
               <option value="bautizado">Bautizados</option>
               <option value="no_bautizado">Por Bautizar</option>
             </select>
+
+            <label htmlFor="mdt-condicion-select" className="mdt-secondary-text">
+              Condición:
+            </label>
+            <select
+              id="mdt-condicion-select"
+              className="mdt-filter-select"
+              value={condicionFilter}
+              onChange={(e) => onCondicionFilterChange(e.target.value as FiltroCondicion)}
+            >
+              <option value="todos">Todas</option>
+              <CondicionOptions />
+            </select>
           </div>
         )}
 
@@ -320,6 +346,8 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                   </th>
                   <th style={{ width: '36px' }} aria-label="Expandir detalle" />
                   <th>Miembro / Feligrés</th>
+                  <th>Condición</th>
+                  {cargos && <th className="mdt-cargos">Cargos</th>}
                   <th>Cargo Eclesiástico</th>
                   <th>Estado Bautismal</th>
                   <th className="mdt-align-right">Cédula / Contacto</th>
@@ -384,6 +412,21 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                             </div>
                           </div>
                         </td>
+                        <td>
+                          <CondicionBadge
+                            condicion={member.condicion}
+                            motivo={member.motivo_inactividad}
+                          />
+                        </td>
+                        {cargos && (
+                          <td className="mdt-cargos">
+                            <CargosDePersona
+                              cargos={cargos}
+                              personaId={member.id}
+                              nombre={`${member.nombre} ${member.apellido}`}
+                            />
+                          </td>
+                        )}
                         <td>
                           <span
                             className={`mdt-pill ${isLeader ? 'mdt-pill--role' : 'mdt-pill--general'}`}
@@ -470,7 +513,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
                       {isExpanded && (
                         <tr className="mdt-expanded-row">
-                          <td colSpan={7}>
+                          <td colSpan={cargos ? 9 : 8}>
                             <div className="mdt-expanded-grid">
                               <div>
                                 <div className="mdt-expanded-label">Dirección</div>
