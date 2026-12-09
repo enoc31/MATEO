@@ -23,7 +23,10 @@ export function useDialogo(dialogo: RefObject<HTMLElement | null>, onEscape: () 
         return;
       }
       if (e.key !== 'Tab' || !dialogo.current) return;
-      const enfocables = [...dialogo.current.querySelectorAll<HTMLElement>(ENFOCABLES)];
+      // What a hidden tab panel holds cannot take the focus: it is not part of the loop.
+      const enfocables = [...dialogo.current.querySelectorAll<HTMLElement>(ENFOCABLES)].filter(
+        (el) => !el.closest('[hidden]'),
+      );
       if (enfocables.length === 0) return;
       const primero = enfocables[0];
       const ultimo = enfocables[enfocables.length - 1];

@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import {
   NOMBRE_MAXIMO_CATALOGO,
@@ -28,22 +36,52 @@ export interface EditorDeCatalogo {
   borrar(id: string): Promise<void>;
 }
 
+/** The mark of leadership, for the Cargos. */
+export interface MarcaDeLiderazgo {
+  /** What changing it does to those who have it now, or null when nobody has it: no warning. */
+  aviso(elemento: ElementoEnPantalla): string | null;
+}
+
 interface ListaDeCatalogoProps {
   editor: EditorDeCatalogo;
   /** «Tipos de unidad» or «Cargos»: the list's name. */
   titulo: string;
-  /** Whether its elements carry the mark of leadership: the Cargos. */
-  conLiderazgo: boolean;
   /** Where the screen sees it used, as «En 3 Unidades», or null. In use, it is not deleted. */
   uso: (id: string) => string | null;
-  /**
-   * What changing its mark of leadership does to those who have it, or null
-   * when nobody has it now: then nothing needs a warning.
-   */
-  avisoDeLiderazgo?: (elemento: ElementoEnPantalla) => string | null;
+  /** Given for the Cargos, whose elements carry the mark of leadership. */
+  liderazgo?: MarcaDeLiderazgo;
+  /** While a change is being saved, the dialog around stays open, so its result is seen. */
+  onGuardando?: (guardando: boolean) => void;
 }
 
-type Accion = { id: string; tipo: 'renombrar' | 'borrar' | 'liderazgo' };
+type Panel = 'renombrar' | 'borrar' | 'liderazgo';
+
+/** The panel open under a row: renaming, or confirming a deletion or a change of leadership. */
+interface Abierto {
+  id: string;
+  panel: Panel;
+}
+
+/** What went wrong, under the row of its element or under the new element's form. */
+interface Fallo {
+  lugar: string;
+  texto: string;
+}
+
+const NUEVO = 'nuevo';
+
+/** A change to save, what to say when it is done, and where the focus goes after. */
+interface Cambio {
+  hacer: () => Promise<void>;
+  hecho: string;
+  /** Selectors of where the focus goes when it is done, and when it fails. */
+  despues: string;
+  siFalla: string;
+  /** Whose row, or the new element's form, shows its error. */
+  lugar: string;
+  /** Done from an open panel, it closes it. */
+  cierraPanel: boolean;
+}
 
 /**
  * One catalog of the Organigrama (#100): its elements in order, each one
@@ -53,103 +91,154 @@ type Accion = { id: string; tipo: 'renombrar' | 'borrar' | 'liderazgo' };
 export function ListaDeCatalogo({
   editor,
   titulo,
-  conLiderazgo,
   uso,
-  avisoDeLiderazgo = () => null,
+  liderazgo,
+  onGuardando,
 }: ListaDeCatalogoProps) {
   const { elemento, elementos } = editor;
-  const [accion, setAccion] = useState<Accion | null>(null);
+  const [abierto, setAbierto] = useState<Abierto | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fallo, setFallo] = useState<Fallo | null>(null);
   const [hecho, setHecho] = useState<string | null>(null);
   const [nombre, setNombre] = useState('');
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevoLiderazgo, setNuevoLiderazgo] = useState(false);
-  const [errorNuevo, setErrorNuevo] = useState<string | null>(null);
   const raizRef = useRef<HTMLDivElement>(null);
-  // Where the focus goes once the screen shows what the Usuario did: a selector.
-  const foco = useRef<string | null>(null);
+  const focoPendiente = useRef<string | null>(null);
   const id = useId();
-  const setFoco = (selector: string) => {
-    foco.current = selector;
+  const idNuevo = `${id}-nuevo`;
+  const campoNuevo = `#${CSS.escape(idNuevo)}`;
+
+  /** The focus goes there, a selector, once the screen shows what the Usuario did. */
+  const enfocarDespues = (selector: string) => {
+    focoPendiente.current = selector;
   };
 
   useEffect(() => {
-    if (!foco.current) return;
-    const destino = raizRef.current?.querySelector<HTMLElement>(foco.current);
+    if (!focoPendiente.current) return;
+    const destino = raizRef.current?.querySelector<HTMLElement>(focoPendiente.current);
     if (destino && !destino.hasAttribute('disabled')) {
-      foco.current = null;
+      focoPendiente.current = null;
       destino.focus();
     }
   });
 
-  const ejecutar = async (cambio: () => Promise<void>, texto: string, siguienteFoco: string) => {
+  /** The selector of one control of an element's row. */
+  const control = (elementoId: string, nombreDelControl: string) =>
+    `[data-elemento="${CSS.escape(elementoId)}"] [data-control="${nombreDelControl}"]`;
+
+  const guardar = async (cambio: Cambio) => {
     setOcupado(true);
-    setError(null);
+    onGuardando?.(true);
+    setFallo(null);
     setHecho(null);
     try {
-      await cambio();
-      setAccion(null);
-      setHecho(texto);
-      setFoco(siguienteFoco);
+      await cambio.hacer();
+      if (cambio.cierraPanel) setAbierto(null);
+      setHecho(cambio.hecho);
+      enfocarDespues(cambio.despues);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el cambio en el catálogo.');
+      setFallo({
+        lugar: cambio.lugar,
+        texto: err instanceof Error ? err.message : 'No se pudo guardar el cambio en el catálogo.',
+      });
+      // The control was disabled while saving: the focus goes back to it.
+      enfocarDespues(cambio.siFalla);
     } finally {
       setOcupado(false);
+      onGuardando?.(false);
     }
   };
 
-  const fila = (elementoId: string, control: string) =>
-    `[data-elemento="${CSS.escape(elementoId)}"] [data-control="${control}"]`;
-
-  const abrir = (siguiente: Accion, nombreActual: string) => {
-    setAccion(siguiente);
+  const abrir = (siguiente: Abierto, nombreActual: string) => {
+    setAbierto(siguiente);
     setNombre(nombreActual);
-    setError(null);
+    setFallo(null);
     setHecho(null);
-    setFoco(
-      siguiente.tipo === 'renombrar'
-        ? fila(siguiente.id, 'nombre')
-        : fila(siguiente.id, 'confirmar'),
-    );
+    enfocarDespues(control(siguiente.id, siguiente.panel === 'renombrar' ? 'nombre' : 'confirmar'));
   };
 
-  const cancelar = (actual: Accion) => {
-    setAccion(null);
-    setError(null);
-    setFoco(fila(actual.id, actual.tipo));
+  const cerrarPanel = (actual: Abierto) => {
+    setAbierto(null);
+    setFallo(null);
+    enfocarDespues(control(actual.id, actual.panel));
   };
 
-  const crear = (e: FormEvent) => {
-    e.preventDefault();
+  // Escape closes the open panel, not the whole dialog; while saving, it waits.
+  const alTeclearEnPanel = (actual: Abierto) => (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    if (!ocupado) cerrarPanel(actual);
+  };
+
+  const cambiarLiderazgo = (e: ElementoEnPantalla, desdePanel: boolean) =>
+    guardar({
+      hacer: () => editor.cambiar(e.id, { liderazgo: !e.liderazgo }),
+      hecho: e.liderazgo
+        ? `«${e.nombre}» ya no es de liderazgo.`
+        : `«${e.nombre}» ahora es de liderazgo.`,
+      despues: control(e.id, 'liderazgo'),
+      siFalla: control(e.id, desdePanel ? 'confirmar' : 'liderazgo'),
+      lugar: e.id,
+      cierraPanel: desdePanel,
+    });
+
+  const mover = (e: ElementoEnPantalla, i: number, paso: -1 | 1) => {
+    const lugar = i + paso;
+    // At either end, the button that is left takes the focus.
+    const llegaAlBorde = lugar === 0 || lugar === elementos.length - 1;
+    const boton = paso === -1 ? 'subir' : 'bajar';
+    const otro = paso === -1 ? 'bajar' : 'subir';
+    return guardar({
+      hacer: () => editor.mover(e.id, paso),
+      hecho: `«${e.nombre}» ${paso === -1 ? 'subió' : 'bajó'} al lugar ${lugar + 1}.`,
+      despues: control(e.id, llegaAlBorde ? otro : boton),
+      siFalla: control(e.id, boton),
+      lugar: e.id,
+      cierraPanel: false,
+    });
+  };
+
+  const crear = (ev: FormEvent) => {
+    ev.preventDefault();
     const invalido = validarNombreDeCatalogo(elemento, elementos, nuevoNombre);
-    setErrorNuevo(invalido);
-    if (invalido) return;
+    if (invalido) {
+      setFallo({ lugar: NUEVO, texto: invalido });
+      enfocarDespues(campoNuevo);
+      return;
+    }
     const limpio = nuevoNombre.trim();
-    void ejecutar(
-      async () => {
+    void guardar({
+      hacer: async () => {
         await editor.crear(limpio, nuevoLiderazgo);
         setNuevoNombre('');
         setNuevoLiderazgo(false);
       },
-      `«${limpio}» se agregó al final del catálogo.`,
-      `#${CSS.escape(`${id}-nuevo`)}`,
-    );
+      hecho: `«${limpio}» se agregó al final del catálogo.`,
+      despues: campoNuevo,
+      siFalla: campoNuevo,
+      lugar: NUEVO,
+      cierraPanel: false,
+    });
   };
+
+  const fallaEn = (lugar: string) => (fallo?.lugar === lugar ? fallo.texto : null);
+  const errorDelNuevo = fallaEn(NUEVO);
 
   return (
     <div className="org-catalogo" ref={raizRef}>
       <ul className="org-catalogo-lista" aria-label={titulo}>
         {elementos.map((e, i) => {
           const usado = uso(e.id);
-          const abierta = accion?.id === e.id ? accion : null;
+          const panel = abierto?.id === e.id ? abierto : null;
+          const error = fallaEn(e.id);
           const errorId = `${id}-${e.id}-error`;
           return (
             <li key={e.id} className="org-catalogo-fila" data-elemento={e.id}>
               <div className="org-catalogo-dato">
                 <span className="org-catalogo-nombre">{e.nombre}</span>
                 {!e.activo && <span className="org-catalogo-estado">Desactivado</span>}
-                {conLiderazgo && e.liderazgo && (
+                {liderazgo && e.liderazgo && (
                   <span className="org-catalogo-marca">De liderazgo</span>
                 )}
                 {usado && <span className="org-catalogo-uso">{usado}</span>}
@@ -166,13 +255,7 @@ export function ListaDeCatalogo({
                   data-control="subir"
                   aria-label={`Subir ${e.nombre}`}
                   disabled={ocupado || i === 0}
-                  onClick={() =>
-                    void ejecutar(
-                      () => editor.mover(e.id, -1),
-                      `«${e.nombre}» subió al lugar ${i}.`,
-                      fila(e.id, i === 1 ? 'bajar' : 'subir'),
-                    )
-                  }
+                  onClick={() => void mover(e, i, -1)}
                 >
                   <ArrowUp size={16} aria-hidden="true" />
                 </button>
@@ -182,13 +265,7 @@ export function ListaDeCatalogo({
                   data-control="bajar"
                   aria-label={`Bajar ${e.nombre}`}
                   disabled={ocupado || i === elementos.length - 1}
-                  onClick={() =>
-                    void ejecutar(
-                      () => editor.mover(e.id, 1),
-                      `«${e.nombre}» bajó al lugar ${i + 2}.`,
-                      fila(e.id, i === elementos.length - 2 ? 'subir' : 'bajar'),
-                    )
-                  }
+                  onClick={() => void mover(e, i, 1)}
                 >
                   <ArrowDown size={16} aria-hidden="true" />
                 </button>
@@ -197,33 +274,25 @@ export function ListaDeCatalogo({
                   className="btn btn-outline"
                   data-control="renombrar"
                   aria-label={`Renombrar ${e.nombre}`}
+                  aria-expanded={panel?.panel === 'renombrar'}
                   disabled={ocupado}
-                  aria-expanded={abierta?.tipo === 'renombrar'}
-                  onClick={() => abrir({ id: e.id, tipo: 'renombrar' }, e.nombre)}
+                  onClick={() => abrir({ id: e.id, panel: 'renombrar' }, e.nombre)}
                 >
                   Renombrar
                 </button>
-                {conLiderazgo && (
+                {liderazgo && (
                   <button
                     type="button"
                     className="btn btn-outline"
                     data-control="liderazgo"
                     aria-label={`${e.liderazgo ? 'Quitar liderazgo a' : 'Marcar de liderazgo a'} ${e.nombre}`}
+                    aria-expanded={panel?.panel === 'liderazgo'}
                     disabled={ocupado}
-                    aria-expanded={abierta?.tipo === 'liderazgo'}
-                    onClick={() => {
-                      if (avisoDeLiderazgo(e) !== null) {
-                        abrir({ id: e.id, tipo: 'liderazgo' }, e.nombre);
-                        return;
-                      }
-                      void ejecutar(
-                        () => editor.cambiar(e.id, { liderazgo: !e.liderazgo }),
-                        e.liderazgo
-                          ? `«${e.nombre}» ya no es de liderazgo.`
-                          : `«${e.nombre}» ahora es de liderazgo.`,
-                        fila(e.id, 'liderazgo'),
-                      );
-                    }}
+                    onClick={() =>
+                      liderazgo.aviso(e) === null
+                        ? void cambiarLiderazgo(e, false)
+                        : abrir({ id: e.id, panel: 'liderazgo' }, e.nombre)
+                    }
                   >
                     {e.liderazgo ? 'Quitar liderazgo' : 'Marcar de liderazgo'}
                   </button>
@@ -235,13 +304,16 @@ export function ListaDeCatalogo({
                   aria-label={`${e.activo ? 'Desactivar' : 'Reactivar'} ${e.nombre}`}
                   disabled={ocupado}
                   onClick={() =>
-                    void ejecutar(
-                      () => editor.cambiar(e.id, { activo: !e.activo }),
-                      e.activo
+                    void guardar({
+                      hacer: () => editor.cambiar(e.id, { activo: !e.activo }),
+                      hecho: e.activo
                         ? `«${e.nombre}» se desactivó: ya no se ofrece, pero se sigue viendo donde se usa.`
                         : `«${e.nombre}» se reactivó.`,
-                      fila(e.id, 'activo'),
-                    )
+                      despues: control(e.id, 'activo'),
+                      siFalla: control(e.id, 'activo'),
+                      lugar: e.id,
+                      cierraPanel: false,
+                    })
                   }
                 >
                   {e.activo ? 'Desactivar' : 'Reactivar'}
@@ -249,36 +321,41 @@ export function ListaDeCatalogo({
                 {!usado && (
                   <button
                     type="button"
-                    className="btn btn-outline org-catalogo-borrar"
+                    className="btn btn-outline"
                     data-control="borrar"
                     aria-label={`Borrar ${e.nombre}`}
+                    aria-expanded={panel?.panel === 'borrar'}
                     disabled={ocupado}
-                    aria-expanded={abierta?.tipo === 'borrar'}
-                    onClick={() => abrir({ id: e.id, tipo: 'borrar' }, e.nombre)}
+                    onClick={() => abrir({ id: e.id, panel: 'borrar' }, e.nombre)}
                   >
                     Borrar
                   </button>
                 )}
               </div>
 
-              {abierta?.tipo === 'renombrar' && (
+              {panel?.panel === 'renombrar' && (
                 <form
                   className="org-catalogo-panel org-modal-form"
                   aria-label={`Renombrar ${e.nombre}`}
                   noValidate
+                  onKeyDown={alTeclearEnPanel(panel)}
                   onSubmit={(ev) => {
                     ev.preventDefault();
                     const invalido = validarNombreDeCatalogo(elemento, elementos, nombre, e.id);
                     if (invalido) {
-                      setError(invalido);
+                      setFallo({ lugar: e.id, texto: invalido });
+                      enfocarDespues(control(e.id, 'nombre'));
                       return;
                     }
                     const limpio = nombre.trim();
-                    void ejecutar(
-                      () => editor.cambiar(e.id, { nombre: limpio }),
-                      `«${e.nombre}» ahora se llama «${limpio}».`,
-                      fila(e.id, 'renombrar'),
-                    );
+                    void guardar({
+                      hacer: () => editor.cambiar(e.id, { nombre: limpio }),
+                      hecho: `«${e.nombre}» ahora se llama «${limpio}».`,
+                      despues: control(e.id, 'renombrar'),
+                      siFalla: control(e.id, 'nombre'),
+                      lugar: e.id,
+                      cierraPanel: true,
+                    });
                   }}
                 >
                   <label className="form-label" htmlFor={`${id}-${e.id}-nombre`}>
@@ -303,7 +380,7 @@ export function ListaDeCatalogo({
                       type="button"
                       className="btn btn-outline"
                       disabled={ocupado}
-                      onClick={() => cancelar(abierta)}
+                      onClick={() => cerrarPanel(panel)}
                     >
                       Cancelar
                     </button>
@@ -311,63 +388,46 @@ export function ListaDeCatalogo({
                 </form>
               )}
 
-              {abierta && abierta.tipo !== 'renombrar' && (
-                <div
-                  className="org-catalogo-panel"
-                  role="group"
-                  aria-label={
-                    abierta.tipo === 'borrar' ? `Borrar ${e.nombre}` : `Liderazgo de ${e.nombre}`
+              {panel && panel.panel !== 'renombrar' && (
+                <Confirmacion
+                  etiqueta={
+                    panel.panel === 'borrar' ? `Borrar ${e.nombre}` : `Liderazgo de ${e.nombre}`
                   }
+                  boton={
+                    panel.panel === 'borrar'
+                      ? `Borrar ${elemento}`
+                      : e.liderazgo
+                        ? 'Quitar liderazgo'
+                        : 'Marcar de liderazgo'
+                  }
+                  ocupado={ocupado}
+                  onTeclear={alTeclearEnPanel(panel)}
+                  onConfirmar={() =>
+                    panel.panel === 'borrar'
+                      ? void guardar({
+                          hacer: () => editor.borrar(e.id),
+                          hecho: `«${e.nombre}» se borró del catálogo.`,
+                          despues: campoNuevo,
+                          siFalla: control(e.id, 'confirmar'),
+                          lugar: e.id,
+                          cierraPanel: true,
+                        })
+                      : void cambiarLiderazgo(e, true)
+                  }
+                  onCancelar={() => cerrarPanel(panel)}
                 >
-                  {abierta.tipo === 'borrar' ? (
+                  {panel.panel === 'borrar' ? (
                     <p className="org-modal-nota">
                       «{e.nombre}» se borrará para siempre. Si alguna vez se usó, no se puede
                       borrar: puedes renombrarlo o desactivarlo.
                     </p>
                   ) : (
-                    <p className="org-modal-advertencia">{avisoDeLiderazgo(e)}</p>
+                    <p className="org-modal-advertencia">{liderazgo?.aviso(e)}</p>
                   )}
-                  <div className="org-modal-acciones">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      data-control="confirmar"
-                      disabled={ocupado}
-                      onClick={() =>
-                        abierta.tipo === 'borrar'
-                          ? void ejecutar(
-                              () => editor.borrar(e.id),
-                              `«${e.nombre}» se borró del catálogo.`,
-                              `#${CSS.escape(`${id}-nuevo`)}`,
-                            )
-                          : void ejecutar(
-                              () => editor.cambiar(e.id, { liderazgo: !e.liderazgo }),
-                              e.liderazgo
-                                ? `«${e.nombre}» ya no es de liderazgo.`
-                                : `«${e.nombre}» ahora es de liderazgo.`,
-                              fila(e.id, 'liderazgo'),
-                            )
-                      }
-                    >
-                      {abierta.tipo === 'borrar'
-                        ? `Borrar ${elemento}`
-                        : e.liderazgo
-                          ? 'Quitar liderazgo'
-                          : 'Marcar de liderazgo'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      disabled={ocupado}
-                      onClick={() => cancelar(abierta)}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
+                </Confirmacion>
               )}
 
-              {abierta && error && (
+              {error && (
                 <p id={errorId} className="org-modal-error" role="alert">
                   {error}
                 </p>
@@ -377,11 +437,6 @@ export function ListaDeCatalogo({
         })}
       </ul>
 
-      {!accion && error && (
-        <p className="org-modal-error" role="alert">
-          {error}
-        </p>
-      )}
       <p className="org-catalogo-hecho" role="status">
         {hecho}
       </p>
@@ -392,23 +447,23 @@ export function ListaDeCatalogo({
         noValidate
         onSubmit={crear}
       >
-        <label className="form-label" htmlFor={`${id}-nuevo`}>
+        <label className="form-label" htmlFor={idNuevo}>
           Nuevo {elemento}
         </label>
         <input
-          id={`${id}-nuevo`}
+          id={idNuevo}
           className="app-input"
           value={nuevoNombre}
           maxLength={NOMBRE_MAXIMO_CATALOGO}
-          aria-invalid={errorNuevo !== null}
-          aria-describedby={errorNuevo ? `${id}-nuevo-error` : undefined}
+          aria-invalid={errorDelNuevo !== null}
+          aria-describedby={errorDelNuevo ? `${idNuevo}-error` : undefined}
           disabled={ocupado}
           onChange={(ev) => {
             setNuevoNombre(ev.target.value);
-            setErrorNuevo(null);
+            if (errorDelNuevo) setFallo(null);
           }}
         />
-        {conLiderazgo && (
+        {liderazgo && (
           <label className="org-check">
             <input
               type="checkbox"
@@ -419,9 +474,9 @@ export function ListaDeCatalogo({
             De liderazgo
           </label>
         )}
-        {errorNuevo && (
-          <p id={`${id}-nuevo-error`} className="org-modal-error">
-            {errorNuevo}
+        {errorDelNuevo && (
+          <p id={`${idNuevo}-error`} className="org-modal-error" role="alert">
+            {errorDelNuevo}
           </p>
         )}
         <div className="org-modal-acciones">
@@ -430,6 +485,47 @@ export function ListaDeCatalogo({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+interface ConfirmacionProps {
+  etiqueta: string;
+  boton: string;
+  ocupado: boolean;
+  onTeclear: (e: KeyboardEvent) => void;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+  children: ReactNode;
+}
+
+/** A panel under a row that says what will happen, and asks before doing it. */
+function Confirmacion({
+  etiqueta,
+  boton,
+  ocupado,
+  onTeclear,
+  onConfirmar,
+  onCancelar,
+  children,
+}: ConfirmacionProps) {
+  return (
+    <div className="org-catalogo-panel" role="group" aria-label={etiqueta} onKeyDown={onTeclear}>
+      {children}
+      <div className="org-modal-acciones">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-control="confirmar"
+          disabled={ocupado}
+          onClick={onConfirmar}
+        >
+          {boton}
+        </button>
+        <button type="button" className="btn btn-outline" disabled={ocupado} onClick={onCancelar}>
+          Cancelar
+        </button>
+      </div>
     </div>
   );
 }

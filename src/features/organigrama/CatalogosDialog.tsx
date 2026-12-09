@@ -1,9 +1,13 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { avisoDeLiderazgo, textoPersonas } from './cargosTexto';
+import type { CargosDeIglesia } from '../../services/cargos';
+import type { Organizacion } from '../../services/organizacion';
+import { avisoDeLiderazgo, loTienen } from './cargosTexto';
 import { ListaDeCatalogo, type EditorDeCatalogo } from './ListaDeCatalogo';
 import { useDialogo } from './useDialogo';
+import { usePestanas } from './usePestanas';
+import { usosDeCatalogos } from './usosDeCatalogos';
 
 /** The two catalogs on screen; the Cargos are null when they could not be read. */
 export interface CatalogosEnPantalla {
@@ -13,10 +17,9 @@ export interface CatalogosEnPantalla {
 
 interface CatalogosDialogProps {
   catalogos: CatalogosEnPantalla;
-  /** How many Unidades, archived or not, have the Tipo de unidad. */
-  unidadesConTipo: (tipoId: string) => number;
-  /** How many Personas have the Cargo today. */
-  personasConCargo: (cargoId: string) => number;
+  /** The Organigrama and the Cargos on screen: where each element is used. */
+  org: Organizacion;
+  cargos: CargosDeIglesia | null;
   onClose: () => void;
 }
 
@@ -28,51 +31,39 @@ const TITULOS: Record<Pestana, string> = { tipos: 'Tipos de unidad', cargos: 'Ca
  * «Catálogos del Organigrama» (#100): the Administrador and the Secretario keep
  * the Tipos de unidad and the Cargos of their Iglesia, one tab each.
  */
-export function CatalogosDialog({
-  catalogos,
-  unidadesConTipo,
-  personasConCargo,
-  onClose,
-}: CatalogosDialogProps) {
+export function CatalogosDialog({ catalogos, org, cargos, onClose }: CatalogosDialogProps) {
   const [pestana, setPestana] = useState<Pestana>('tipos');
+  // While a change is being saved the dialog stays open, so its result is seen.
+  const [guardando, setGuardando] = useState(false);
   const dialogoRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<Record<Pestana, HTMLButtonElement | null>>({ tipos: null, cargos: null });
+  const tituloRef = useRef<HTMLHeadingElement>(null);
   const id = useId();
-  useDialogo(dialogoRef, onClose);
-
-  const elegir = (siguiente: Pestana) => {
-    setPestana(siguiente);
-    tabsRef.current[siguiente]?.focus();
+  const salir = () => {
+    if (!guardando) onClose();
   };
+  useDialogo(dialogoRef, salir);
+  const pestanas = usePestanas(PESTANAS, pestana, setPestana);
+  const usos = usosDeCatalogos(org, cargos);
 
-  const alTeclear = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = PESTANAS.indexOf(pestana);
-    const siguiente: Record<string, Pestana | undefined> = {
-      ArrowRight: PESTANAS[(i + 1) % PESTANAS.length],
-      ArrowLeft: PESTANAS[(i - 1 + PESTANAS.length) % PESTANAS.length],
-      Home: PESTANAS[0],
-      End: PESTANAS[PESTANAS.length - 1],
-    };
-    const destino = siguiente[e.key];
-    if (!destino) return;
-    e.preventDefault();
-    elegir(destino);
-  };
+  // The title takes the focus on opening, so a screen reader starts in the dialog.
+  useEffect(() => {
+    tituloRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const usoDeTipo = (tipoId: string) => {
-    const n = unidadesConTipo(tipoId);
+    const n = usos.unidadesConTipo(tipoId);
     return n === 0 ? null : `En ${n === 1 ? '1 Unidad' : `${n} Unidades`}`;
   };
   const usoDeCargo = (cargoId: string) => {
-    const n = personasConCargo(cargoId);
-    return n === 0 ? null : `Lo ${n === 1 ? 'tiene' : 'tienen'} ${textoPersonas(n)}`;
+    const n = usos.personasConCargo(cargoId);
+    return n === 0 ? null : loTienen(n);
   };
 
   return createPortal(
     <div
       className="org-modal-fondo"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) salir();
       }}
     >
       <div
@@ -85,21 +76,32 @@ export function CatalogosDialog({
         <header className="org-modal-head">
           <div>
             <p className="org-modal-tipo">Estructura y Ministerios</p>
-            <h2 id={`${id}-titulo`}>Catálogos del Organigrama</h2>
+            <h2 id={`${id}-titulo`} ref={tituloRef} tabIndex={-1}>
+              Catálogos del Organigrama
+            </h2>
           </div>
-          <button type="button" className="org-modal-cerrar" aria-label="Cerrar" onClick={onClose}>
+          <button
+            type="button"
+            className="org-modal-cerrar"
+            aria-label="Cerrar"
+            disabled={guardando}
+            onClick={onClose}
+          >
             <X size={20} aria-hidden="true" />
           </button>
         </header>
 
         <div className="org-modal-body">
-          <div className="org-tabs" role="tablist" aria-label="Catálogos" onKeyDown={alTeclear}>
+          <div
+            className="org-tabs"
+            role="tablist"
+            aria-label="Catálogos"
+            onKeyDown={pestanas.onKeyDown}
+          >
             {PESTANAS.map((p) => (
               <button
                 key={p}
-                ref={(el) => {
-                  tabsRef.current[p] = el;
-                }}
+                ref={pestanas.refDe(p)}
                 type="button"
                 role="tab"
                 id={`${id}-tab-${p}`}
@@ -116,8 +118,7 @@ export function CatalogosDialog({
 
           <p className="org-modal-nota">
             Lo que está en uso no se borra: se renombra o se desactiva. Lo desactivado ya no se
-            ofrece {pestana === 'tipos' ? 'a las Unidades nuevas' : 'al asignar Cargos'}, pero se
-            sigue viendo donde ya se usa.
+            ofrece para usos nuevos, pero se sigue viendo donde ya se usa.
           </p>
 
           {PESTANAS.map((p) => (
@@ -132,16 +133,18 @@ export function CatalogosDialog({
                 <ListaDeCatalogo
                   editor={catalogos.tipos}
                   titulo={TITULOS.tipos}
-                  conLiderazgo={false}
                   uso={usoDeTipo}
+                  onGuardando={setGuardando}
                 />
               ) : catalogos.cargos ? (
                 <ListaDeCatalogo
                   editor={catalogos.cargos}
                   titulo={TITULOS.cargos}
-                  conLiderazgo
                   uso={usoDeCargo}
-                  avisoDeLiderazgo={(cargo) => avisoDeLiderazgo(cargo, personasConCargo(cargo.id))}
+                  liderazgo={{
+                    aviso: (cargo) => avisoDeLiderazgo(cargo, usos.personasConCargo(cargo.id)),
+                  }}
+                  onGuardando={setGuardando}
                 />
               ) : (
                 <p className="org-modal-error">

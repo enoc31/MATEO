@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { crearCargos, type Asignacion } from '../../services/cargos';
+import { crearOrganizacion, type Unidad } from '../../services/organizacion';
 import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
 import type { EditorDeCatalogo, ElementoEnPantalla } from './ListaDeCatalogo';
 
@@ -25,14 +27,57 @@ const CARGOS = [
   { id: 'c-maestro', nombre: 'Maestro', orden: 3, activo: true, liderazgo: false },
 ];
 
+const unidad = (id: string, tipoId: string | null, archivada = false): Unidad => ({
+  id,
+  nombre: id,
+  tipoId,
+  parentId: tipoId === null ? null : 'raiz',
+  archivada,
+});
+
+// Six Ministerios, one of them archived, and one Consejo.
+const ORG = crearOrganizacion(
+  [
+    unidad('raiz', null),
+    ...['a', 'b', 'c', 'd', 'e'].map((l) => unidad(`m-${l}`, 't-ministerio')),
+    unidad('m-f', 't-ministerio', true),
+    unidad('consejo', 't-consejo'),
+  ],
+  TIPOS,
+);
+
+const asignacion = (id: string, personaId: string, cargoId: string): Asignacion => ({
+  id,
+  personaId,
+  unidadId: 'm-a',
+  cargoId,
+  desde: '2026-01-04',
+  hasta: null,
+});
+
+// Four Personas lead, one of them twice; one is an Anciano.
+const CARGOS_DE_IGLESIA = crearCargos({
+  catalogo: CARGOS,
+  activas: [
+    asignacion('a-1', 'p-1', 'c-lider'),
+    asignacion('a-2', 'p-1', 'c-lider'),
+    asignacion('a-3', 'p-2', 'c-lider'),
+    asignacion('a-4', 'p-3', 'c-lider'),
+    asignacion('a-5', 'p-4', 'c-lider'),
+    asignacion('a-6', 'p-5', 'c-anciano'),
+  ],
+  personas: [],
+  leeTodas: true,
+});
+
 function abrir(cargos: EditorDeCatalogo | null = editorFalso('Cargo', CARGOS)) {
   const catalogos: CatalogosEnPantalla = { tipos: editorFalso('Tipo de unidad', TIPOS), cargos };
   const onClose = vi.fn();
   render(
     <CatalogosDialog
       catalogos={catalogos}
-      unidadesConTipo={(id) => ({ 't-ministerio': 6, 't-consejo': 1 })[id] ?? 0}
-      personasConCargo={(id) => ({ 'c-lider': 4, 'c-anciano': 1 })[id] ?? 0}
+      org={ORG}
+      cargos={CARGOS_DE_IGLESIA}
       onClose={onClose}
     />,
   );
@@ -134,7 +179,8 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     expect(confirmar).toHaveTextContent('Si alguna vez se usó, no se puede borrar');
     fireEvent.click(within(confirmar).getByRole('button', { name: 'Borrar Tipo de unidad' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const tipos = screen.getByRole('list', { name: 'Tipos de unidad' });
+    expect(await within(fila(tipos, 'Comité')).findByRole('alert')).toHaveTextContent(
       'El Tipo de unidad «Comité» está en uso: no se puede borrar. Puedes renombrarlo o desactivarlo.',
     );
     expect(catalogos.tipos.borrar).toHaveBeenCalledWith('t-comite');
@@ -145,7 +191,13 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     const form = screen.getByRole('form', { name: 'Agregar Tipo de unidad' });
 
     fireEvent.click(within(form).getByRole('button', { name: 'Agregar' }));
-    expect(within(form).getByText('Escribe el nombre del Tipo de unidad.')).toBeInTheDocument();
+    expect(within(form).getByRole('alert')).toHaveTextContent(
+      'Escribe el nombre del Tipo de unidad.',
+    );
+    expect(within(form).getByLabelText('Nuevo Tipo de unidad')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
 
     fireEvent.change(within(form).getByLabelText('Nuevo Tipo de unidad'), {
       target: { value: 'Célula' },
@@ -220,6 +272,78 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     expect(screen.getByRole('tabpanel', { name: 'Cargos' })).toHaveTextContent(
       'No pudimos cargar los Cargos de la Iglesia.',
     );
+  });
+
+  it('takes the focus to its title as it opens', () => {
+    abrir();
+
+    expect(screen.getByRole('heading', { name: 'Catálogos del Organigrama' })).toHaveFocus();
+  });
+
+  it('counts archived Unidades, and each Persona once however many times she has the Cargo', () => {
+    abrir();
+
+    expect(
+      fila(screen.getByRole('list', { name: 'Tipos de unidad' }), 'Ministerio'),
+    ).toHaveTextContent('En 6 Unidades');
+    fireEvent.click(screen.getByRole('tab', { name: 'Cargos' }));
+    expect(fila(screen.getByRole('list', { name: 'Cargos' }), 'Líder')).toHaveTextContent(
+      'Lo tienen 4 Personas',
+    );
+  });
+
+  it('closes an open panel with Escape, and not the dialog', () => {
+    const { onClose } = abrir();
+    fireEvent.click(screen.getByRole('button', { name: 'Renombrar Consejo' }));
+
+    fireEvent.keyDown(screen.getByLabelText('Nuevo nombre'), { key: 'Escape' });
+
+    expect(screen.queryByRole('form', { name: 'Renombrar Consejo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Renombrar Consejo' })).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('stays open while a change is saved, then shows its refusal under its row', async () => {
+    const { catalogos, onClose, dialogo } = abrir();
+    let rechazar: (err: Error) => void = () => undefined;
+    vi.mocked(catalogos.tipos.borrar).mockReturnValueOnce(
+      new Promise((_, r) => {
+        rechazar = r;
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar Comité' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar Tipo de unidad' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(dialogo.parentElement as HTMLElement);
+
+    expect(within(dialogo).getByRole('button', { name: 'Cerrar' })).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => rechazar(new Error('El Tipo de unidad «Comité» está en uso.')));
+    const tipos = screen.getByRole('list', { name: 'Tipos de unidad' });
+    expect(within(fila(tipos, 'Comité')).getByRole('alert')).toHaveTextContent('está en uso');
+    // The button that was disabled while saving takes the focus back.
+    expect(screen.getByRole('button', { name: 'Borrar Tipo de unidad' })).toHaveFocus();
+  });
+
+  it('shows a failure under its own row, leaving another row’s open form as it was', async () => {
+    const { catalogos } = abrir();
+    vi.mocked(catalogos.tipos.cambiar).mockRejectedValueOnce(new Error('Sin conexión.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Renombrar Ministerio' }));
+    const nombre = screen.getByLabelText('Nuevo nombre');
+    fireEvent.change(nombre, { target: { value: 'Ministerios' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desactivar Consejo' }));
+
+    const tipos = screen.getByRole('list', { name: 'Tipos de unidad' });
+    expect(await within(fila(tipos, 'Consejo')).findByRole('alert')).toHaveTextContent(
+      'Sin conexión.',
+    );
+    expect(within(fila(tipos, 'Ministerio')).queryByRole('alert')).not.toBeInTheDocument();
+    expect(nombre).toHaveValue('Ministerios');
+    expect(nombre).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('button', { name: 'Desactivar Consejo' })).toHaveFocus();
   });
 
   it('closes with its button', () => {

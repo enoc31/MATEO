@@ -452,14 +452,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
       {catalogos && catalogosAbiertos && (
         <CatalogosDialog
           catalogos={catalogos}
-          unidadesConTipo={(tipoId) => org.unidades.filter((u) => u.tipoId === tipoId).length}
-          personasConCargo={(cargoId) =>
-            new Set(
-              (cargosDeIglesia?.datos.activas ?? [])
-                .filter((a) => a.cargoId === cargoId)
-                .map((a) => a.personaId),
-            ).size
-          }
+          org={org}
+          cargos={cargosDeIglesia}
           onClose={() => setCatalogosAbiertos(false)}
         />
       )}

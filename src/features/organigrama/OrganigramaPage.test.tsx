@@ -1394,6 +1394,25 @@ describe('OrganigramaPage: the catalogs (simulation)', () => {
     ).toBeInTheDocument();
   });
 
+  it('a deactivated Tipo de unidad is not offered any more, and its Unidades keep it', async () => {
+    const catalogos = await abrirCatalogos();
+    fireEvent.click(within(catalogos).getByRole('button', { name: 'Desactivar Ministerio' }));
+    expect(await within(catalogos).findByText(/«Ministerio» se desactivó/)).toBeInTheDocument();
+    await cerrarCatalogos(catalogos);
+
+    fireEvent.click(await findBox('Ministerio de Alabanza'));
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Alabanza' });
+    expect(detalle.querySelector('.org-modal-tipo')).toHaveTextContent('Ministerio');
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Agregar sub-Unidad' }));
+    const nueva = within(detalle).getByRole('form', { name: 'Nueva sub-Unidad' });
+
+    expect(
+      within(within(nueva).getByLabelText('Tipo de unidad')).queryByRole('option', {
+        name: 'Ministerio',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it('a deactivated Cargo is not offered any more, and who has it keeps it', async () => {
     const catalogos = await abrirCatalogos();
     fireEvent.click(within(catalogos).getByRole('tab', { name: 'Cargos' }));
