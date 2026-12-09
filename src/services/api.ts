@@ -1,6 +1,8 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
+import type { Condicion, MotivoInactividad } from './condicion';
+import { personasDemoIglesia } from './personasDemo';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
@@ -167,6 +169,9 @@ export interface Beneficiary {
   areas_ministeriales?: (
     'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN'
   )[];
+  /** Condición de membresía of an Iglesia's Persona (#95); changed only through condicionApi. */
+  condicion?: Condicion;
+  motivo_inactividad?: MotivoInactividad | null;
 }
 
 export interface ExpenseReceipt {
@@ -858,7 +863,10 @@ const initLocalStorage = () => {
   localStorage.setItem('cnbv_tasas_bcv', JSON.stringify(tasas));
 
   if (!localStorage.getItem('cnbv_beneficiaries')) {
-    localStorage.setItem('cnbv_beneficiaries', JSON.stringify(INITIAL_BENEFICIARIES));
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify([...INITIAL_BENEFICIARIES, ...personasDemoIglesia()]),
+    );
   }
 };
 
@@ -2225,7 +2233,7 @@ export const api = {
     let rawList: Beneficiary[];
     if (!isSimulationMode) {
       const SELECT_COLUMNS =
-        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, cargo_eclesiastico, areas_ministeriales';
+        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, cargo_eclesiastico, areas_ministeriales, condicion, motivo_inactividad';
 
       let query = supabase
         .from('beneficiarios')
@@ -2393,6 +2401,13 @@ export const api = {
         fecha_membresia: beneficiary.fecha_membresia,
         cargo_eclesiastico: beneficiary.cargo_eclesiastico,
         areas_ministeriales: beneficiary.areas_ministeriales,
+        // Only an Administrador or a Secretario may give other than Visitante (RLS trigger).
+        ...(beneficiary.condicion
+          ? {
+              condicion: beneficiary.condicion,
+              motivo_inactividad: beneficiary.motivo_inactividad ?? null,
+            }
+          : {}),
       };
 
       let { error } = await supabase.from('beneficiarios').insert([fullDbPayload]);

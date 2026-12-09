@@ -108,6 +108,9 @@ export const MEMBER_MANAGE_ROLES = [
   'auxiliar_campo',
 ] as const;
 
+/** Who gives or changes a Persona's Condición de membresía (#95). */
+export const CONDICION_MANAGE_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
+
 export const MEMBER_FINANCE_VIEW_ROLES = [
   'administrador',
   'admin_iglesia',
