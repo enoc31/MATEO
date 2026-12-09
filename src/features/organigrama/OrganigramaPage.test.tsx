@@ -166,6 +166,19 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(within(navigator()).getByText('Ninguna Unidad se llama así.')).toBeInTheDocument();
   });
 
+  it('shows the Organigrama without the Convención when it cannot be read, and says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    localStorage.setItem('cnbv_ongs', '{dañado');
+
+    await openOrganigrama();
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No pudimos cargar la Convención de la Iglesia. El Organigrama se muestra sin ella.',
+    );
+    expect(within(chart()).queryByText('Convención')).not.toBeInTheDocument();
+    expect(warn).toHaveBeenCalled();
+  });
+
   it('without a Convención registered there is no box above the root', async () => {
     await openOrganigrama();
 

@@ -1,18 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Building2, Upload, Save, X, AlertCircle, Lock, Trash2, CheckCircle2 } from 'lucide-react';
 import { api, type Ong, type UpdateOngParams } from '../../services/api';
-import {
-  CONVENCION_CONTACTO_MAXIMO,
-  CONVENCION_NOMBRE_MAXIMO,
-  camposConvencion,
-  convencionDe,
-  validarConvencion,
-} from '../../services/convencion';
+import { camposConvencion, convencionDe, validarConvencion } from '../../services/convencion';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../components/NotificationProvider';
 import { LocationSelector } from '../../components/LocationSelector';
 import { formatFullAddress, parseFullAddress } from '../../data/venezuelaLocations';
+import { ConvencionCampos, ConvencionFicha } from './ConvencionPerfil';
 import './OrganizationProfile.css';
 
 export const OrganizationProfile: React.FC = () => {
@@ -47,6 +42,8 @@ export const OrganizationProfile: React.FC = () => {
   const [errorConvencion, setErrorConvencion] = useState<string | null>(null);
 
   const targetOngId = activeOng?.id || profile?.ong_id;
+  // Only an Iglesia has a Convención (#92).
+  const isEkklesia = ongData?.tipo_organizacion === 'ekklesia';
   const canEdit =
     profile?.rol === 'administrador' ||
     profile?.rol === 'admin_iglesia' ||
@@ -128,8 +125,7 @@ export const OrganizationProfile: React.FC = () => {
       return;
     }
 
-    const conConvencion = ongData?.tipo_organizacion === 'ekklesia';
-    const rechazoConvencion = conConvencion
+    const rechazoConvencion = isEkklesia
       ? validarConvencion(convencionNombre, convencionContacto)
       : null;
     setErrorConvencion(rechazoConvencion);
@@ -146,7 +142,7 @@ export const OrganizationProfile: React.FC = () => {
         sitio_web: sitioWeb.trim() || null,
         direccion: fullDireccion,
         logo_url: logoUrl.trim() || null,
-        ...(conConvencion ? camposConvencion(convencionNombre, convencionContacto) : {}),
+        ...(isEkklesia ? camposConvencion(convencionNombre, convencionContacto) : {}),
       };
 
       const updated = await api.updateOng(targetOngId, updates);
@@ -215,8 +211,6 @@ export const OrganizationProfile: React.FC = () => {
     );
   }
 
-  const isEkklesia = ongData.tipo_organizacion === 'ekklesia';
-  const convencion = convencionDe(ongData);
   const daysRemaining = calculateDaysRemaining(ongData.trial_ends_at);
   const parsedLoc = parseFullAddress(ongData.direccion);
 
@@ -489,50 +483,13 @@ export const OrganizationProfile: React.FC = () => {
           </div>
 
           {isEkklesia && (
-            <div className="op-section-card">
-              <h3 className="op-section-title">Convención</h3>
-              <p className="op-section-hint">
-                La Convención a la que rinde cuentas la Iglesia. Aparece encima de la raíz del
-                Organigrama. Deja ambos campos vacíos si la Iglesia no pertenece a una.
-              </p>
-              <div className="op-convencion-campos">
-                <div>
-                  <label className="form-label" htmlFor="op-convencion-nombre">
-                    Nombre de la Convención
-                  </label>
-                  <input
-                    id="op-convencion-nombre"
-                    type="text"
-                    className="app-input"
-                    value={convencionNombre}
-                    maxLength={CONVENCION_NOMBRE_MAXIMO}
-                    aria-invalid={errorConvencion !== null}
-                    aria-describedby={errorConvencion ? 'op-convencion-error' : undefined}
-                    onChange={(e) => setConvencionNombre(e.target.value)}
-                    placeholder="Ej. Convención Bautista Regional"
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="op-convencion-contacto">
-                    Contacto de la Convención
-                  </label>
-                  <input
-                    id="op-convencion-contacto"
-                    type="text"
-                    className="app-input"
-                    value={convencionContacto}
-                    maxLength={CONVENCION_CONTACTO_MAXIMO}
-                    onChange={(e) => setConvencionContacto(e.target.value)}
-                    placeholder="Ej. correo o teléfono de su secretaría"
-                  />
-                </div>
-              </div>
-              {errorConvencion && (
-                <p id="op-convencion-error" className="op-field-error" role="alert">
-                  {errorConvencion}
-                </p>
-              )}
-            </div>
+            <ConvencionCampos
+              nombre={convencionNombre}
+              contacto={convencionContacto}
+              error={errorConvencion}
+              onNombre={setConvencionNombre}
+              onContacto={setConvencionContacto}
+            />
           )}
 
           {/* Botones de Acción de Guardado */}
@@ -632,28 +589,7 @@ export const OrganizationProfile: React.FC = () => {
             </div>
           </div>
 
-          {isEkklesia && (
-            <section className="op-section-card" aria-labelledby="op-convencion-titulo">
-              <h3 id="op-convencion-titulo" className="op-section-title">
-                Convención
-              </h3>
-              {convencion ? (
-                <>
-                  <div className="op-field-group">
-                    <span className="op-field-label">NOMBRE</span>
-                    <span className="op-field-value">{convencion.nombre}</span>
-                  </div>
-                  <div className="op-field-group">
-                    <span className="op-field-label">CONTACTO</span>
-                    <span className="op-field-value">{convencion.contacto || 'No registrado'}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="op-section-hint">Sin Convención registrada.</p>
-              )}
-              <p className="op-section-hint">Se muestra encima de la raíz del Organigrama.</p>
-            </section>
-          )}
+          {isEkklesia && <ConvencionFicha convencion={convencionDe(ongData)} />}
         </div>
       )}
     </div>

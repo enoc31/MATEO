@@ -20,7 +20,7 @@ import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
-import { CONVENCION_ID, boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
+import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
 import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
 import { UnidadesNavigator } from './UnidadesNavigator';
@@ -93,11 +93,18 @@ interface OrganigramaViewProps {
   org: Organizacion;
   /** The Convención of the Iglesia, shown above the root; null when it has none. */
   convencion: Convencion | null;
+  /** Why the Convención is missing when it could not be read, or null. */
+  avisoConvencion: string | null;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
 }
 
-export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, convencion, editor }) => {
+export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
+  org,
+  convencion,
+  avisoConvencion,
+  editor,
+}) => {
   const rf = useReactFlow<OrgNode, Edge>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([org.raiz.id]));
   const [showArchived, setShowArchived] = useState(false);
@@ -116,8 +123,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, convencio
   useEffect(() => {
     if (!flowReady || framedOnEntry.current) return;
     framedOnEntry.current = true;
-    frameAtTop(rf, canvasRef.current, layout, convencion ? CONVENCION_ID : org.raiz.id);
-  }, [flowReady, layout, org, convencion, rf]);
+    frameAtTop(rf, canvasRef.current, layout, layout.cimaId);
+  }, [flowReady, layout, rf]);
 
   const toggle = (id: string) =>
     setExpanded((prev) => {
@@ -171,6 +178,11 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, convencio
       <header className="org-head">
         <h1>Estructura y Ministerios</h1>
         <p>Organigrama de {org.raiz.nombre}</p>
+        {avisoConvencion && (
+          <p className="org-aviso" role="status">
+            {avisoConvencion}
+          </p>
+        )}
       </header>
 
       <div className="org-body">

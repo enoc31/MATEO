@@ -35,6 +35,8 @@ export interface OrgLayout {
   edges: Edge[];
   /** Where every box is, the Convención's included. */
   pos: Map<string, Point>;
+  /** The topmost box, framed on entry: the Convención, or else the root. */
+  cimaId: string;
 }
 
 // Colours are the chart's tokens in Organigrama.css.
@@ -71,7 +73,7 @@ export function layoutOrg(
   org: Organizacion,
   expanded: ReadonlySet<string>,
   showArchived: boolean,
-  convencion: Convencion | null = null,
+  convencion: Convencion | null,
 ): OrgLayout {
   const laidOut = tree<Unidad>()
     .nodeSize([NODE_W + GAP_X, NODE_H + GAP_Y])
@@ -107,12 +109,17 @@ export function layoutOrg(
       });
     }
   }
-  if (convencion) ponerConvencion(convencion, org.raiz.id, { nodes, edges, pos });
-  return { nodes, edges, pos };
+  if (!convencion) return { nodes, edges, pos, cimaId: org.raiz.id };
+  ponerConvencion(convencion, org.raiz.id, { nodes, edges, pos });
+  return { nodes, edges, pos, cimaId: CONVENCION_ID };
 }
 
 /** The Convención's box, centred above the root (at x 0, y 0), and its dotted line. */
-function ponerConvencion(convencion: Convencion, raizId: string, layout: OrgLayout): void {
+function ponerConvencion(
+  convencion: Convencion,
+  raizId: string,
+  layout: Omit<OrgLayout, 'cimaId'>,
+): void {
   const p = { x: 0, y: -(NODE_H + GAP_Y) };
   layout.pos.set(CONVENCION_ID, p);
   // No pointer events: it opens nothing, and dragging on it pans the chart.

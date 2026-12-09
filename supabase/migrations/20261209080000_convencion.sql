@@ -3,7 +3,8 @@
 -- Cargos and has no Usuarios. The Organigrama shows it above the root.
 --
 -- Who changes it is whoever already changes the Iglesia's profile
--- (ongs_admin_update); every Usuario of the Iglesia reads it (ongs_public_read).
+-- (ongs_admin_update). Who reads it is whoever reads the rest of the profile:
+-- ongs_public_read lets anyone read it, as it does the telefono and the direccion.
 
 SET lock_timeout = '5s';
 SET statement_timeout = '30s';

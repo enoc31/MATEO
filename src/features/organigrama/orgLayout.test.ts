@@ -32,15 +32,15 @@ const org = crearOrganizacion(
 
 describe('layoutOrg', () => {
   it('draws only the expanded branches', () => {
-    const collapsed = layoutOrg(org, new Set(['raiz']), false);
-    const expanded = layoutOrg(org, new Set(['raiz', 'a']), false);
+    const collapsed = layoutOrg(org, new Set(['raiz']), false, null);
+    const expanded = layoutOrg(org, new Set(['raiz', 'a']), false, null);
 
     expect(collapsed.nodes.map((n) => n.id).sort()).toEqual(['a', 'b', 'raiz']);
     expect(expanded.nodes.map((n) => n.id)).toContain('a1');
   });
 
   it('keeps one line per box below the root, with declared sizes and handles', () => {
-    const layout = layoutOrg(org, new Set(['raiz', 'a']), true);
+    const layout = layoutOrg(org, new Set(['raiz', 'a']), true, null);
 
     expect(layout.edges).toHaveLength(layout.nodes.length - 1);
     for (const n of layout.nodes) {
@@ -52,9 +52,9 @@ describe('layoutOrg', () => {
   });
 
   it('shows archived Unidades only when asked, joined with a dashed line', () => {
-    expect(layoutOrg(org, new Set(['raiz']), false).pos.has('viejo')).toBe(false);
+    expect(layoutOrg(org, new Set(['raiz']), false, null).pos.has('viejo')).toBe(false);
 
-    const layout = layoutOrg(org, new Set(['raiz']), true);
+    const layout = layoutOrg(org, new Set(['raiz']), true, null);
 
     expect(layout.edges.find((e) => e.target === 'viejo')?.style).toEqual(ARCHIVED_EDGE_STYLE);
   });
@@ -77,6 +77,7 @@ describe('layoutOrg', () => {
       style: CONVENCION_EDGE_STYLE,
     });
     expect(boundsOf(layout.nodes)?.y).toBe(arriba?.y);
+    expect(layout.cimaId).toBe(CONVENCION_ID);
   });
 
   it('without a Convención there is no box and no line above the root', () => {
@@ -84,10 +85,11 @@ describe('layoutOrg', () => {
 
     expect(layout.nodes.map((n) => n.id)).not.toContain(CONVENCION_ID);
     expect(layout.edges.some((e) => e.target === 'raiz')).toBe(false);
+    expect(layout.cimaId).toBe('raiz');
   });
 
   it('puts children below their parent and the root at the top', () => {
-    const layout = layoutOrg(org, new Set(['raiz', 'a']), false);
+    const layout = layoutOrg(org, new Set(['raiz', 'a']), false, null);
     const y = (id: string) => layout.pos.get(id)?.y ?? NaN;
 
     expect(y('raiz')).toBe(0);
@@ -98,7 +100,7 @@ describe('layoutOrg', () => {
 
 describe('boundsOf', () => {
   it('covers every box, from the left edge of the first to the bottom of the lowest', () => {
-    const layout = layoutOrg(org, new Set(['raiz', 'a']), false);
+    const layout = layoutOrg(org, new Set(['raiz', 'a']), false, null);
     const rect = boundsOf(layout.nodes);
     const xs = layout.nodes.map((n) => n.position.x);
 
