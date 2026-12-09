@@ -5,7 +5,11 @@ import { CargosDePersona } from './CargosDePersona';
 
 const LIDER: CargoDePersona = { id: 'a-1', cargo: 'Líder', unidad: 'Jóvenes', unidadId: 'u-jov' };
 const MIEMBRO: CargoDePersona = { id: 'a-2', cargo: 'Miembro', unidad: 'Coro', unidadId: 'u-coro' };
-const LEIDOS = { estado: 'listo' as const, porPersona: new Map([['p-1', [MIEMBRO, LIDER]]]) };
+const LEIDOS = {
+  estado: 'listo' as const,
+  porPersona: new Map([['p-1', [MIEMBRO, LIDER]]]),
+  soloLiderazgo: false,
+};
 
 describe('The Cargos of a Persona in the directory (#99)', () => {
   it('links each Cargo to the Organigrama opened on its Unidad', () => {
@@ -28,6 +32,16 @@ describe('The Cargos of a Persona in the directory (#99)', () => {
       <CargosDePersona cargos={LEIDOS} personaId="p-2" nombre="Luis Mora" />,
     );
     expect(screen.getByText('Sin Cargos')).toBeInTheDocument();
+
+    // Reading the Cargos de liderazgo only, it cannot say she has none at all.
+    rerender(
+      <CargosDePersona
+        cargos={{ ...LEIDOS, soloLiderazgo: true }}
+        personaId="p-2"
+        nombre="Luis Mora"
+      />,
+    );
+    expect(screen.getByText('Sin Cargos de liderazgo')).toBeInTheDocument();
 
     rerender(<CargosDePersona cargos={{ estado: 'cargando' }} personaId="p-1" nombre="Ana" />);
     expect(screen.getByText('Cargando Cargos…')).toBeInTheDocument();

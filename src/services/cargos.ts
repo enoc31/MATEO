@@ -568,32 +568,29 @@ interface CargoConPersona {
 }
 
 /**
- * The active Cargos of the demo, named. A lector who is not a Rol global reads
- * those of leadership only, as the database lets them (#96); null reads all.
+ * The active Cargos of the demo, named: all of them, or only those of
+ * leadership, as the database lets a Usuario who is not a Rol global (#96).
  */
-async function activosDemo(
-  iglesia: IglesiaRef,
-  lector: RoleHolder | null,
-): Promise<CargoConPersona[]> {
+async function activosDemo(iglesia: IglesiaRef, leeTodas: boolean): Promise<CargoConPersona[]> {
   const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
   const org = await organizacionApi.cargar(iglesia);
-  const leeTodas = lector === null || leeTodasLasAsignaciones(lector);
-  return asignaciones.flatMap((a) => {
-    const cargo = catalogo.find((c) => c.id === a.cargoId);
-    if (a.hasta !== null || !(leeTodas || cargo?.liderazgo)) return [];
-    return [
-      {
-        personaId: a.personaId,
-        cargo: {
-          id: a.id,
-          cargo: cargo?.nombre ?? CARGO_SIN_NOMBRE,
-          unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
-          unidadId: a.unidadId,
-        },
-      },
-    ];
-  });
+  const activas = asignaciones.filter((a) => a.hasta === null);
+  return legibles(activas, catalogo, leeTodas).map((a) => ({
+    personaId: a.personaId,
+    cargo: {
+      id: a.id,
+      cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? CARGO_SIN_NOMBRE,
+      unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
+      unidadId: a.unidadId,
+    },
+  }));
 }
+
+/**
+ * Rows a request reads at most: the max_rows of PostgREST (supabase/config.toml,
+ * and the hosted default). A whole Iglesia is read page by page.
+ */
+const FILAS_POR_PAGINA = 1000;
 
 interface FilaHistorial extends FilaAsignacion {
   creado_por: string | null;
@@ -912,7 +909,7 @@ export const cargosApi = {
    */
   async activosDePersona(iglesia: IglesiaRef, personaId: string): Promise<CargoDePersona[]> {
     if (supabaseConfig.isSimulationMode) {
-      const activos = await activosDemo(iglesia, null);
+      const activos = await activosDemo(iglesia, true);
       return ordenadosPorUnidad(
         activos.filter((a) => a.personaId === personaId).map((a) => a.cargo),
       );
@@ -943,21 +940,26 @@ export const cargosApi = {
   ): Promise<Map<string, CargoDePersona[]>> {
     let activos: CargoConPersona[];
     if (supabaseConfig.isSimulationMode) {
-      activos = await activosDemo(iglesia, lector);
+      activos = await activosDemo(iglesia, leeTodasLasAsignaciones(lector));
     } else {
       // The database lets each Usuario read the Cargos they may.
-      const { data, error } = await supabase
-        .from('asignaciones_cargo')
-        .select(CARGO_DE_PERSONA_COLUMNAS)
-        .eq('ong_id', iglesia.id)
-        .is('hasta', null);
-      if (error) {
-        throw new Error('No se pudieron leer los Cargos de las Personas.', { cause: error });
+      const filas: FilaCargoDePersona[] = [];
+      for (let desde = 0; ; desde += FILAS_POR_PAGINA) {
+        const { data, error } = await supabase
+          .from('asignaciones_cargo')
+          .select(CARGO_DE_PERSONA_COLUMNAS)
+          .eq('ong_id', iglesia.id)
+          .is('hasta', null)
+          .order('id')
+          .range(desde, desde + FILAS_POR_PAGINA - 1);
+        if (error) {
+          throw new Error('No se pudieron leer los Cargos de las Personas.', { cause: error });
+        }
+        const pagina = (data ?? []) as unknown as FilaCargoDePersona[];
+        filas.push(...pagina);
+        if (pagina.length < FILAS_POR_PAGINA) break;
       }
-      activos = ((data ?? []) as unknown as FilaCargoDePersona[]).map((f) => ({
-        personaId: f.persona_id,
-        cargo: deFilaCargoDePersona(f),
-      }));
+      activos = filas.map((f) => ({ personaId: f.persona_id, cargo: deFilaCargoDePersona(f) }));
     }
     const porPersona = new Map<string, CargoDePersona[]>();
     for (const { personaId, cargo } of activos) {

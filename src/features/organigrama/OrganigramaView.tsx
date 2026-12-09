@@ -207,6 +207,16 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
   const selectUnit = (id: string) => enfocarEn(org, id);
 
+  const cerrarDetalle = () => {
+    // The detail opened from an address had no opener: the focus goes to its box.
+    if (detalle && detalle === entrada) {
+      canvasRef.current
+        ?.querySelector<HTMLElement>(`[data-unidad-id="${detalle}"] .org-box-main`)
+        ?.focus({ preventScroll: true });
+    }
+    setDetalle(null);
+  };
+
   const cargosDeIglesia = cargos?.datos ?? null;
   const cargosElegidos =
     personaElegida && cargosDeIglesia ? cargosDeIglesia.cargosDePersona(personaElegida) : [];
@@ -415,7 +425,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
           cargos={cargos}
           editor={editorQueExpande}
           mostrarArchivadas={showArchived}
-          onClose={() => setDetalle(null)}
+          onClose={cerrarDetalle}
           onOpen={(id, actual = org) => enfocarEn(actual, id)}
         />
       )}

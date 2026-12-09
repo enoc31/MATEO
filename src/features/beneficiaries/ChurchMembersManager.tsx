@@ -1576,6 +1576,11 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
+      {cargosDelDirectorio?.estado === 'listo' && cargosDelDirectorio.soloLiderazgo && (
+        <p className="cargos-persona-nota cargos-persona-alcance">
+          Por ahora ves solo los Cargos de liderazgo de cada Persona.
+        </p>
+      )}
       {cargosDelDirectorio?.estado === 'error' && (
         <p className="cargos-persona-aviso" role="status">
           No pudimos leer los Cargos de las Personas. El directorio se muestra sin ellos; recarga la

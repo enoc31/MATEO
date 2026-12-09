@@ -703,7 +703,7 @@ describe('Cargos with Supabase', () => {
       cargo: { nombre: cargo },
       unidad: { nombre: unidad },
     });
-    const is = vi.fn().mockResolvedValue({
+    const range = vi.fn().mockResolvedValue({
       data: [
         fila('a-1', 'p-luis', 'Jóvenes', 'Miembro'),
         fila('a-2', 'p-ana', 'Damas', 'Líder'),
@@ -711,6 +711,8 @@ describe('Cargos with Supabase', () => {
       ],
       error: null,
     });
+    const order = vi.fn().mockReturnValue({ range });
+    const is = vi.fn().mockReturnValue({ order });
     const porIglesia = vi.fn().mockReturnValue({ is });
     supabase.from.mockReturnValue({ select: () => ({ eq: porIglesia }) });
 
@@ -726,11 +728,42 @@ describe('Cargos with Supabase', () => {
     expect(porPersona.has('p-nadie')).toBe(false);
     expect(porIglesia).toHaveBeenCalledWith('ong_id', IGLESIA.id);
     expect(is).toHaveBeenCalledWith('hasta', null);
+    expect(order).toHaveBeenCalledWith('id');
+    expect(range).toHaveBeenCalledTimes(1);
+    expect(range).toHaveBeenCalledWith(0, 999);
+  });
+
+  it('reads a large Iglesia page by page, so no Cargo is cut off', async () => {
+    const pagina = (desde: number, cuantas: number) =>
+      Array.from({ length: cuantas }, (_, i) => ({
+        id: `a-${desde + i}`,
+        persona_id: `p-${desde + i}`,
+        unidad_id: 'u-coro',
+        cargo: { nombre: 'Miembro' },
+        unidad: { nombre: 'Coro' },
+      }));
+    const range = vi
+      .fn()
+      .mockResolvedValueOnce({ data: pagina(0, 1000), error: null })
+      .mockResolvedValueOnce({ data: pagina(1000, 2), error: null });
+    supabase.from.mockReturnValue({
+      select: () => ({ eq: () => ({ is: () => ({ order: () => ({ range }) }) }) }),
+    });
+
+    const porPersona = await cargosApi.activosPorPersona(IGLESIA, SECRETARIO);
+
+    expect(porPersona.size).toBe(1002);
+    expect(range.mock.calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
   });
 
   it('says so when the Cargos of the Personas cannot be read', async () => {
-    const is = vi.fn().mockResolvedValue({ data: null, error: { message: 'timeout' } });
-    supabase.from.mockReturnValue({ select: () => ({ eq: () => ({ is }) }) });
+    const range = vi.fn().mockResolvedValue({ data: null, error: { message: 'timeout' } });
+    supabase.from.mockReturnValue({
+      select: () => ({ eq: () => ({ is: () => ({ order: () => ({ range }) }) }) }),
+    });
 
     await expect(cargosApi.activosPorPersona(IGLESIA, SECRETARIO)).rejects.toThrow(
       'No se pudieron leer los Cargos de las Personas.',

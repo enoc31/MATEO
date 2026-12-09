@@ -10,10 +10,10 @@
 }
 
 .cargos-persona-enlace {
-  /* A 24 px target at least, and a wider one through its padding, inside a dense table. */
+  /* A 44 px touch target; the desktop table keeps them denser (MembersDataTable.css). */
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: 44px;
   padding: 0.1rem 0;
   color: var(--primary);
   font-size: 0.8rem;
@@ -30,8 +30,33 @@
 
 .cargos-persona-nota {
   margin: 0;
-  color: #64748b; /* 4.5:1 on white */
+  color: #475569; /* 4.5:1 also on a selected row */
   font-size: 0.8rem;
+}
+
+/* Over the directory: what a Usuario who is not a Rol global reads. */
+.cargos-persona-alcance {
+  margin-bottom: 0.75rem;
+}
+
+/* The «Cargos» section of the ficha. */
+.cargos-persona-ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.cargos-persona-ficha h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--neutral-dark);
 }
 
 /* Under the badges of a card of the directory. */

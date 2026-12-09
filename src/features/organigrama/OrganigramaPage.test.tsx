@@ -1278,8 +1278,12 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     inOrganization('ekklesia', ['secretario']);
     render(<OrganigramaPage search="?unidad=demo-u-adolescentes" />);
 
-    expect(await screen.findByRole('dialog', { name: 'Adolescentes' })).toBeInTheDocument();
-    expect(await findBox('Adolescentes')).toHaveAttribute('aria-pressed', 'true');
+    const detalle = await screen.findByRole('dialog', { name: 'Adolescentes' });
+    const caja = await findBox('Adolescentes');
+    expect(caja).toHaveAttribute('aria-pressed', 'true');
+    // Nothing opened it on the page: closing it leaves the focus on its box.
+    await cerrar(detalle);
+    expect(caja).toHaveFocus();
   });
 
   it('opens as usual when the Unidad of the address is not there', async () => {

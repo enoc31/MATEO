@@ -562,3 +562,8 @@
 .mdt-cargos {
   min-width: 14rem;
 }
+
+/* Denser links in the desktop table: 28 px each, stacked. */
+.mdt-cargos .cargos-persona-enlace {
+  min-height: 28px;
+}

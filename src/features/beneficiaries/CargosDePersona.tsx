@@ -20,7 +20,14 @@ export const CargosDePersona: React.FC<{
     return <span className="cargos-persona-nota">Cargos no disponibles</span>;
   }
   const suyos = cargos.porPersona.get(personaId) ?? [];
-  if (suyos.length === 0) return <span className="cargos-persona-nota">Sin Cargos</span>;
+  if (suyos.length === 0) {
+    // A Usuario who reads the Cargos de liderazgo only cannot tell that she has none.
+    return (
+      <span className="cargos-persona-nota">
+        {cargos.soloLiderazgo ? 'Sin Cargos de liderazgo' : 'Sin Cargos'}
+      </span>
+    );
+  }
   return (
     <ul className="cargos-persona" aria-label={`Cargos de ${nombre}`}>
       {suyos.map((c) => (

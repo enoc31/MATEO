@@ -31,7 +31,10 @@ describe('The Cargos of the directory (#99)', () => {
 
     rerender({ iglesia: IGLESIA, directorio: DIRECTORIO });
     expect(result.current).toEqual({ estado: 'cargando' });
-    await waitFor(() => expect(result.current).toEqual({ estado: 'listo', porPersona }));
+    // A Pastor reads the Cargos de liderazgo only, until the Alcance (#102).
+    await waitFor(() =>
+      expect(result.current).toEqual({ estado: 'listo', porPersona, soloLiderazgo: true }),
+    );
     expect(activos).toHaveBeenCalledWith(IGLESIA, { roles: ['pastor'] });
 
     // The same Iglesia in a new object reads nothing again; a reloaded directory does.
@@ -39,7 +42,7 @@ describe('The Cargos of the directory (#99)', () => {
     expect(activos).toHaveBeenCalledTimes(1);
     rerender({ iglesia: IGLESIA, directorio: [] });
     // What was read stays on screen meanwhile.
-    expect(result.current).toEqual({ estado: 'listo', porPersona });
+    expect(result.current).toEqual({ estado: 'listo', porPersona, soloLiderazgo: true });
     await waitFor(() => expect(activos).toHaveBeenCalledTimes(2));
   });
 

@@ -660,7 +660,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 />
               )}
               {cargos && (
-                <section className="condicion-panel" aria-labelledby={cargosTituloId}>
+                <section className="cargos-persona-ficha" aria-labelledby={cargosTituloId}>
                   <h3 id={cargosTituloId}>Cargos</h3>
                   <CargosDePersona
                     cargos={cargos}
@@ -668,6 +668,9 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     nombre={`${activeMember.nombre} ${activeMember.apellido}`}
                   />
                   <p className="cargos-persona-nota">
+                    {cargos.estado === 'listo' && cargos.soloLiderazgo
+                      ? 'Por ahora ves solo los Cargos de liderazgo. '
+                      : ''}
                     Se asignan y terminan en «Estructura y Ministerios».
                   </p>
                 </section>
