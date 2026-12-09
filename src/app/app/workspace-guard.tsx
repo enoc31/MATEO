@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { isSimulationMode } from '../../services/api';
 import { EmailUnverified } from '../../features/auth/EmailUnverified';
 import { PendingApproval } from '../../App';
-import { hasRole } from '../../utils/rolePermissions';
+import { ADMIN_ROLES, hasAnyRole, hasRole } from '../../utils/rolePermissions';
 
 export default function WorkspaceGuard({ children }: { children: ReactNode }) {
   const { profile, user, loading, logout, refreshProfile, authError, isPasswordRecovery } =
@@ -46,11 +46,7 @@ export default function WorkspaceGuard({ children }: { children: ReactNode }) {
       </div>
     );
   if (unverified) return <EmailUnverified email={user.email} logout={logout} />;
-  if (
-    profile.aprobado === false &&
-    !hasRole(profile, 'administrador') &&
-    !hasRole(profile, 'admin_iglesia')
-  ) {
+  if (profile.aprobado === false && !hasAnyRole(profile, ADMIN_ROLES)) {
     return <PendingApproval logout={logout} refreshProfile={refreshProfile} userId={user?.id} />;
   }
   return <>{children}</>;

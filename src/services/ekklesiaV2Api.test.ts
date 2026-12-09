@@ -140,8 +140,10 @@ describe('ekklesiaV2Api', () => {
         orden_pago_id: emitRes.orden_pago.id,
         observacion: 'Aprobado por admin',
       },
-      { ongId: 'ong-sim', userId: 'u-adm', roles: ['admin_iglesia'] },
+      { ongId: 'ong-sim', userId: 'u-adm', roles: ['secretario', 'admin_iglesia'] },
     );
+    // The signature records the role that signs, not the Usuario's first role.
+    expect(signRes.firma.rol_firmante).toBe('admin_iglesia');
     expect(signRes.orden_pago.estado).toBe('emitida');
     expect(signRes.orden_pago.firmas_completadas).toBe(2);
 

@@ -14,7 +14,7 @@ import { LandingPage } from './features/landing/LandingPage';
 import { supabase } from './supabaseClient';
 import { isSimulationMode } from './services/api';
 import { SkeletonPageLoader } from './components/SkeletonPageLoader';
-import { hasAnyRole, hasRole } from './utils/rolePermissions';
+import { ADMIN_ROLES, hasAnyRole, hasRole } from './utils/rolePermissions';
 
 // Lazy loaded features
 const Dashboard = lazy(() =>
@@ -251,11 +251,7 @@ const MainAppContent: React.FC = () => {
   }
 
   // Si está logueado pero no ha sido aprobado por un administrador
-  if (
-    profile.aprobado === false &&
-    !hasRole(profile, 'administrador') &&
-    !hasRole(profile, 'admin_iglesia')
-  ) {
+  if (profile.aprobado === false && !hasAnyRole(profile, ADMIN_ROLES)) {
     return <PendingApproval logout={logout} refreshProfile={refreshProfile} userId={user?.id} />;
   }
 

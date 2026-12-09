@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IngresosGastosCards } from '../../components/ekklesiaDashboard/IngresosGastosCards';
+import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
 import {
-  actorRoleHolder,
-  ekklesiaV2Api,
-  type EkklesiaV2ActorContext,
-} from '../../services/ekklesiaV2Api';
-import { isMinistryLeaderOnly } from '../../utils/rolePermissions';
+  EKKLESIA_FINANCE_VIEW_ROLES,
+  isMinistryLeaderOnly,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
 
 export const IngresosGastosDashboardPage: React.FC = () => {
@@ -30,7 +30,11 @@ export const IngresosGastosDashboardContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const actorOngId = actor?.ongId;
-  const isLeader = isMinistryLeaderOnly(actorRoleHolder(actor));
+  // A Líder de ministerio whose other roles don't open the finance screens.
+  const isLeader = isMinistryLeaderOnly(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_FINANCE_VIEW_ROLES,
+  );
 
   const [periodo, setPeriodo] = useState<DashboardPeriodo>('mes_actual');
   const [data, setData] = useState<EkklesiaV2DashboardData | null>(null);

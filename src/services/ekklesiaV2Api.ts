@@ -1,7 +1,14 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import { getAuthenticated, postAuthenticated } from './bffClient';
-import { ADMIN_ROLES, EKKLESIA_EXPENSE_MANAGE_ROLES, hasAnyRole } from '../utils/rolePermissions';
+import {
+  ADVANCE_RETURN_ROLES,
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  EKKLESIA_SIGNER_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+  type RoleHolder,
+} from '../utils/rolePermissions';
 import {
   calculatePartidaBudgetImpact,
   computeV2AmountUsd,
@@ -63,11 +70,15 @@ export interface EkklesiaV2ActorContext {
   nombre?: string | null;
 }
 
-/** The actor's Roles de sistema for permission checks: Tesorero when none are given. */
-export function actorRoleHolder(actor: { roles?: readonly string[] | null } | null | undefined): {
-  roles: readonly string[];
-} {
-  return { roles: actor?.roles?.length ? actor.roles : ['tesorero'] };
+/** The actor's Roles de sistema for the simulated checks: Tesorero when none are given. */
+function simulatedRoles(actor: EkklesiaV2ActorContext): RoleHolder {
+  return rolesOrDefault(actor.roles, 'tesorero');
+}
+
+/** The role recorded for a simulated signature: the first of the actor's roles that signs. */
+function simulatedSignerRole(actor: EkklesiaV2ActorContext, fallback: string): string {
+  const signers: readonly string[] = EKKLESIA_SIGNER_ROLES;
+  return actor.roles?.find((role) => signers.includes(role)) ?? fallback;
 }
 
 export interface DirectExpenseV2Response {
@@ -674,7 +685,7 @@ export const ekklesiaV2Api = {
       orden_pago_id: opId,
       firmante_id: actor.userId || 'sim-user',
       firmante_nombre: actor.nombre || 'Usuario Ekklesia',
-      rol_firmante: actor.roles?.[0] || 'tesorero',
+      rol_firmante: simulatedSignerRole(actor, 'tesorero'),
       numero_firma: 1,
       observacion: 'Registro directo',
       firmado_at: now,
@@ -880,7 +891,7 @@ export const ekklesiaV2Api = {
       orden_pago_id: opId,
       firmante_id: actor.userId || 'sim-tesorero',
       firmante_nombre: actor.nombre || 'Tesorería',
-      rol_firmante: actor.roles?.[0] || 'tesorero',
+      rol_firmante: simulatedSignerRole(actor, 'tesorero'),
       numero_firma: 1,
       observacion: 'Emisión de OP desde solicitud',
       firmado_at: now,
@@ -1009,7 +1020,7 @@ export const ekklesiaV2Api = {
       orden_pago_id: op.id,
       firmante_id: actor.userId || 'sim-firmante',
       firmante_nombre: actor.nombre || 'Firmante Autorizado',
-      rol_firmante: actor.roles?.[0] || 'pastor',
+      rol_firmante: simulatedSignerRole(actor, 'pastor'),
       numero_firma: numeroFirma,
       observacion: cmd.observacion,
       firmado_at: now,
@@ -1476,7 +1487,7 @@ export const ekklesiaV2Api = {
       );
     }
 
-    if (!hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
+    if (!hasAnyRole(simulatedRoles(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
       throw new Error('Solo el Tesorero o Administrador puede ejecutar pagos.');
     }
 
@@ -1662,7 +1673,7 @@ export const ekklesiaV2Api = {
       );
     }
 
-    if (!hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
+    if (!hasAnyRole(simulatedRoles(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
       throw new Error('Solo el Tesorero o Administrador puede reversar pagos.');
     }
 
@@ -1748,7 +1759,7 @@ export const ekklesiaV2Api = {
       );
     }
 
-    if (!hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
+    if (!hasAnyRole(simulatedRoles(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
       throw new Error('Solo el Tesorero o Administrador puede registrar anticipos.');
     }
 
@@ -1841,7 +1852,7 @@ export const ekklesiaV2Api = {
       );
     }
 
-    if (!hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
+    if (!hasAnyRole(simulatedRoles(actor), EKKLESIA_EXPENSE_MANAGE_ROLES)) {
       throw new Error('Solo el Tesorero o Administrador puede aplicar anticipos.');
     }
 
@@ -1977,7 +1988,7 @@ export const ekklesiaV2Api = {
       );
     }
 
-    if (!hasAnyRole(actorRoleHolder(actor), [...ADMIN_ROLES, 'super_admin'])) {
+    if (!hasAnyRole(simulatedRoles(actor), ADVANCE_RETURN_ROLES)) {
       throw new Error('Solo el Administrador puede devolver el saldo de un anticipo.');
     }
 

@@ -1,16 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
   ADMIN_ROLES,
+  EKKLESIA_FINANCE_VIEW_ROLES,
   FINANCE_VIEW_ROLES,
   formatCategoriaAporte,
   generateConfirmationCode,
   getRoleLabel,
   hasAnyRole,
-  hasOnlyRoles,
   hasRole,
   isMinistryLeaderOnly,
   maskPersonName,
   resolveUserRoles,
+  rolesOrDefault,
   slugifyCategoriaAporte,
 } from './rolePermissions';
 
@@ -48,7 +49,7 @@ describe('hasAnyRole: does this Usuario hold any of these Roles de sistema?', ()
     );
   });
 
-  it('is false when there is no Usuario profile yet', () => {
+  it('is false when there is no Usuario yet', () => {
     expect(hasAnyRole(null, ADMIN_ROLES)).toBe(false);
     expect(hasAnyRole(undefined, ADMIN_ROLES)).toBe(false);
   });
@@ -61,20 +62,19 @@ describe('hasRole: does this Usuario hold this Rol de sistema?', () => {
     expect(hasRole(secretarioYLider, 'tesorero')).toBe(false);
   });
 
-  it('is false when there is no Usuario profile yet', () => {
+  it('is false when there is no Usuario yet', () => {
     expect(hasRole(null, 'super_admin')).toBe(false);
   });
 });
 
-describe("hasOnlyRoles: are all of this Usuario's roles among these?", () => {
-  it('is true only when no role of the Usuario is outside the list', () => {
-    expect(hasOnlyRoles({ roles: ['coordinador'] }, ['coordinador', 'auxiliar_campo'])).toBe(true);
-    expect(hasOnlyRoles({ roles: ['coordinador', 'director'] }, ['coordinador'])).toBe(false);
-  });
-
-  it('is false when there is no Usuario profile or no role', () => {
-    expect(hasOnlyRoles(null, ['auditor'])).toBe(false);
-    expect(hasOnlyRoles({ roles: [] }, ['auditor'])).toBe(false);
+describe('rolesOrDefault: the roles of an actor, or a fallback role', () => {
+  it('keeps the given roles and falls back only when there are none', () => {
+    expect(rolesOrDefault(['pastor', 'lider_ministerio'], 'tesorero').roles).toEqual([
+      'pastor',
+      'lider_ministerio',
+    ]);
+    expect(rolesOrDefault([], 'tesorero').roles).toEqual(['tesorero']);
+    expect(rolesOrDefault(null, 'tesorero').roles).toEqual(['tesorero']);
   });
 });
 
@@ -88,6 +88,18 @@ describe('isMinistryLeaderOnly: does this Usuario act as a Líder de ministerio?
     expect(isMinistryLeaderOnly({ roles: ['lider_ministerio', 'tesorero'] })).toBe(false);
     expect(isMinistryLeaderOnly({ roles: ['pastor'] })).toBe(false);
     expect(isMinistryLeaderOnly(null)).toBe(false);
+  });
+
+  it('on finance screens, any role that sees them lifts the Líder view', () => {
+    const pastorYLider = { roles: ['pastor', 'lider_ministerio'] };
+    expect(isMinistryLeaderOnly(pastorYLider)).toBe(true);
+    expect(isMinistryLeaderOnly(pastorYLider, EKKLESIA_FINANCE_VIEW_ROLES)).toBe(false);
+    expect(
+      isMinistryLeaderOnly(
+        { roles: ['secretario', 'lider_ministerio'] },
+        EKKLESIA_FINANCE_VIEW_ROLES,
+      ),
+    ).toBe(true);
   });
 });
 

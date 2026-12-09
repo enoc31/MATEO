@@ -18,15 +18,12 @@ import {
   type EkklesiaV2Overview,
   type TipoDocumentoSoporte,
 } from '../../services/ekklesiaV2Types';
-import {
-  actorRoleHolder,
-  ekklesiaV2Api,
-  type EkklesiaV2ActorContext,
-} from '../../services/ekklesiaV2Api';
+import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
 import {
   EKKLESIA_EXPENSE_MANAGE_ROLES,
   hasAnyRole,
   isMinistryLeaderOnly,
+  rolesOrDefault,
 } from '../../utils/rolePermissions';
 import { formatUsd, formatVes } from '../../utils/formatters';
 
@@ -71,7 +68,7 @@ export const EkklesiaRegisterExpenseContent: React.FC<{
     () => corregirGastoIdProp || (search ? new URLSearchParams(search).get('corregir') : null),
     [corregirGastoIdProp, search],
   );
-  const actorRoles = actorRoleHolder(actor);
+  const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
   const actorOngId = actor?.ongId;
   const isLeader = isMinistryLeaderOnly(actorRoles);
   const canPayNow = hasAnyRole(actorRoles, EKKLESIA_EXPENSE_MANAGE_ROLES);

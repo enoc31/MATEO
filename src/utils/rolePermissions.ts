@@ -102,6 +102,24 @@ export const MEMBER_MANAGE_ROLES = [
   'auxiliar_campo',
 ] as const;
 
+/** Roles that see the Ekklesia finance screens beyond a Líder de ministerio's own expenses. */
+export const EKKLESIA_FINANCE_VIEW_ROLES = [...FINANCE_VIEW_ROLES, 'super_admin'] as const;
+
+/** Roles that see every requisition; requesting roles only see their own. */
+export const REQUISITION_FULL_VIEW_ROLES = EXPENSE_APPROVE_ROLES;
+
+/** Roles that return the unspent balance of an advance: only the Administrador. */
+export const ADVANCE_RETURN_ROLES = [...ADMIN_ROLES, 'super_admin'] as const;
+
+/** Roles that sign Ekklesia expenses, in the order a signer's role is recorded. */
+export const EKKLESIA_SIGNER_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'super_admin',
+] as const;
+
 export const MEMBER_FINANCE_VIEW_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -152,24 +170,27 @@ export function hasAnyRole(
 }
 
 /**
- * True when every role of the Usuario is one of these: for views that narrow what
- * a role sees, which apply only if no other role of the Usuario sees more.
+ * The given Roles de sistema, or the fallback role when none are known. Ekklesia
+ * screens and the simulation treat an actor without roles as a Tesorero.
  */
-export function hasOnlyRoles(
-  holder: RoleHolder | null | undefined,
-  narrowed: Iterable<string>,
-): boolean {
-  if (!holder || holder.roles.length === 0) return false;
-  const allowed = new Set(narrowed);
-  return holder.roles.every((role) => allowed.has(role));
+export function rolesOrDefault(
+  roles: readonly string[] | null | undefined,
+  fallback: string,
+): RoleHolder {
+  return { roles: roles?.length ? roles : [fallback] };
 }
 
 /**
- * A Líder de ministerio with no broader role: their expenses wait for approval.
- * A Usuario who is also Administrador or Tesorero acts with that role (ADR 0005).
+ * A Líder de ministerio with none of the broader roles: they get the Líder's
+ * narrowed view or path (ADR 0005: capabilities add up). By default the broader
+ * roles are those that manage expenses, so a Líder who is also Tesorero registers
+ * and posts expenses as Tesorero. Screens pass the roles that see more there.
  */
-export function isMinistryLeaderOnly(holder: RoleHolder | null | undefined): boolean {
-  return hasRole(holder, 'lider_ministerio') && !hasAnyRole(holder, EKKLESIA_EXPENSE_MANAGE_ROLES);
+export function isMinistryLeaderOnly(
+  holder: RoleHolder | null | undefined,
+  broaderRoles: Iterable<string> = EKKLESIA_EXPENSE_MANAGE_ROLES,
+): boolean {
+  return hasRole(holder, 'lider_ministerio') && !hasAnyRole(holder, broaderRoles);
 }
 
 export interface RoleOption {

@@ -5,6 +5,7 @@ import {
   EKKLESIA_EXPENSE_MANAGE_ROLES,
   hasAnyRole,
   isMinistryLeaderOnly,
+  rolesOrDefault,
 } from '../utils/rolePermissions';
 import {
   buildExpenseJournalPreview,
@@ -1142,7 +1143,7 @@ export const ekklesiaExpensesApi = {
     }
 
     const ongId = actor?.ongId || DEFAULT_SIM_ONG;
-    const holder = { roles: actor?.roles?.length ? actor.roles : ['tesorero'] };
+    const holder = rolesOrDefault(actor?.roles, 'tesorero');
     const userId = actor?.userId || 'sim-user';
     const cuentas = ensureSimSeeded(ongId);
     const cuentaGasto = cuentas.find((c) => c.id === cmd.cuenta_gasto_id && c.activa);

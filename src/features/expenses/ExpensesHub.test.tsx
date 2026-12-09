@@ -35,6 +35,21 @@ describe('ExpensesHub v2', () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the whole hub to a Líder de ministerio who is also Pastor, with both roles' actions", async () => {
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-pas-lid', roles: ['pastor', 'lider_ministerio'], ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Registrar solicitud/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar gasto/i })).not.toBeInTheDocument();
+  });
+
   it('shows only own solicitudes and Registrar solicitud button for lider_ministerio', async () => {
     const overview = await ekklesiaV2Api.getOverview('ong-sim');
     const tipo = overview.tipos_gasto[0];

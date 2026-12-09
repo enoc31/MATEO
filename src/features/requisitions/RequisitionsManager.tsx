@@ -7,7 +7,12 @@ import { RequisitionForm } from './RequisitionForm';
 import { RequisitionDetailsModal } from './RequisitionDetailsModal';
 import { InternalControlModal } from '../../components/InternalControlModal';
 import { ProcessFlowchart } from '../../components/ProcessFlowchart';
-import { hasAnyRole, hasOnlyRoles, hasRole } from '../../utils/rolePermissions';
+import {
+  EXPENSE_APPROVE_ROLES,
+  hasAnyRole,
+  hasRole,
+  REQUISITION_FULL_VIEW_ROLES,
+} from '../../utils/rolePermissions';
 
 export const RequisitionsManager: React.FC = () => {
   const { profile } = useAuth();
@@ -37,23 +42,13 @@ export const RequisitionsManager: React.FC = () => {
 
   if (!profile) return null;
 
-  const isAuditorOrAdmin = hasAnyRole(profile, [
-    'administrador',
-    'admin_iglesia',
-    'tesorero',
-    'pastor',
-    'director',
-  ]);
+  const isAuditorOrAdmin = hasAnyRole(profile, EXPENSE_APPROVE_ROLES);
 
   // Coordinadores, líderes de ministerio y auxiliares de campo solo ven las suyas,
   // salvo que otro de sus roles vea todas
-  const myRequisitions = hasOnlyRoles(profile, [
-    'coordinador',
-    'lider_ministerio',
-    'auxiliar_campo',
-  ])
-    ? requisitions.filter((r) => r.solicitante_id === profile.id)
-    : requisitions;
+  const myRequisitions = hasAnyRole(profile, REQUISITION_FULL_VIEW_ROLES)
+    ? requisitions
+    : requisitions.filter((r) => r.solicitante_id === profile.id);
 
   const filteredList = myRequisitions.filter((r) => {
     if (filter === 'pendientes') return r.estado.startsWith('pendiente');

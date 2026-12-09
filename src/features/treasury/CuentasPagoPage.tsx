@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Landmark, Plus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
-  actorRoleHolder,
   ekklesiaV2Api,
   type EkklesiaV2ActorContext,
   type PlanCuentaActivoItem,
 } from '../../services/ekklesiaV2Api';
-import { EKKLESIA_EXPENSE_MANAGE_ROLES, hasAnyRole } from '../../utils/rolePermissions';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import type {
   CuentaPagoEkklesia,
   CuentaPagoTipo,
@@ -35,7 +38,10 @@ export const CuentasPagoContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const ongId = actor?.ongId || 'sim-ekklesia-ong';
-  const canManage = hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES);
+  const canManage = hasAnyRole(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_EXPENSE_MANAGE_ROLES,
+  );
 
   const [cuentas, setCuentas] = useState<CuentaPagoEkklesia[]>([]);
   const [planCuentas, setPlanCuentas] = useState<PlanCuentaActivoItem[]>([]);

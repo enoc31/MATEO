@@ -21,8 +21,12 @@ import type {
 } from '../../services/ekklesiaAccountingTypes';
 import type { PartidaEkklesia, PresupuestoPartidaV2 } from '../../services/ekklesiaV2Types';
 import { ekklesiaExpensesApi, type EkklesiaActorContext } from '../../services/ekklesiaExpensesApi';
-import { actorRoleHolder, ekklesiaV2Api } from '../../services/ekklesiaV2Api';
-import { EKKLESIA_EXPENSE_MANAGE_ROLES, hasAnyRole } from '../../utils/rolePermissions';
+import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import { ChartOfAccountsTab } from './ChartOfAccountsTab';
 import { EkklesiaBudgetsTab, type SavePresupuestoPartidaCommand } from './EkklesiaBudgetsTab';
 import { JournalLedgerTab } from './JournalLedgerTab';
@@ -58,7 +62,10 @@ export const AccountingHubContent: React.FC<{
 }> = ({ navigate, actor, tipoOrganizacion }) => {
   const isEkklesia = tipoOrganizacion === 'ekklesia';
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
-  const canManage = hasAnyRole(actorRoleHolder(actor), EKKLESIA_EXPENSE_MANAGE_ROLES);
+  const canManage = hasAnyRole(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_EXPENSE_MANAGE_ROLES,
+  );
 
   const [activeTab, setActiveTab] = useState<AccountingTab>('libro_diario');
   const [loading, setLoading] = useState(true);
