@@ -122,14 +122,30 @@ export function terminarCargosDePersonaDemo(
   personaId: string,
   autor: string,
 ): void {
+  terminarCargosDemo(iglesiaId, (a) => a.personaId === personaId, autor);
+}
+
+/**
+ * An archived Unidad keeps none of its Cargos: they end today, with whoever
+ * archived it as the author (#97), as the database does.
+ */
+export function terminarCargosDeUnidadDemo(
+  iglesiaId: string,
+  unidadId: string,
+  autor: string,
+): void {
+  terminarCargosDemo(iglesiaId, (a) => a.unidadId === unidadId, autor);
+}
+
+function terminarCargosDemo(
+  iglesiaId: string,
+  terminan: (a: AsignacionConAutores) => boolean,
+  autor: string,
+): void {
   const guardados = leerCargosDemo(iglesiaId);
-  if (!guardados.asignaciones.some((a) => a.personaId === personaId && a.hasta === null)) return;
+  if (!guardados.asignaciones.some((a) => terminan(a) && a.hasta === null)) return;
   guardarCargosDemo(iglesiaId, {
     ...guardados,
-    asignaciones: conCargosTerminados(
-      guardados.asignaciones,
-      (a) => a.personaId === personaId,
-      autor,
-    ),
+    asignaciones: conCargosTerminados(guardados.asignaciones, terminan, autor),
   });
 }

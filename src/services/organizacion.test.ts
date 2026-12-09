@@ -15,6 +15,7 @@ import {
   destinosDeMovimiento,
   organizacionApi,
   puedeEditarEstructura,
+  validarArchivo,
   validarMovimiento,
   type TipoUnidad,
   type Unidad,
@@ -544,6 +545,104 @@ describe('Moving a Unidad with Supabase', () => {
     });
     await expect(mover()).rejects.toThrow(
       'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.',
+    );
+  });
+});
+
+describe('Archiving a Unidad in the simulation', () => {
+  beforeEach(() => localStorage.clear());
+
+  const SECRETARIA = { nombre: 'Marta Ruiz', roles: ['secretario'] };
+
+  it('refuses the root, an archived Unidad, one with active sub-Unidades and one it does not know', () => {
+    expect(validarArchivo(ARBOL, 'u-ala')).toBeNull();
+    expect(validarArchivo(ARBOL, 'u-cel')).toBeNull();
+    expect(validarArchivo(ARBOL, 'u-raiz')).toBe('La raíz del Organigrama no se archiva.');
+    expect(validarArchivo(ARBOL, 'u-pro')).toBe('Esa Unidad ya está archivada.');
+    expect(validarArchivo(ARBOL, 'u-jov')).toBe(
+      'No se puede archivar «Jóvenes» mientras tenga sub-Unidades activas: archívalas o muévelas primero.',
+    );
+    expect(validarArchivo(ARBOL, 'no-existe')).toBe(
+      'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
+    );
+  });
+
+  it('archives a Unidad, which then hides unless the archived ones are shown, and keeps it', async () => {
+    const archivada = await organizacionApi.archivar(IGLESIA, ARBOL, 'u-ala', SECRETARIA);
+
+    expect(archivada.unidad('u-ala')?.archivada).toBe(true);
+    expect(ids(archivada.hijos('u-raiz', false))).not.toContain('u-ala');
+    expect(ids(archivada.hijos('u-raiz', true))).toContain('u-ala');
+    const guardada = await organizacionApi.cargar(IGLESIA);
+    expect(guardada.unidad('u-ala')?.archivada).toBe(true);
+  });
+
+  it('a Unidad whose sub-Unidades are all archived is archived', async () => {
+    const sinActivas = crearOrganizacion(
+      ARBOL.unidades.map((u) => (u.id === 'u-cel' ? { ...u, archivada: true } : u)),
+      ARBOL.tipos,
+    );
+    expect(validarArchivo(sinActivas, 'u-ado')).toBeNull();
+  });
+
+  it('refuses archiving against the rules, and any archiving to the other Roles de sistema', async () => {
+    await expect(organizacionApi.archivar(IGLESIA, ARBOL, 'u-jov', SECRETARIA)).rejects.toThrow(
+      'mientras tenga sub-Unidades activas',
+    );
+    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor_iglesia']) {
+      await expect(
+        organizacionApi.archivar(IGLESIA, ARBOL, 'u-ala', { nombre: 'Juan', roles: [rol] }),
+      ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
+    }
+  });
+});
+
+describe('Archiving a Unidad with Supabase', () => {
+  beforeEach(() => {
+    config.isSimulationMode = false;
+  });
+
+  afterEach(() => {
+    config.isSimulationMode = true;
+    supabase.rpc.mockReset();
+  });
+
+  const ADMINISTRADORA = { nombre: 'Elena Mora', roles: ['admin_iglesia'] };
+
+  it('archives with the atomic command of the database', async () => {
+    supabase.rpc.mockReturnValue({
+      single: () =>
+        Promise.resolve({
+          data: {
+            id: 'u-ala',
+            nombre: 'Alabanza',
+            tipo_unidad_id: 't-min',
+            unidad_superior_id: 'u-raiz',
+            archivada_at: '2026-12-09T15:00:00Z',
+          },
+          error: null,
+        }),
+    });
+
+    const archivada = await organizacionApi.archivar(IGLESIA, ARBOL, 'u-ala', ADMINISTRADORA);
+
+    expect(supabase.rpc).toHaveBeenCalledWith('archivar_unidad', { p_unidad_id: 'u-ala' });
+    expect(archivada.unidad('u-ala')?.archivada).toBe(true);
+  });
+
+  it('explains an archiving the database refuses', async () => {
+    const mensaje =
+      'No se puede archivar «Alabanza» mientras tenga sub-Unidades activas: archívalas o muévelas primero.';
+    supabase.rpc.mockReturnValue({
+      single: () =>
+        Promise.resolve({
+          data: null,
+          error: { code: '23514', message: mensaje, hint: 'organigrama' },
+        }),
+    });
+
+    await expect(organizacionApi.archivar(IGLESIA, ARBOL, 'u-ala', ADMINISTRADORA)).rejects.toThrow(
+      mensaje,
     );
   });
 });
