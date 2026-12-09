@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
-import { cargosApi, type CargosDeIglesia } from '../../services/cargos';
+import {
+  cargosApi,
+  puedeAsignarCargos,
+  type ActorCargos,
+  type CargosDeIglesia,
+  type PersonaBuscada,
+} from '../../services/cargos';
 import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
   organizacionApi,
@@ -10,6 +16,7 @@ import {
   type IglesiaRef,
   type Organizacion,
 } from '../../services/organizacion';
+import type { EditorDeCargos } from './CargosDeUnidad';
 import { OrganigramaView } from './OrganigramaView';
 import type { EditorOrganigrama } from './UnidadDetalle';
 
@@ -84,6 +91,23 @@ function crearEditor(
   };
 }
 
+/** The commands on the Cargos on screen (#96); each change replaces them. */
+function crearEditorCargos(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  cargos: CargosDeIglesia,
+  actor: ActorCargos,
+  buscarPersonas: (texto: string) => Promise<PersonaBuscada[]>,
+  onCambio: (cargos: CargosDeIglesia) => void,
+): EditorDeCargos {
+  return {
+    asignar: async (nueva) => onCambio(await cargosApi.asignar(iglesia, org, cargos, nueva, actor)),
+    terminar: async (asignacionId) =>
+      onCambio(await cargosApi.terminar(iglesia, cargos, asignacionId, actor)),
+    buscarPersonas,
+  };
+}
+
 /**
  * «Estructura y Ministerios»: the Iglesia's Organigrama (#91). The Administrador
  * and the Secretario also change its structure from the detail of a Unidad (#93).
@@ -127,6 +151,13 @@ export const OrganigramaPage: React.FC = () => {
     [iglesia, roles],
   );
 
+  // Stable, so the search of the form does not start again on every render.
+  const buscarPersonas = useCallback(
+    (texto: string) =>
+      iglesia ? cargosApi.buscarPersonas(iglesia, texto) : Promise.resolve<PersonaBuscada[]>([]),
+    [iglesia],
+  );
+
   useEffect(() => {
     void cargar();
   }, [cargar]);
@@ -164,13 +195,27 @@ export const OrganigramaPage: React.FC = () => {
       ? crearEditor(iglesia, carga.org, profile, (org) => setCarga({ ...carga, org }))
       : null;
 
+  const { cargos } = carga;
+  const editorCargos =
+    profile && cargos && puedeAsignarCargos(profile)
+      ? crearEditorCargos(
+          iglesia,
+          carga.org,
+          cargos,
+          { nombre: profile.nombre_completo, roles: profile.roles },
+          buscarPersonas,
+          (nuevos) =>
+            setCarga((antes) => (antes.estado === 'listo' ? { ...antes, cargos: nuevos } : antes)),
+        )
+      : null;
+
   return (
     <ReactFlowProvider>
       <OrganigramaView
         org={carga.org}
         convencion={carga.convencion}
         avisoConvencion={carga.avisoConvencion}
-        cargos={carga.cargos && { datos: carga.cargos, historial: cargarHistorial }}
+        cargos={cargos && { datos: cargos, historial: cargarHistorial, editor: editorCargos }}
         avisoCargos={carga.avisoCargos}
         editor={editor}
       />

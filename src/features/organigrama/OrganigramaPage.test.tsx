@@ -86,7 +86,7 @@ beforeAll(() => {
 
 function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] = ['pastor']) {
   vi.mocked(AuthContextModule.useAuth).mockReturnValue({
-    profile: { id: 'u-1', rol: roles[0], roles },
+    profile: { id: 'u-1', rol: roles[0], roles, nombre_completo: 'Marta Ruiz' },
     activeOng: { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel', tipo_organizacion },
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
 }
@@ -428,10 +428,13 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
 
     const detalle = await screen.findByRole('dialog', { name: 'Comité Pro-Templo' });
     expect(
-      within(detalle).getByText('Unidad archivada: no admite sub-Unidades nuevas.'),
+      within(detalle).getByText('Unidad archivada: no admite sub-Unidades ni Cargos nuevos.'),
     ).toBeInTheDocument();
     expect(
       within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
     ).not.toBeInTheDocument();
     expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
 
@@ -710,5 +713,164 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
 
     expect(await within(detalle).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
     expect(historial).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(personasDemoIglesia().map((p) => ({ ...p, ong_id: 'iglesia-1' }))),
+    );
+    inOrganization('ekklesia', ['secretario']);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function abrirDetalle(unidad: string) {
+    await openOrganigrama();
+    fireEvent.click(await findBox(unidad));
+    return screen.findByRole('dialog', { name: unidad });
+  }
+
+  async function abrirAsignar(unidad: string) {
+    const detalle = await abrirDetalle(unidad);
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Asignar Cargo' }));
+    return { detalle, form: within(detalle).getByRole('form', { name: 'Asignar Cargo' }) };
+  }
+
+  /** Searches by part of the name and picks the Persona from the results. */
+  async function elegirPersona(form: HTMLElement, texto: string, nombre: string) {
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: texto } });
+    fireEvent.click(await within(form).findByRole('button', { name: new RegExp(`^${nombre}`) }));
+  }
+
+  async function cerrar(detalle: HTMLElement) {
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Cerrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }
+
+  it('gives a Cargo to a Persona of the Iglesia, and the box shows it without reloading', async () => {
+    const { detalle, form } = await abrirAsignar('Ministerio de Damas');
+    expect(within(form).getByLabelText('Persona')).toHaveFocus();
+
+    await elegirPersona(form, 'salazar', 'Pedro Salazar');
+    fireEvent.click(within(form).getByRole('radio', { name: 'Colíder' }));
+    expect(within(form).queryByText(/no Miembro formal/)).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+
+    expect(
+      await within(detalle).findByText('Pedro Salazar ahora es Colíder en Ministerio de Damas.'),
+    ).toBeInTheDocument();
+    expect(await within(detalle).findByText('Pedro Salazar · Colíder')).toBeInTheDocument();
+    expect(within(detalle).getByText('Asignado por Marta Ruiz')).toBeInTheDocument();
+
+    await cerrar(detalle);
+    expect(await findBox('Ministerio de Damas')).toHaveAccessibleDescription(
+      'Líderes: Lucía Fernández, Pedro Salazar. 2 Personas.',
+    );
+  });
+
+  it('warns when a Cargo de liderazgo goes to someone who is not a Miembro formal, and explains the replacement', async () => {
+    const { detalle, form } = await abrirAsignar('Ministerio de Jóvenes');
+
+    await elegirPersona(form, 'torres', 'Javier Torres');
+    expect(
+      within(form).getByText(
+        'Javier Torres ya es Miembro en esta Unidad. Si eliges otro Cargo, ese termina hoy y empieza el nuevo.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('radio', { name: 'Colíder' }));
+    expect(
+      within(form).getByText(
+        'Colíder es un Cargo de liderazgo y Javier Torres es Visitante, no Miembro formal. Puedes asignarlo igual.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+
+    expect(
+      await within(detalle).findByText(
+        'Javier Torres ahora es Colíder en Ministerio de Jóvenes. Su Cargo de Miembro terminó hoy.',
+      ),
+    ).toBeInTheDocument();
+    await cerrar(detalle);
+    expect(await findBox('Ministerio de Jóvenes')).toHaveAccessibleDescription(
+      'Líderes: Andrés Rojas, Carmen Díaz, Javier Torres. 4 Personas.',
+    );
+  });
+
+  it('refuses the Cargo the Persona already has in the Unidad, and asks for what is missing', async () => {
+    const { form } = await abrirAsignar('Ministerio de Jóvenes');
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent('Busca y elige a la Persona.');
+
+    await elegirPersona(form, 'rojas', 'Andrés Rojas');
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent('Elige un Cargo.');
+
+    fireEvent.click(within(form).getByRole('radio', { name: 'Líder' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent(
+      'Andrés Rojas ya es Líder en esta Unidad.',
+    );
+  });
+
+  it('finds nobody Inactivo, and says why a search failed', async () => {
+    const { form } = await abrirAsignar('Ministerio de Jóvenes');
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'paredes' } });
+    expect(
+      await within(form).findByText('Nadie con ese nombre en la Iglesia.'),
+    ).toBeInTheDocument();
+
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(cargosApi, 'buscarPersonas').mockRejectedValue(
+      new Error('No se pudo buscar Personas. Revisa tu conexión.'),
+    );
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'pedro' } });
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'No se pudo buscar Personas. Revisa tu conexión.',
+    );
+  });
+
+  it('ends a Cargo after confirming it, and the history keeps who ended it', async () => {
+    const detalle = await abrirDetalle('Ministerio de Jóvenes');
+
+    fireEvent.click(
+      within(detalle).getByRole('button', { name: 'Terminar el Cargo de Sofía Herrera (Miembro)' }),
+    );
+    const form = within(detalle).getByRole('form', { name: 'Terminar Cargo' });
+    expect(form).toHaveTextContent(
+      'Sofía Herrera deja de ser Miembro en Ministerio de Jóvenes. El Cargo termina hoy y queda en el historial.',
+    );
+    expect(within(form).getByRole('button', { name: 'Terminar Cargo' })).toHaveFocus();
+    fireEvent.click(within(form).getByRole('button', { name: 'Terminar Cargo' }));
+
+    expect(
+      await within(detalle).findByText('El Cargo de Miembro de Sofía Herrera terminó hoy.'),
+    ).toBeInTheDocument();
+    expect(within(detalle).getByRole('region', { name: 'Integrantes (3)' })).not.toHaveTextContent(
+      'Sofía Herrera',
+    );
+    expect(
+      await within(detalle).findByText(
+        'Asignado por Secretaría de la Iglesia · terminado por Marta Ruiz',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('a Pastor neither assigns nor ends Cargos', async () => {
+    inOrganization('ekklesia', ['pastor']);
+    const detalle = await abrirDetalle('Ministerio de Jóvenes');
+
+    expect(
+      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(detalle).queryByRole('button', { name: /^Terminar el Cargo/ }),
+    ).not.toBeInTheDocument();
   });
 });
