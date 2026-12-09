@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Beneficiary } from '../../services/api';
+import { cargosApi } from '../../services/cargos';
 import { condicionApi } from '../../services/condicion';
 import * as AuthContextModule from '../../context/AuthContext';
 import { CondicionPanel } from './CondicionPanel';
@@ -104,5 +105,103 @@ describe('CondicionPanel: the Condición in the Persona’s file', () => {
     expect(screen.queryByLabelText('Nueva Condición')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Guardar Condición' })).not.toBeInTheDocument();
     expect(historial).not.toHaveBeenCalled();
+  });
+});
+
+describe('CondicionPanel: the Cargos that end when a Persona becomes Inactiva', () => {
+  const IGLESIA = {
+    id: 'iglesia-1',
+    nombre: 'Iglesia Bautista Emanuel',
+    tipo_organizacion: 'ekklesia',
+  };
+
+  function signInAt(activeOng: { id: string; nombre: string; tipo_organizacion: string }) {
+    vi.mocked(AuthContextModule.useAuth).mockReturnValue({
+      profile: { id: 'u-1', nombre_completo: 'Ana Secretaria', roles: ['secretario'] },
+      activeOng,
+    } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
+  }
+
+  const elegirInactivo = () =>
+    fireEvent.change(screen.getByLabelText('Nueva Condición'), { target: { value: 'inactivo' } });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    localStorage.setItem('cnbv_beneficiaries', JSON.stringify([persona]));
+  });
+
+  it('says which Cargos end today before saving, and that they ended after', async () => {
+    signInAt(IGLESIA);
+    const activos = vi.spyOn(cargosApi, 'activosDePersona').mockResolvedValue([
+      { id: 'a-2', cargo: 'Diácono', unidad: 'Consejo de Diáconos' },
+      { id: 'a-1', cargo: 'Líder', unidad: 'Ministerio de Jóvenes' },
+    ]);
+    render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+    expect(activos).not.toHaveBeenCalled();
+
+    elegirInactivo();
+    expect(await screen.findByText('Al guardar, terminan hoy sus Cargos:')).toBeInTheDocument();
+    expect(screen.getByText('Diácono en Consejo de Diáconos')).toBeInTheDocument();
+    expect(screen.getByText('Líder en Ministerio de Jóvenes')).toBeInTheDocument();
+    expect(activos).toHaveBeenCalledWith(
+      { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' },
+      'p-1',
+    );
+
+    fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
+      target: { value: 'trasladado' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Condición' }));
+    expect(await screen.findByText(/Sus Cargos activos terminaron hoy\.$/)).toBeInTheDocument();
+  });
+
+  it('says nothing more when the Persona has no Cargos', async () => {
+    signInAt(IGLESIA);
+    vi.spyOn(cargosApi, 'activosDePersona').mockResolvedValue([]);
+    render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+
+    elegirInactivo();
+    expect(screen.getByText('Revisando sus Cargos activos…')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText('Revisando sus Cargos activos…')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/terminan hoy/)).not.toBeInTheDocument();
+  });
+
+  it('warns anyway when the Cargos cannot be read, and still lets save', async () => {
+    signInAt(IGLESIA);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(cargosApi, 'activosDePersona').mockRejectedValue(new Error('Sin conexión.'));
+    render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+
+    elegirInactivo();
+    expect(
+      await screen.findByText(
+        'No pudimos revisar sus Cargos. Si tiene alguno activo, terminará hoy al guardar.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Guardar Condición' })).toBeEnabled();
+  });
+
+  it('reads no Cargos outside an Iglesia, nor for a Persona already Inactiva', () => {
+    const activos = vi.spyOn(cargosApi, 'activosDePersona').mockResolvedValue([]);
+    signInAt({ id: 'ong-1', nombre: 'Fundación', tipo_organizacion: 'ong' });
+    const { unmount } = render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+    elegirInactivo();
+    unmount();
+
+    signInAt(IGLESIA);
+    render(
+      <CondicionPanel
+        persona={{ ...persona, condicion: 'inactivo', motivo_inactividad: 'otro' }}
+        onCambiada={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
+      target: { value: 'trasladado' },
+    });
+
+    expect(activos).not.toHaveBeenCalled();
   });
 });

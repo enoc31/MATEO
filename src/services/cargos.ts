@@ -17,6 +17,7 @@ import { condicionDe, type Condicion } from './condicion';
 import {
   UNIDAD_NO_ENCONTRADA,
   mensajeDeRechazo,
+  organizacionApi,
   type IglesiaRef,
   type Organizacion,
 } from './organizacion';
@@ -73,6 +74,13 @@ export interface PersonaBuscada {
   id: string;
   nombre: string;
   condicion: Condicion;
+}
+
+/** An active Cargo of a Persona, named: what ends today if the Persona becomes Inactiva. */
+export interface CargoDePersona {
+  id: string;
+  cargo: string;
+  unidad: string;
 }
 
 /** A Cargo to give: to whom, where and which. */
@@ -244,6 +252,12 @@ const nombreCompleto = (p: { nombre: string; apellido: string }) =>
 /** How a Persona the Usuario cannot read is named. */
 const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
+/** A Persona's Cargos by Unidad, then by Cargo. */
+const porUnidad = (cargos: CargoDePersona[]) =>
+  cargos.sort(
+    (a, b) => a.unidad.localeCompare(b.unidad, 'es') || a.cargo.localeCompare(b.cargo, 'es'),
+  );
+
 /** The message for a refused write of a Cargo. */
 function mensajeDeEscritura(error: { code?: string; message?: string; hint?: string | null }) {
   return mensajeDeRechazo(error, {
@@ -342,6 +356,12 @@ interface PersonaEmbebida {
 
 interface FilaActiva extends FilaAsignacion {
   persona: PersonaEmbebida | null;
+}
+
+interface FilaCargoDePersona {
+  id: string;
+  cargo: { nombre: string } | null;
+  unidad: { nombre: string } | null;
 }
 
 interface FilaHistorial extends FilaAsignacion {
@@ -604,5 +624,45 @@ export const cargosApi = {
       });
     }
     return (data ?? []) as PersonaBuscada[];
+  },
+
+  /**
+   * The active Cargos of a Persona, with the names of the Cargo and the
+   * Unidad: the Condición form says them before the Persona becomes Inactiva.
+   */
+  async activosDePersona(iglesia: IglesiaRef, personaId: string): Promise<CargoDePersona[]> {
+    if (supabaseConfig.isSimulationMode) {
+      const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
+      const org = await organizacionApi.cargar(iglesia);
+      return porUnidad(
+        asignaciones
+          .filter((a) => a.personaId === personaId && a.hasta === null)
+          .map((a) => ({
+            id: a.id,
+            cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? 'Cargo',
+            unidad: org.unidad(a.unidadId)?.nombre ?? 'Unidad',
+          })),
+      );
+    }
+
+    // The foreign keys carry the Iglesia too, so PostgREST is told which one names each.
+    const { data, error } = await supabase
+      .from('asignaciones_cargo')
+      .select(
+        'id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)',
+      )
+      .eq('ong_id', iglesia.id)
+      .eq('persona_id', personaId)
+      .is('hasta', null);
+    if (error) {
+      throw new Error('No se pudieron leer los Cargos de la Persona.', { cause: error });
+    }
+    return porUnidad(
+      ((data ?? []) as unknown as FilaCargoDePersona[]).map((f) => ({
+        id: f.id,
+        cargo: f.cargo?.nombre ?? 'Cargo',
+        unidad: f.unidad?.nombre ?? 'Unidad',
+      })),
+    );
   },
 };

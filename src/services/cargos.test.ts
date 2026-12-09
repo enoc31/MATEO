@@ -287,6 +287,20 @@ describe('Cargos in the simulation', () => {
     expect(await cargosApi.buscarPersonas(IGLESIA, 'a')).toEqual([]);
   });
 
+  it('names the active Cargos of a Persona, by Unidad: what ends if she becomes Inactiva', async () => {
+    expect(await cargosApi.activosDePersona(IGLESIA, 'demo-persona-3')).toEqual([
+      expect.objectContaining({ cargo: 'Diácono', unidad: 'Consejo de Diáconos' }),
+      expect.objectContaining({ cargo: 'Líder', unidad: 'Ministerio de Jóvenes' }),
+    ]);
+
+    await condicionApi.cambiar(
+      'demo-persona-3',
+      { condicion: 'inactivo', motivo: 'trasladado' },
+      SECRETARIO,
+    );
+    expect(await cargosApi.activosDePersona(IGLESIA, 'demo-persona-3')).toEqual([]);
+  });
+
   it('ends every Cargo of a Persona who becomes Inactiva, with whoever changed the Condición', async () => {
     await condicionApi.cambiar(
       'demo-persona-3',
@@ -342,6 +356,45 @@ describe('Cargos with Supabase', () => {
     config.isSimulationMode = true;
     supabase.from.mockReset();
     supabase.rpc.mockReset();
+  });
+
+  it('reads the active Cargos of a Persona with the names of the Cargo and the Unidad', async () => {
+    const is = vi.fn().mockResolvedValue({
+      data: [
+        { id: 'a-2', cargo: { nombre: 'Miembro' }, unidad: { nombre: 'Jóvenes' } },
+        { id: 'a-1', cargo: { nombre: 'Líder' }, unidad: { nombre: 'Coro' } },
+        { id: 'a-3', cargo: null, unidad: null },
+      ],
+      error: null,
+    });
+    const porPersona = vi.fn().mockReturnValue({ is });
+    const porIglesia = vi.fn().mockReturnValue({ eq: porPersona });
+    const select = vi.fn().mockReturnValue({ eq: porIglesia });
+    supabase.from.mockReturnValue({ select });
+
+    expect(await cargosApi.activosDePersona(IGLESIA, 'p-luis')).toEqual([
+      { id: 'a-1', cargo: 'Líder', unidad: 'Coro' },
+      { id: 'a-2', cargo: 'Miembro', unidad: 'Jóvenes' },
+      { id: 'a-3', cargo: 'Cargo', unidad: 'Unidad' },
+    ]);
+    expect(supabase.from).toHaveBeenCalledWith('asignaciones_cargo');
+    expect(select).toHaveBeenCalledWith(
+      'id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)',
+    );
+    expect(porIglesia).toHaveBeenCalledWith('ong_id', IGLESIA.id);
+    expect(porPersona).toHaveBeenCalledWith('persona_id', 'p-luis');
+    expect(is).toHaveBeenCalledWith('hasta', null);
+  });
+
+  it('says so when the Cargos of a Persona cannot be read', async () => {
+    const is = vi.fn().mockResolvedValue({ data: null, error: { message: 'timeout' } });
+    supabase.from.mockReturnValue({
+      select: () => ({ eq: () => ({ eq: () => ({ is }) }) }),
+    });
+
+    await expect(cargosApi.activosDePersona(IGLESIA, 'p-luis')).rejects.toThrow(
+      'No se pudieron leer los Cargos de la Persona.',
+    );
   });
 
   it('replaces the Cargo with one atomic command and keeps the count', async () => {
