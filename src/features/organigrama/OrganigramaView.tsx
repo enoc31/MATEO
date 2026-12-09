@@ -1,0 +1,254 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Minus, Plus, Scan } from 'lucide-react';
+import {
+  Background,
+  BackgroundVariant,
+  MiniMap,
+  ReactFlow,
+  getViewportForBounds,
+  useReactFlow,
+  useViewport,
+  type Edge,
+  type NodeOrigin,
+  type NodeTypes,
+  type ReactFlowInstance,
+  type Rect,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import './Organigrama.css';
+import type { Organizacion } from '../../services/organizacion';
+import { ChartUiContext, type ChartUi } from './chartUi';
+import { boundsOf, layoutOrg, type OrgLayout, type UnidadNode } from './orgLayout';
+import { UnidadNodeView } from './UnidadNodeView';
+import { UnidadesNavigator } from './UnidadesNavigator';
+
+type Flow = ReactFlowInstance<UnidadNode, Edge>;
+
+const NODE_TYPES: NodeTypes = { unidad: UnidadNodeView };
+// Node positions are the box's horizontal centre and top edge.
+const NODE_ORIGIN: NodeOrigin = [0.5, 0];
+const START_ZOOM = 0.85;
+// Screen y of the framed box: leaves room above it.
+const FRAME_TOP = 48;
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 2;
+
+/** Animation length, or none when the person asks the system for reduced motion. */
+function animationMs(ms: number): number {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
+}
+
+/*
+ * React Flow's own fitView waits for a round trip of the nodes through
+ * onNodesChange, which this read-only chart never makes. Fitting and framing
+ * are computed from the layout positions instead.
+ */
+
+/** Puts a Unidad at the top centre of the canvas, so its branch has room below. */
+function frameAtTop(rf: Flow, canvas: HTMLElement | null, layout: OrgLayout, id: string) {
+  const p = layout.pos.get(id);
+  if (!p || !canvas) return;
+  void rf.setViewport({
+    x: canvas.clientWidth / 2 - p.x * START_ZOOM,
+    y: FRAME_TOP - p.y * START_ZOOM,
+    zoom: START_ZOOM,
+  });
+}
+
+/** The zoom range and the margin used to frame a part of the chart. */
+interface FrameZoom {
+  min: number;
+  max: number;
+  padding: Parameters<typeof getViewportForBounds>[5];
+}
+
+/** Fits a rectangle of the chart in the canvas, between the given zooms. */
+function frameRect(rf: Flow, canvas: HTMLElement | null, rect: Rect | null, zoom: FrameZoom) {
+  if (!canvas || !rect) return;
+  const viewport = getViewportForBounds(
+    rect,
+    canvas.clientWidth,
+    canvas.clientHeight,
+    zoom.min,
+    zoom.max,
+    zoom.padding,
+  );
+  void rf.setViewport(viewport, { duration: animationMs(350) });
+}
+
+/** «Ajustar todo»: every visible Unidad, never closer than 100 %. */
+const FIT_ALL: FrameZoom = { min: MIN_ZOOM, max: 1, padding: '6%' };
+
+/** Own component, so only the label re-renders on every pan or zoom frame. */
+function ZoomLabel() {
+  const { zoom } = useViewport();
+  return <span aria-live="off">{Math.round(zoom * 100)}%</span>;
+}
+
+/** The Organigrama, variant D: the navigator on the left and the chart on the right. */
+export const OrganigramaView: React.FC<{ org: Organizacion }> = ({ org }) => {
+  const rf = useReactFlow<UnidadNode, Edge>();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([org.raiz.id]));
+  const [showArchived, setShowArchived] = useState(false);
+  const [focusUnit, setFocusUnit] = useState<string | null>(null);
+  const [flowReady, setFlowReady] = useState(false);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const framedOnEntry = useRef(false);
+
+  const layout = useMemo(
+    () => layoutOrg(org, expanded, showArchived),
+    [org, expanded, showArchived],
+  );
+
+  // On entry, the root sits at the top centre.
+  useEffect(() => {
+    if (!flowReady || framedOnEntry.current) return;
+    framedOnEntry.current = true;
+    frameAtTop(rf, canvasRef.current, layout, org.raiz.id);
+  }, [flowReady, layout, org, rf]);
+
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // Positions are computed, not measured, so the next layout can be framed at once.
+  const selectUnit = (id: string) => {
+    setFocusUnit(id);
+    const next = new Set(expanded);
+    for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    setExpanded(next);
+    const box = layoutOrg(org, next, showArchived).nodes.filter((n) => n.id === id);
+    // Centred, at the current zoom or close enough to read it.
+    const zoom = Math.max(rf.getZoom(), START_ZOOM);
+    frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });
+  };
+
+  const chartUi: ChartUi = {
+    org,
+    focusUnit,
+    expanded,
+    showArchived,
+    toggle,
+    focus: setFocusUnit,
+  };
+
+  const minimapColor = (n: UnidadNode) =>
+    n.id === focusUnit ? 'var(--primary)' : 'var(--org-minimap-node)';
+
+  return (
+    <div className="org-page">
+      <header className="org-head">
+        <h1>Estructura y Ministerios</h1>
+        <p>Organigrama de {org.raiz.nombre}</p>
+      </header>
+
+      <div className="org-body">
+        <UnidadesNavigator
+          org={org}
+          expanded={expanded}
+          showArchived={showArchived}
+          focusUnit={focusUnit}
+          onToggle={toggle}
+          onSelect={selectUnit}
+        />
+
+        <section className="org-main" aria-label="Organigrama">
+          <div className="org-tools" role="toolbar" aria-label="Vista del organigrama">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setExpanded(new Set(org.unidades.map((u) => u.id)))}
+            >
+              Expandir todo
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setExpanded(new Set([org.raiz.id]))}
+            >
+              Contraer
+            </button>
+            <label className="org-check">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+              />
+              Archivadas
+            </label>
+            <span className="org-zoom">
+              <button
+                type="button"
+                aria-label="Alejar"
+                onClick={() => void rf.zoomOut({ duration: animationMs(200) })}
+              >
+                <Minus size={16} aria-hidden="true" />
+              </button>
+              <ZoomLabel />
+              <button
+                type="button"
+                aria-label="Acercar"
+                onClick={() => void rf.zoomIn({ duration: animationMs(200) })}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Ajustar todo a la pantalla"
+                title="Ajustar todo a la pantalla"
+                onClick={() => frameRect(rf, canvasRef.current, boundsOf(layout.nodes), FIT_ALL)}
+              >
+                <Scan size={15} aria-hidden="true" />
+              </button>
+            </span>
+          </div>
+          <div className="org-canvas" ref={canvasRef}>
+            <ChartUiContext.Provider value={chartUi}>
+              <ReactFlow<UnidadNode, Edge>
+                nodes={layout.nodes}
+                edges={layout.edges}
+                nodeTypes={NODE_TYPES}
+                nodeOrigin={NODE_ORIGIN}
+                onInit={() => setFlowReady(true)}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                nodesFocusable={false}
+                edgesFocusable={false}
+                elementsSelectable={false}
+                zoomOnDoubleClick={false}
+                minZoom={MIN_ZOOM}
+                maxZoom={MAX_ZOOM}
+                attributionPosition="bottom-left"
+              >
+                <Background
+                  variant={BackgroundVariant.Dots}
+                  gap={22}
+                  size={1.5}
+                  color="var(--org-dots)"
+                />
+                <MiniMap<UnidadNode>
+                  className="org-minimap"
+                  position="bottom-right"
+                  pannable
+                  zoomable
+                  nodeColor={minimapColor}
+                  nodeStrokeWidth={0}
+                  nodeBorderRadius={8}
+                  maskColor="var(--org-minimap-mask)"
+                  ariaLabel="Minimapa del organigrama"
+                />
+              </ReactFlow>
+            </ChartUiContext.Provider>
+            <span className="org-hint" aria-hidden="true">
+              Arrastra para moverte · rueda o pellizco para zoom
+            </span>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
