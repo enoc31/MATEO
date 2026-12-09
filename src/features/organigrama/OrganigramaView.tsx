@@ -16,16 +16,18 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './Organigrama.css';
+import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
 import { ChartUiContext, type ChartUi } from './chartUi';
-import { boundsOf, layoutOrg, type OrgLayout, type UnidadNode } from './orgLayout';
+import { ConvencionNodeView } from './ConvencionNodeView';
+import { CONVENCION_ID, boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
 import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
-type Flow = ReactFlowInstance<UnidadNode, Edge>;
+type Flow = ReactFlowInstance<OrgNode, Edge>;
 
-const NODE_TYPES: NodeTypes = { unidad: UnidadNodeView };
+const NODE_TYPES: NodeTypes = { unidad: UnidadNodeView, convencion: ConvencionNodeView };
 // Node positions are the box's horizontal centre and top edge.
 const NODE_ORIGIN: NodeOrigin = [0.5, 0];
 const START_ZOOM = 0.85;
@@ -45,7 +47,7 @@ function animationMs(ms: number): number {
  * are computed from the layout positions instead.
  */
 
-/** Puts a Unidad at the top centre of the canvas, so its branch has room below. */
+/** Puts a box at the top centre of the canvas, so what hangs from it has room below. */
 function frameAtTop(rf: Flow, canvas: HTMLElement | null, layout: OrgLayout, id: string) {
   const p = layout.pos.get(id);
   if (!p || !canvas) return;
@@ -89,12 +91,14 @@ function ZoomLabel() {
 /** The Organigrama, variant D: the navigator on the left and the chart on the right. */
 interface OrganigramaViewProps {
   org: Organizacion;
+  /** The Convención of the Iglesia, shown above the root; null when it has none. */
+  convencion: Convencion | null;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
 }
 
-export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor }) => {
-  const rf = useReactFlow<UnidadNode, Edge>();
+export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, convencion, editor }) => {
+  const rf = useReactFlow<OrgNode, Edge>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([org.raiz.id]));
   const [showArchived, setShowArchived] = useState(false);
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
@@ -104,16 +108,16 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
   const framedOnEntry = useRef(false);
 
   const layout = useMemo(
-    () => layoutOrg(org, expanded, showArchived),
-    [org, expanded, showArchived],
+    () => layoutOrg(org, expanded, showArchived, convencion),
+    [org, expanded, showArchived, convencion],
   );
 
-  // On entry, the root sits at the top centre.
+  // On entry, the topmost box sits at the top centre: the Convención, or else the root.
   useEffect(() => {
     if (!flowReady || framedOnEntry.current) return;
     framedOnEntry.current = true;
-    frameAtTop(rf, canvasRef.current, layout, org.raiz.id);
-  }, [flowReady, layout, org, rf]);
+    frameAtTop(rf, canvasRef.current, layout, convencion ? CONVENCION_ID : org.raiz.id);
+  }, [flowReady, layout, org, convencion, rf]);
 
   const toggle = (id: string) =>
     setExpanded((prev) => {
@@ -135,7 +139,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
     const next = new Set(expanded);
     for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
     setExpanded(next);
-    const box = layoutOrg(org, next, showArchived).nodes.filter((n) => n.id === id);
+    const box = layoutOrg(org, next, showArchived, convencion).nodes.filter((n) => n.id === id);
     // Centred, at the current zoom or close enough to read it.
     const zoom = Math.max(rf.getZoom(), START_ZOOM);
     frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });
@@ -159,7 +163,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
     },
   };
 
-  const minimapColor = (n: UnidadNode) =>
+  const minimapColor = (n: OrgNode) =>
     n.id === focusUnit ? 'var(--primary)' : 'var(--org-minimap-node)';
 
   return (
@@ -231,7 +235,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
           </div>
           <div className="org-canvas" ref={canvasRef}>
             <ChartUiContext.Provider value={chartUi}>
-              <ReactFlow<UnidadNode, Edge>
+              <ReactFlow<OrgNode, Edge>
                 nodes={layout.nodes}
                 edges={layout.edges}
                 nodeTypes={NODE_TYPES}
@@ -253,7 +257,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
                   size={1.5}
                   color="var(--org-dots)"
                 />
-                <MiniMap<UnidadNode>
+                <MiniMap<OrgNode>
                   className="org-minimap"
                   position="bottom-right"
                   pannable

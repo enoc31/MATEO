@@ -28,3 +28,9 @@ export function simulatedOrganizationFor(ongId: string | null | undefined): Simu
     ? SIMULATED_IGLESIA
     : { ...SIMULATED_ONG, id: ongId || SIMULATED_ONG.id };
 }
+
+/** The Convención of the demo Iglesia (#92): an example name and an example contact. */
+export const SIMULATED_CONVENCION = {
+  nombre: 'Convención Bautista de Ejemplo',
+  contacto: 'secretaria@convencion.example',
+} as const;

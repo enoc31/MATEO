@@ -106,6 +106,23 @@ async function openOrganigrama() {
   await findBox('Iglesia Bautista Emanuel');
 }
 
+/** The Iglesia of the tests, saved in the simulation with the given Convención. */
+function conConvencion(nombre: string, contacto: string | null) {
+  localStorage.setItem(
+    'cnbv_ongs',
+    JSON.stringify([
+      {
+        id: 'iglesia-1',
+        nombre: 'Iglesia Bautista Emanuel',
+        logo_url: null,
+        tipo_organizacion: 'ekklesia',
+        convencion_nombre: nombre,
+        convencion_contacto: contacto,
+      },
+    ]),
+  );
+}
+
 describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -129,6 +146,30 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(await findBox('Ministerio de Jóvenes')).toBeInTheDocument();
     expect(await findBox('Consejo de Ancianos')).toBeInTheDocument();
     await expectNoBox('Adolescentes');
+  });
+
+  it('shows the Convención above the root, as information that opens nothing', async () => {
+    conConvencion('Convención Bautista Regional', '0212-555-0100');
+    await openOrganigrama();
+
+    expect(await within(chart()).findByText('Convención Bautista Regional')).toBeInTheDocument();
+    expect(within(chart()).getByText('0212-555-0100')).toBeInTheDocument();
+    expect(
+      within(chart()).queryByRole('button', { name: /Convención Bautista Regional/ }),
+    ).not.toBeInTheDocument();
+
+    // It is not a Unidad: neither the navigator nor its search lists it.
+    expect(within(navigator()).queryByText(/Convención/)).not.toBeInTheDocument();
+    fireEvent.change(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' }), {
+      target: { value: 'Convención' },
+    });
+    expect(within(navigator()).getByText('Ninguna Unidad se llama así.')).toBeInTheDocument();
+  });
+
+  it('without a Convención registered there is no box above the root', async () => {
+    await openOrganigrama();
+
+    expect(within(chart()).queryByText('Convención')).not.toBeInTheDocument();
   });
 
   it('expands and collapses a branch from its box', async () => {

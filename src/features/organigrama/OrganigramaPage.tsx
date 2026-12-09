@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
+import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
   organizacionApi,
   puedeEditarEstructura,
@@ -14,7 +15,7 @@ import type { EditorOrganigrama } from './UnidadDetalle';
 type Carga =
   | { estado: 'cargando' }
   | { estado: 'error'; mensaje: string }
-  | { estado: 'listo'; org: Organizacion };
+  | { estado: 'listo'; org: Organizacion; convencion: Convencion | null };
 
 /** The structure commands on the Organigrama on screen; each change replaces it. */
 function crearEditor(
@@ -47,8 +48,11 @@ export const OrganigramaPage: React.FC = () => {
     if (!iglesiaId) return;
     setCarga({ estado: 'cargando' });
     try {
-      const org = await organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre });
-      setCarga({ estado: 'listo', org });
+      const [org, convencion] = await Promise.all([
+        organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre }),
+        cargarConvencion(iglesiaId),
+      ]);
+      setCarga({ estado: 'listo', org, convencion });
     } catch (err) {
       setCarga({
         estado: 'error',
@@ -92,13 +96,13 @@ export const OrganigramaPage: React.FC = () => {
   const editor =
     profile && puedeEditarEstructura(profile)
       ? crearEditor({ id: iglesiaId, nombre: iglesiaNombre }, carga.org, profile, (org) =>
-          setCarga({ estado: 'listo', org }),
+          setCarga({ estado: 'listo', org, convencion: carga.convencion }),
         )
       : null;
 
   return (
     <ReactFlowProvider>
-      <OrganigramaView org={carga.org} editor={editor} />
+      <OrganigramaView org={carga.org} convencion={carga.convencion} editor={editor} />
     </ReactFlowProvider>
   );
 };

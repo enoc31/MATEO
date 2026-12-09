@@ -10,6 +10,8 @@ import { loginAs, prepareSimulatedApp } from './support/app';
 const chart = (page: Page) => page.getByRole('region', { name: 'Organigrama' });
 const box = (page: Page, nombre: string) =>
   chart(page).getByRole('button', { name: new RegExp(`^${nombre},`) });
+/** The Convención's box above the root (#92). */
+const convencionBox = (page: Page) => page.locator('.react-flow__node-convencion');
 
 /** The canvas transform: translate(x, y) scale(zoom). */
 async function viewport(page: Page): Promise<{ x: number; y: number; zoom: number }> {
@@ -69,7 +71,7 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
     await loginAs(page, 'Admin Iglesia');
   });
 
-  test('la entrada «Estructura y Ministerios» abre el organigrama con la raíz arriba al centro', async ({
+  test('la entrada «Estructura y Ministerios» abre el organigrama con la Convención y la raíz arriba al centro', async ({
     page,
   }) => {
     await page.getByRole('button', { name: /Estructura y Ministerios/ }).click();
@@ -79,12 +81,54 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
     await expect(root).toBeVisible();
     await expect(box(page, 'Ministerio de Jóvenes')).toBeVisible();
 
+    // The demo Iglesia has an example Convención: it heads the chart, above the root.
+    const convencion = convencionBox(page);
+    await expect(convencion).toContainText('Convención Bautista de Ejemplo');
+
     const canvas = await page.locator('.org-canvas').boundingBox();
     const rootBox = await root.boundingBox();
-    if (!canvas || !rootBox) throw new Error('The chart is not on screen');
-    expect(Math.abs(rootBox.x + rootBox.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(4);
-    expect(rootBox.y - canvas.y).toBeGreaterThan(0);
-    expect(rootBox.y - canvas.y).toBeLessThan(120);
+    const topBox = await convencion.boundingBox();
+    if (!canvas || !rootBox || !topBox) throw new Error('The chart is not on screen');
+    const middle = canvas.x + canvas.width / 2;
+    expect(Math.abs(topBox.x + topBox.width / 2 - middle)).toBeLessThan(4);
+    expect(Math.abs(rootBox.x + rootBox.width / 2 - middle)).toBeLessThan(4);
+    expect(topBox.y - canvas.y).toBeGreaterThan(0);
+    expect(topBox.y - canvas.y).toBeLessThan(120);
+    expect(rootBox.y).toBeGreaterThan(topBox.y + topBox.height);
+    expect(rootBox.y + rootBox.height).toBeLessThan(canvas.y + canvas.height);
+    await expectEveryLineDrawn(page);
+  });
+
+  test('el Administrador cambia la Convención en el Perfil de la Iglesia y el organigrama la refleja', async ({
+    page,
+  }) => {
+    const editarConvencion = async (nombre: string, contacto: string) => {
+      await page.goto('/app/organization');
+      await page.getByRole('button', { name: 'Editar datos de la organización' }).click();
+      await page.getByLabel('Nombre de la Convención').fill(nombre);
+      await page.getByLabel('Contacto de la Convención').fill(contacto);
+      await page.getByRole('button', { name: /Guardar datos de la organización/ }).click();
+      await expect(
+        page.getByRole('button', { name: 'Editar datos de la organización' }),
+      ).toBeVisible();
+    };
+
+    await editarConvencion('Convención Bautista del Centro', 'secretaria@centro.example');
+    await expect(
+      page.getByRole('region', { name: 'Convención' }).getByText('Convención Bautista del Centro'),
+    ).toBeVisible();
+
+    await page.goto('/app/estructura');
+    await expect(convencionBox(page)).toContainText('Convención Bautista del Centro');
+    await expect(convencionBox(page)).toContainText('secretaria@centro.example');
+
+    // Without a Convención there is neither a box nor a line above the root.
+    await editarConvencion('', '');
+    await expect(page.getByText('Sin Convención registrada.')).toBeVisible();
+    await page.goto('/app/estructura');
+    await expect(box(page, 'Ministerio de Jóvenes')).toBeVisible();
+    await expect(convencionBox(page)).toHaveCount(0);
+    await expectEveryLineDrawn(page);
   });
 
   test.describe('en el organigrama', () => {
@@ -181,7 +225,10 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
       const archivada = box(page, 'Comité Pro-Templo');
       await expect(archivada).toBeVisible();
       await expect(page.locator('.org-box.is-archived')).toHaveCount(1);
-      const dashed = page.locator('.react-flow__edge-path[style*="stroke-dasharray"]');
+      // The Convención's dotted line is not an archived one.
+      const dashed = page.locator(
+        '.react-flow__edge:not([data-testid="rf__edge-e-convencion"]) .react-flow__edge-path[style*="stroke-dasharray"]',
+      );
       await expect(dashed).toHaveCount(1);
       await expectEveryLineDrawn(page);
     });

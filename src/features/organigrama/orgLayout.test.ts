@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { crearOrganizacion, type TipoUnidad, type Unidad } from '../../services/organizacion';
-import { ARCHIVED_EDGE_STYLE, boundsOf, layoutOrg, NODE_H, NODE_W, ROOT_W } from './orgLayout';
+import {
+  ARCHIVED_EDGE_STYLE,
+  CONVENCION_EDGE_STYLE,
+  CONVENCION_ID,
+  boundsOf,
+  layoutOrg,
+  NODE_H,
+  NODE_W,
+  ROOT_W,
+} from './orgLayout';
 
 const tipos: TipoUnidad[] = [{ id: 't', nombre: 'Ministerio', orden: 1, activo: true }];
 const unidad = (id: string, parentId: string | null, archivada = false): Unidad => ({
@@ -48,6 +57,33 @@ describe('layoutOrg', () => {
     const layout = layoutOrg(org, new Set(['raiz']), true);
 
     expect(layout.edges.find((e) => e.target === 'viejo')?.style).toEqual(ARCHIVED_EDGE_STYLE);
+  });
+
+  it('puts the Convención above the root, joined by a dotted line', () => {
+    const convencion = { nombre: 'Convención Bautista', contacto: null };
+    const layout = layoutOrg(org, new Set(['raiz']), false, convencion);
+    const box = layout.nodes.find((n) => n.id === CONVENCION_ID);
+    const raiz = layout.pos.get('raiz');
+    const arriba = layout.pos.get(CONVENCION_ID);
+
+    expect(box).toMatchObject({ type: 'convencion', data: { convencion }, width: ROOT_W });
+    expect(box?.handles?.map((h) => h.type)).toEqual(['source']);
+    // It opens nothing: no pointer events, so dragging on it pans the chart.
+    expect(box?.style).toBeUndefined();
+    expect(arriba?.x).toBe(raiz?.x);
+    expect((arriba?.y ?? 0) + NODE_H).toBeLessThan(raiz?.y ?? 0);
+    expect(layout.edges.find((e) => e.source === CONVENCION_ID)).toMatchObject({
+      target: 'raiz',
+      style: CONVENCION_EDGE_STYLE,
+    });
+    expect(boundsOf(layout.nodes)?.y).toBe(arriba?.y);
+  });
+
+  it('without a Convención there is no box and no line above the root', () => {
+    const layout = layoutOrg(org, new Set(['raiz']), false, null);
+
+    expect(layout.nodes.map((n) => n.id)).not.toContain(CONVENCION_ID);
+    expect(layout.edges.some((e) => e.target === 'raiz')).toBe(false);
   });
 
   it('puts children below their parent and the root at the top', () => {
