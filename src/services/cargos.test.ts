@@ -173,6 +173,30 @@ describe('Cargos in the simulation', () => {
     );
   });
 
+  it('a replacement that fails leaves the Cargo the Persona had', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const sinDiacono = crearCargos({
+      ...cargos.datos,
+      catalogo: cargos.catalogo.map((c) =>
+        c.id === 'demo-cargo-diacono' ? { ...c, activo: false } : c,
+      ),
+    });
+    const javier = await buscar('torres');
+
+    await expect(
+      cargosApi.asignar(
+        IGLESIA,
+        org,
+        sinDiacono,
+        { persona: javier, unidadId: JOVENES, cargoId: 'demo-cargo-diacono' },
+        SECRETARIO,
+      ),
+    ).rejects.toThrow('Elige un Cargo activo del catálogo.');
+
+    const despues = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    expect(despues.cargoActivo(javier.id, JOVENES)?.cargoId).toBe(MIEMBRO);
+  });
+
   it('gives only the active Cargos of the catalog', async () => {
     const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
     const sinDiacono = crearCargos({

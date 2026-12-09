@@ -10,6 +10,7 @@ import {
 } from '../../services/cargos';
 import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
+  iglesiaDe,
   organizacionApi,
   puedeEditarEstructura,
   type ActorOrganizacion,
@@ -114,8 +115,9 @@ function crearEditorCargos(
  */
 export const OrganigramaPage: React.FC = () => {
   const { activeOng, profile } = useAuth();
-  const iglesiaId = activeOng?.tipo_organizacion === 'ekklesia' ? activeOng.id : undefined;
-  const iglesiaNombre = activeOng?.nombre ?? '';
+  const activa = iglesiaDe(activeOng);
+  const iglesiaId = activa?.id;
+  const iglesiaNombre = activa?.nombre ?? '';
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
   const iglesia = useMemo<IglesiaRef | null>(
     () => (iglesiaId ? { id: iglesiaId, nombre: iglesiaNombre } : null),

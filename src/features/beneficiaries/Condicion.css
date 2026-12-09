@@ -149,7 +149,17 @@
   border-radius: var(--radius-sm);
   background: #fffbeb;
   color: #92400e;
-  font-size: 0.875rem;
+  font-size: 0.85rem;
+}
+
+/* The live region stays, empty, without adding the form's gap. */
+.condicion-aviso-vivo {
+  width: 100%;
+  margin-top: -0.75rem;
+}
+
+.condicion-aviso-vivo > :first-child {
+  margin-top: 0.75rem;
 }
 
 .condicion-aviso p {

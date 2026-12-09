@@ -63,10 +63,11 @@ describe('CondicionPanel: the Condición in the Persona’s file', () => {
     ).toBeInTheDocument();
   });
 
-  it('asks for the motivo before marking a Persona Inactiva', () => {
+  it('asks for the motivo before marking a Persona Inactiva', async () => {
     signIn(['admin_iglesia']);
     const cambiar = vi.spyOn(condicionApi, 'cambiar');
     render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+    await screen.findByRole('list', { name: 'Historial de la Condición' });
 
     fireEvent.change(screen.getByLabelText('Nueva Condición'), {
       target: { value: 'inactivo' },
@@ -162,11 +163,22 @@ describe('CondicionPanel: the Cargos that end when a Persona becomes Inactiva', 
     render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
 
     elegirInactivo();
+    // The Cargos that end are said before saving, so saving waits for them.
     expect(screen.getByText('Revisando sus Cargos activos…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Guardar Condición' })).toBeDisabled();
     await waitFor(() =>
       expect(screen.queryByText('Revisando sus Cargos activos…')).not.toBeInTheDocument(),
     );
+    expect(screen.getByRole('button', { name: 'Guardar Condición' })).toBeEnabled();
     expect(screen.queryByText(/terminan hoy/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
+      target: { value: 'otro' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Condición' }));
+    expect(await screen.findByText(/^Condición actualizada: Inactivo/)).not.toHaveTextContent(
+      'Cargos',
+    );
   });
 
   it('warns anyway when the Cargos cannot be read, and still lets save', async () => {
@@ -182,12 +194,21 @@ describe('CondicionPanel: the Cargos that end when a Persona becomes Inactiva', 
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar Condición' })).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
+      target: { value: 'otro' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Condición' }));
+    expect(
+      await screen.findByText(/Si tenía Cargos activos, terminaron hoy\.$/),
+    ).toBeInTheDocument();
   });
 
-  it('reads no Cargos outside an Iglesia, nor for a Persona already Inactiva', () => {
+  it('reads no Cargos outside an Iglesia, nor for a Persona already Inactiva', async () => {
     const activos = vi.spyOn(cargosApi, 'activosDePersona').mockResolvedValue([]);
     signInAt({ id: 'ong-1', nombre: 'Fundación', tipo_organizacion: 'ong' });
     const { unmount } = render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
+    await screen.findByRole('list', { name: 'Historial de la Condición' });
     elegirInactivo();
     unmount();
 
@@ -198,6 +219,7 @@ describe('CondicionPanel: the Cargos that end when a Persona becomes Inactiva', 
         onCambiada={vi.fn()}
       />,
     );
+    await screen.findByRole('list', { name: 'Historial de la Condición' });
     fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
       target: { value: 'trasladado' },
     });

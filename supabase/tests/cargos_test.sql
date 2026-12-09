@@ -4,7 +4,7 @@
 -- Cargo of a Persona ends when they become Inactiva.
 BEGIN;
 
-SELECT plan(42);
+SELECT plan(44);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000096', 'Iglesia Cargos', 'ekklesia'),
@@ -284,7 +284,19 @@ SELECT is(
   'The Auditor reads every assignment of the Iglesia'
 );
 
+SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-0000-0000-000000000096', true);
+SELECT is(
+  (SELECT count(*)::int FROM public.asignaciones_cargo),
+  4,
+  'The Administrador reads every assignment of the Iglesia'
+);
+
 SELECT set_config('request.jwt.claim.sub', 'e3000000-0000-0000-0000-000000000096', true);
+SELECT is(
+  (SELECT count(*)::int FROM public.asignaciones_cargo),
+  4,
+  'The Secretario reads every assignment of the Iglesia'
+);
 SELECT lives_ok(
   $$INSERT INTO public.cargos (ong_id, nombre, orden)
     VALUES ('c1000000-0000-0000-0000-000000000096', 'Tesorero de Unidad', 9)$$,

@@ -168,7 +168,7 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     cargo: (id) => cargoPorId.get(id),
     persona: (id) => personaPorId.get(id),
     nombreDePersona: (id) => personaPorId.get(id)?.nombre ?? PERSONA_SIN_NOMBRE,
-    nombreDeCargo: (id) => cargoPorId.get(id)?.nombre ?? 'Cargo',
+    nombreDeCargo: (id) => cargoPorId.get(id)?.nombre ?? CARGO_SIN_NOMBRE,
     lideres: (unidadId) =>
       integrantes(unidadId).filter((a) => cargoPorId.get(a.cargoId)?.liderazgo),
     integrantes,
@@ -249,12 +249,16 @@ function paraBuscar(texto: string): string {
 const nombreCompleto = (p: { nombre: string; apellido: string }) =>
   `${p.nombre} ${p.apellido}`.trim();
 
+/** How a Cargo or a Unidad is named when its name cannot be read. */
+const CARGO_SIN_NOMBRE = 'Cargo';
+const UNIDAD_SIN_NOMBRE = 'Unidad';
+
 /** How a Persona the Usuario cannot read is named. */
 const PERSONA_SIN_NOMBRE = 'Persona de la Iglesia';
 
 /** A Persona's Cargos by Unidad, then by Cargo. */
-const porUnidad = (cargos: CargoDePersona[]) =>
-  cargos.sort(
+const ordenadosPorUnidad = (cargos: readonly CargoDePersona[]) =>
+  [...cargos].sort(
     (a, b) => a.unidad.localeCompare(b.unidad, 'es') || a.cargo.localeCompare(b.cargo, 'es'),
   );
 
@@ -629,18 +633,20 @@ export const cargosApi = {
   /**
    * The active Cargos of a Persona, with the names of the Cargo and the
    * Unidad: the Condición form says them before the Persona becomes Inactiva.
+   * Only the Administrador and the Secretario change a Condición, and they read
+   * every Cargo, so no reader is asked for; RLS still decides in Supabase.
    */
   async activosDePersona(iglesia: IglesiaRef, personaId: string): Promise<CargoDePersona[]> {
     if (supabaseConfig.isSimulationMode) {
       const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
       const org = await organizacionApi.cargar(iglesia);
-      return porUnidad(
+      return ordenadosPorUnidad(
         asignaciones
           .filter((a) => a.personaId === personaId && a.hasta === null)
           .map((a) => ({
             id: a.id,
-            cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? 'Cargo',
-            unidad: org.unidad(a.unidadId)?.nombre ?? 'Unidad',
+            cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? CARGO_SIN_NOMBRE,
+            unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
           })),
       );
     }
@@ -657,11 +663,11 @@ export const cargosApi = {
     if (error) {
       throw new Error('No se pudieron leer los Cargos de la Persona.', { cause: error });
     }
-    return porUnidad(
+    return ordenadosPorUnidad(
       ((data ?? []) as unknown as FilaCargoDePersona[]).map((f) => ({
         id: f.id,
-        cargo: f.cargo?.nombre ?? 'Cargo',
-        unidad: f.unidad?.nombre ?? 'Unidad',
+        cargo: f.cargo?.nombre ?? CARGO_SIN_NOMBRE,
+        unidad: f.unidad?.nombre ?? UNIDAD_SIN_NOMBRE,
       })),
     );
   },
