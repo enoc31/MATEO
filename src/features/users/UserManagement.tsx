@@ -137,18 +137,9 @@ export const UserManagement: React.FC = () => {
     setSuccess(null);
     setResendingId(inv.id);
     try {
-      const inviteUrl = `${window.location.origin}/aceptar-invitacion?token=${inv.token}`;
       const { data: fnData, error: fnError } = await supabase.functions.invoke(
         'notify-invitation',
-        {
-          body: {
-            email: inv.email,
-            rol: inv.rol,
-            ongNombre: activeOng?.nombre || 'la Iglesia',
-            inviteUrl,
-            invitadoPorNombre: profile?.nombre_completo || 'Un Administrador',
-          },
-        },
+        { body: { invitationId: inv.id } },
       );
       if (fnError) throw new Error(fnError.message || 'No se pudo reenviar el correo.');
       if (fnData?.error) throw new Error(fnData.error);
