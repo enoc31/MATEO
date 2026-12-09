@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import type { Beneficiary, Invitation, UserRole } from '../../services/api';
 import {
@@ -6,7 +6,6 @@ import {
   enlaceDeInvitacion,
   puedeGestionarAcceso,
   usuarioPersonaApi,
-  type AccesoDado,
   type ActorAcceso,
   type SugerenciaUsuario,
   type UsuarioVinculado,
@@ -28,6 +27,14 @@ type Estado =
       sugerencias: SugerenciaUsuario[];
     };
 
+type Accion = 'invitar' | 'vincular' | 'desvincular';
+
+/** Why the invitation email did not reach the Persona, for the invitation just created. */
+interface AvisoCorreo {
+  invitacionId: string;
+  texto: string;
+}
+
 const etiquetaRol = (rol: string) => getRoleLabel(rol, 'ekklesia');
 
 /**
@@ -37,17 +44,20 @@ const etiquetaRol = (rol: string) => getRoleLabel(rol, 'ekklesia');
  */
 export function AccesoPanel({ persona }: AccesoPanelProps) {
   const { profile } = useAuth();
-  const puedeGestionar = puedeGestionarAcceso(profile);
   const ongId = profile?.ong_id ?? null;
+  const puedeGestionar = puedeGestionarAcceso(profile) && ongId !== null;
 
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
   const [rol, setRol] = useState<UserRole>('lider_ministerio');
   const [usuarioElegido, setUsuarioElegido] = useState('');
-  const [ocupado, setOcupado] = useState(false);
+  const [ocupado, setOcupado] = useState<Accion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [acceso, setAcceso] = useState<AccesoDado | null>(null);
+  const [avisoCorreo, setAvisoCorreo] = useState<AvisoCorreo | null>(null);
   const [confirmarDesvincular, setConfirmarDesvincular] = useState(false);
+  const desvincularRef = useRef<HTMLButtonElement>(null);
+  const cancelarRef = useRef<HTMLButtonElement>(null);
+  const focoTrasConfirmar = useRef(false);
 
   const { id: personaId, email: personaEmail } = persona;
   const cargar = useCallback(async () => {
@@ -62,7 +72,8 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
             usuarioPersonaApi.sugerencias({ id: personaId, email: personaEmail }, ongId),
           ]);
       setEstado({ tipo: 'listo', usuario, pendiente, sugerencias });
-      setUsuarioElegido(sugerencias[0]?.id ?? '');
+      // Only the Usuario with the Persona's email is chosen for the Administrador.
+      setUsuarioElegido(sugerencias.find((s) => s.coincideEmail)?.id ?? '');
     } catch (err) {
       setEstado({
         tipo: 'error',
@@ -75,28 +86,37 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
     if (puedeGestionar) void cargar();
   }, [puedeGestionar, cargar]);
 
+  // Keyboard focus follows the confirmation: onto «Cancelar», then back to «Desvincular».
+  useEffect(() => {
+    if (!focoTrasConfirmar.current) return;
+    focoTrasConfirmar.current = false;
+    (confirmarDesvincular ? cancelarRef : desvincularRef).current?.focus();
+  }, [confirmarDesvincular]);
+
   if (!puedeGestionar || !profile) return null;
   const actor: ActorAcceso = { id: profile.id, ong_id: ongId, roles: profile.roles };
 
-  const ejecutar = async (accion: () => Promise<string | null>) => {
+  const ejecutar = async (accion: Accion, hacer: () => Promise<string>) => {
     setError(null);
     setAviso(null);
-    setOcupado(true);
+    setOcupado(accion);
     try {
-      setAviso(await accion());
+      setAviso(await hacer());
       await cargar();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo completar la acción.');
     } finally {
-      setOcupado(false);
+      setOcupado(null);
     }
   };
 
   const darAcceso = (e: React.FormEvent) => {
     e.preventDefault();
-    void ejecutar(async () => {
+    void ejecutar('invitar', async () => {
       const dado = await usuarioPersonaApi.darAcceso(persona, rol, actor);
-      setAcceso(dado);
+      setAvisoCorreo(
+        dado.avisoCorreo ? { invitacionId: dado.invitacion.id, texto: dado.avisoCorreo } : null,
+      );
       return `Invitación creada para ${dado.invitacion.email} como ${etiquetaRol(rol)}.`;
     });
   };
@@ -107,17 +127,21 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
       setError('Elige el Usuario que quieres vincular.');
       return;
     }
-    void ejecutar(async () => {
+    void ejecutar('vincular', async () => {
       await usuarioPersonaApi.vincular(usuarioElegido, persona.id, actor);
       return 'Usuario vinculado.';
     });
   };
 
+  const abrirConfirmacion = (abrir: boolean) => {
+    focoTrasConfirmar.current = true;
+    setConfirmarDesvincular(abrir);
+  };
+
   const desvincular = () => {
     setConfirmarDesvincular(false);
-    void ejecutar(async () => {
+    void ejecutar('desvincular', async () => {
       await usuarioPersonaApi.desvincular(persona.id, actor);
-      setAcceso(null);
       return 'Usuario desvinculado.';
     });
   };
@@ -130,6 +154,14 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
         setError('No se pudo copiar el enlace. Selecciónalo y cópialo a mano.');
       },
     );
+  };
+
+  const motivoSinInvitacion = (sugerencias: SugerenciaUsuario[]): string | null => {
+    if (!persona.email) return 'Agrega el email de la Persona para darle acceso.';
+    if (sugerencias.some((s) => s.coincideEmail)) {
+      return 'Ya hay un Usuario con el email de esta Persona: vincúlalo abajo.';
+    }
+    return null;
   };
 
   return (
@@ -164,26 +196,30 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
           </ul>
           {confirmarDesvincular ? (
             <div className="acceso-confirmar" role="group" aria-label="Confirmar desvincular">
-              <p>¿Desvincular a {estado.usuario.nombre} de esta Persona? Su cuenta sigue activa.</p>
+              <p>
+                ¿Desvincular a {estado.usuario.nombre} de esta Persona? Su Usuario sigue activo.
+              </p>
               <button type="button" className="btn acceso-btn-peligro" onClick={desvincular}>
                 Sí, desvincular
               </button>
               <button
+                ref={cancelarRef}
                 type="button"
                 className="btn btn-outline"
-                onClick={() => setConfirmarDesvincular(false)}
+                onClick={() => abrirConfirmacion(false)}
               >
                 Cancelar
               </button>
             </div>
           ) : (
             <button
+              ref={desvincularRef}
               type="button"
               className="btn btn-outline"
-              disabled={ocupado}
-              onClick={() => setConfirmarDesvincular(true)}
+              disabled={ocupado !== null}
+              onClick={() => abrirConfirmacion(true)}
             >
-              Desvincular
+              {ocupado === 'desvincular' ? 'Desvinculando…' : 'Desvincular'}
             </button>
           )}
         </div>
@@ -191,70 +227,46 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
 
       {estado.tipo === 'listo' && !estado.usuario && (
         <>
-          {estado.pendiente && !acceso && (
-            <div className="acceso-pendiente">
-              <p>
-                Invitación pendiente para <strong>{estado.pendiente.email}</strong> como{' '}
-                {etiquetaRol(estado.pendiente.rol)}.
+          {estado.pendiente ? (
+            <InvitacionPendiente
+              invitacion={estado.pendiente}
+              avisoCorreo={
+                avisoCorreo?.invitacionId === estado.pendiente.id ? avisoCorreo.texto : null
+              }
+              onCopiar={copiar}
+            />
+          ) : (
+            <form className="acceso-form" aria-label="Dar acceso" onSubmit={darAcceso}>
+              <h4>Dar acceso</h4>
+              <p className="acceso-note">
+                {motivoSinInvitacion(estado.sugerencias) ??
+                  `Se envía una invitación a ${persona.email}. Al aceptarla, su Usuario queda vinculado con esta Persona.`}
               </p>
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => copiar(enlaceDeInvitacion(estado.pendiente?.token ?? ''))}
+              <label className="form-label" htmlFor={`acceso-rol-${persona.id}`}>
+                Rol de sistema
+              </label>
+              <select
+                id={`acceso-rol-${persona.id}`}
+                className="app-input"
+                value={rol}
+                disabled={ocupado !== null}
+                onChange={(e) => setRol(e.target.value as UserRole)}
               >
-                Copiar enlace
+                {ROLES_DE_ACCESO.map((r) => (
+                  <option key={r} value={r}>
+                    {etiquetaRol(r)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={ocupado !== null || motivoSinInvitacion(estado.sugerencias) !== null}
+              >
+                {ocupado === 'invitar' ? 'Enviando…' : 'Enviar invitación'}
               </button>
-            </div>
+            </form>
           )}
-
-          <form className="acceso-form" aria-label="Dar acceso" onSubmit={darAcceso}>
-            <h4>Dar acceso</h4>
-            <p className="acceso-note">
-              {persona.email
-                ? `Se envía una invitación a ${persona.email}. Al aceptarla, su Usuario queda vinculado con esta Persona.`
-                : 'Agrega el email de la Persona para darle acceso.'}
-            </p>
-            <label className="form-label" htmlFor={`acceso-rol-${persona.id}`}>
-              Rol de sistema
-            </label>
-            <select
-              id={`acceso-rol-${persona.id}`}
-              className="app-input"
-              value={rol}
-              disabled={ocupado}
-              onChange={(e) => setRol(e.target.value as UserRole)}
-            >
-              {ROLES_DE_ACCESO.map((r) => (
-                <option key={r} value={r}>
-                  {etiquetaRol(r)}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="btn btn-primary" disabled={ocupado || !persona.email}>
-              Enviar invitación
-            </button>
-            {acceso && (
-              <div className="acceso-enlace">
-                {acceso.avisoCorreo && <p className="acceso-note">{acceso.avisoCorreo}</p>}
-                <label className="form-label" htmlFor={`acceso-enlace-${persona.id}`}>
-                  Enlace de la invitación
-                </label>
-                <input
-                  id={`acceso-enlace-${persona.id}`}
-                  className="app-input"
-                  readOnly
-                  value={acceso.enlace}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => copiar(acceso.enlace)}
-                >
-                  Copiar enlace
-                </button>
-              </div>
-            )}
-          </form>
 
           <form className="acceso-form" aria-label="Vincular Usuario" onSubmit={vincular}>
             <h4>Vincular Usuario</h4>
@@ -272,9 +284,10 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
                   id={`acceso-usuario-${persona.id}`}
                   className="app-input"
                   value={usuarioElegido}
-                  disabled={ocupado}
+                  disabled={ocupado !== null}
                   onChange={(e) => setUsuarioElegido(e.target.value)}
                 >
+                  <option value="">Elige un Usuario…</option>
                   {estado.sugerencias.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nombre} · {s.email}
@@ -282,8 +295,12 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
                     </option>
                   ))}
                 </select>
-                <button type="submit" className="btn btn-primary" disabled={ocupado}>
-                  Vincular
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={ocupado !== null || !usuarioElegido}
+                >
+                  {ocupado === 'vincular' ? 'Vinculando…' : 'Vincular'}
                 </button>
               </>
             )}
@@ -302,5 +319,36 @@ export function AccesoPanel({ persona }: AccesoPanelProps) {
         </p>
       )}
     </section>
+  );
+}
+
+/** The «Dar acceso» invitation waiting for the Persona, with its link to share. */
+function InvitacionPendiente({
+  invitacion,
+  avisoCorreo,
+  onCopiar,
+}: {
+  invitacion: Invitation;
+  avisoCorreo: string | null;
+  onCopiar: (enlace: string) => void;
+}) {
+  const enlace = enlaceDeInvitacion(invitacion.token);
+  const campoId = `acceso-enlace-${invitacion.id}`;
+  return (
+    <div className="acceso-pendiente">
+      <h4>Invitación pendiente</h4>
+      <p>
+        Para <strong>{invitacion.email}</strong> como {etiquetaRol(invitacion.rol)}. Al aceptarla,
+        su Usuario queda vinculado con esta Persona.
+      </p>
+      {avisoCorreo && <p className="acceso-note">{avisoCorreo}</p>}
+      <label className="form-label" htmlFor={campoId}>
+        Enlace de la invitación
+      </label>
+      <input id={campoId} className="app-input" readOnly value={enlace} />
+      <button type="button" className="btn btn-outline" onClick={() => onCopiar(enlace)}>
+        Copiar enlace
+      </button>
+    </div>
   );
 }

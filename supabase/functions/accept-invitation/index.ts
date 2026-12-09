@@ -99,7 +99,7 @@ serve(async (req) => {
     if (createError) {
       await release();
       if (createError.message.includes('already') || createError.code === 'email_exists') {
-        // An invitation never changes an existing account.
+        // An invitation never changes an existing Usuario.
         return reply(409, {
           error:
             'Ya existe una cuenta con este correo. Inicia sesión con ella, o pide al Administrador una invitación para otro correo.',
@@ -131,7 +131,7 @@ serve(async (req) => {
         { p_invitacion_id: inv.id, p_usuario_id: authData.user.id },
       );
       if (linkError || linked !== true) {
-        // The account works; the Administrador can still link it by hand.
+        // The Usuario works; the Administrador can still link it by hand.
         console.error('[accept-invitation] Persona not linked:', linkError ?? 'already taken');
       }
     }

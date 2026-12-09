@@ -21,7 +21,7 @@ ALTER TABLE public.beneficiarios
   ADD CONSTRAINT beneficiarios_id_ong_unique UNIQUE USING INDEX beneficiarios_id_ong_idx;
 
 -- -----------------------------------------------------------------------------
--- The link, on the Usuario's profile
+-- The link, on the Usuario (usuarios_perfiles)
 -- -----------------------------------------------------------------------------
 ALTER TABLE public.usuarios_perfiles ADD COLUMN persona_id TEXT;
 
@@ -215,7 +215,7 @@ REVOKE ALL ON FUNCTION public.desvincular_usuario_persona(TEXT) FROM PUBLIC, ano
 GRANT EXECUTE ON FUNCTION public.vincular_usuario_persona(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.desvincular_usuario_persona(TEXT) TO authenticated;
 
--- Called by the accept-invitation function once the account exists. Links only
+-- Called by the accept-invitation function once the Usuario exists. Links only
 -- if the Persona is still free and the Usuario has none; otherwise the
 -- Administrador links by hand.
 CREATE OR REPLACE FUNCTION public.vincular_persona_de_invitacion(
@@ -251,6 +251,33 @@ COMMENT ON FUNCTION public.vincular_persona_de_invitacion(UUID, UUID) IS
 
 REVOKE ALL ON FUNCTION public.vincular_persona_de_invitacion(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.vincular_persona_de_invitacion(UUID, UUID) TO service_role;
+
+-- -----------------------------------------------------------------------------
+-- Invitations: the Administrador by any of its Roles de sistema
+-- -----------------------------------------------------------------------------
+-- «Dar acceso» and the link checks read every Rol de sistema (has_any_role);
+-- the invitation policies still read only the first one.
+DROP POLICY IF EXISTS "Administradores leen invitaciones de su ONG" ON public.invitaciones;
+DROP POLICY IF EXISTS "Administradores crean invitaciones para su ONG" ON public.invitaciones;
+DROP POLICY IF EXISTS "Administradores actualizan invitaciones de su ONG" ON public.invitaciones;
+DROP POLICY IF EXISTS "Administradores eliminan invitaciones de su ONG" ON public.invitaciones;
+
+CREATE POLICY "Administradores leen invitaciones de su ONG" ON public.invitaciones
+FOR SELECT TO authenticated
+USING (ong_id = public.get_user_ong_id() AND public.has_any_role(ARRAY['administrador', 'admin_iglesia']));
+
+CREATE POLICY "Administradores crean invitaciones para su ONG" ON public.invitaciones
+FOR INSERT TO authenticated
+WITH CHECK (ong_id = public.get_user_ong_id() AND public.has_any_role(ARRAY['administrador', 'admin_iglesia']));
+
+CREATE POLICY "Administradores actualizan invitaciones de su ONG" ON public.invitaciones
+FOR UPDATE TO authenticated
+USING (ong_id = public.get_user_ong_id() AND public.has_any_role(ARRAY['administrador', 'admin_iglesia']))
+WITH CHECK (ong_id = public.get_user_ong_id() AND public.has_any_role(ARRAY['administrador', 'admin_iglesia']));
+
+CREATE POLICY "Administradores eliminan invitaciones de su ONG" ON public.invitaciones
+FOR DELETE TO authenticated
+USING (ong_id = public.get_user_ong_id() AND public.has_any_role(ARRAY['administrador', 'admin_iglesia']));
 
 RESET lock_timeout;
 RESET statement_timeout;

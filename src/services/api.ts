@@ -3331,8 +3331,9 @@ export const requisitionsApi = {
         UserWithOng
       >;
       // «Dar acceso» (#101): link with the Persona, as the database does, if it is still free.
-      const personaLibre =
-        inv.persona_id && !Object.values(profiles).some((p) => p.persona_id === inv.persona_id);
+      const personaId = inv.persona_id ?? null;
+      const personaTomada =
+        personaId !== null && Object.values(profiles).some((p) => p.persona_id === personaId);
       profiles[userId] = {
         id: userId,
         email: inv.email,
@@ -3341,7 +3342,7 @@ export const requisitionsApi = {
         aprobado: true,
         ong_id: inv.ong_id,
         created_at: new Date().toISOString(),
-        persona_id: personaLibre ? inv.persona_id : null,
+        persona_id: personaTomada ? null : personaId,
       };
       localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
     }

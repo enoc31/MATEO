@@ -32,8 +32,6 @@
 }
 
 .acceso-usuario,
-.acceso-pendiente,
-.acceso-enlace,
 .acceso-confirmar {
   display: flex;
   flex-direction: column;
@@ -41,6 +39,7 @@
   gap: 0.6rem;
 }
 
+.acceso-pendiente,
 .acceso-form {
   display: flex;
   flex-direction: column;
@@ -50,6 +49,7 @@
   border-top: 1px solid var(--border-color);
 }
 
+.acceso-pendiente .app-input,
 .acceso-form .app-input {
   width: 100%;
   max-width: 420px;

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Beneficiary, Invitation, UserWithOng } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
+import { usuarioPersonaApi } from '../../services/usuarioPersona';
 import { AccesoPanel } from './AccesoPanel';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
@@ -51,13 +52,30 @@ function guardarPerfiles(perfiles: UserWithOng[]) {
   );
 }
 
+const EVA = persona({ id: 'p-eva', nombre: 'Eva', email: 'eva@iglesia.org' });
+
+function invitacion(overrides: Partial<Invitation>): Invitation {
+  return {
+    id: 'inv-1',
+    ong_id: IGLESIA,
+    email: 'eva@iglesia.org',
+    rol: 'tesorero',
+    token: 'inv-token-eva',
+    estado: 'pendiente',
+    created_at: '2026-12-01T00:00:00.000Z',
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    persona_id: 'p-eva',
+    ...overrides,
+  };
+}
+
 describe('AccesoPanel: access of a Persona to the system', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
     localStorage.setItem(
       'cnbv_beneficiaries',
-      JSON.stringify([persona(), persona({ id: 'p-beto', email: undefined })]),
+      JSON.stringify([persona(), EVA, persona({ id: 'p-beto', email: undefined })]),
     );
     guardarPerfiles([
       perfil({ id: 'u-zoe', nombre_completo: 'Zoe Ruiz' }),
@@ -66,26 +84,55 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     ]);
   });
 
-  it('«Dar acceso» invites the Persona’s email with one Rol de sistema', async () => {
+  it('«Dar acceso» invites the Persona’s email with one Rol de sistema and shows its link', async () => {
     signIn(['admin_iglesia']);
-    render(<AccesoPanel persona={persona()} />);
+    render(<AccesoPanel persona={EVA} />);
 
     const form = await screen.findByRole('form', { name: 'Dar acceso' });
-    expect(within(form).getByText(/Se envía una invitación a ana@iglesia.org/)).toBeInTheDocument();
+    expect(within(form).getByText(/Se envía una invitación a eva@iglesia.org/)).toBeVisible();
     fireEvent.change(within(form).getByLabelText('Rol de sistema'), {
       target: { value: 'tesorero' },
     });
     fireEvent.click(within(form).getByRole('button', { name: 'Enviar invitación' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Invitación creada para ana@iglesia.org como Tesorero.',
+      'Invitación creada para eva@iglesia.org como Tesorero.',
     );
-    const [invitacion] = JSON.parse(
-      localStorage.getItem('cnbv_invitations') ?? '[]',
-    ) as Invitation[];
-    expect(invitacion).toMatchObject({ persona_id: 'p-ana', rol: 'tesorero', estado: 'pendiente' });
-    const enlace = within(form).getByLabelText<HTMLInputElement>('Enlace de la invitación');
-    expect(enlace.value).toContain(`/aceptar-invitacion?token=${invitacion.token}`);
+    const [creada] = JSON.parse(localStorage.getItem('cnbv_invitations') ?? '[]') as Invitation[];
+    expect(creada).toMatchObject({ persona_id: 'p-eva', rol: 'tesorero', estado: 'pendiente' });
+    const enlace = await screen.findByLabelText<HTMLInputElement>('Enlace de la invitación');
+    expect(enlace.value).toContain(`/aceptar-invitacion?token=${creada.token}`);
+    expect(screen.getByText(/En Modo Demostración no se envían correos/)).toBeVisible();
+    expect(screen.queryByRole('form', { name: 'Dar acceso' })).not.toBeInTheDocument();
+  });
+
+  it('shows the pending invitation instead of inviting again, and ignores an expired one', async () => {
+    localStorage.setItem(
+      'cnbv_invitations',
+      JSON.stringify([
+        invitacion({}),
+        invitacion({
+          id: 'inv-vieja',
+          token: 'inv-token-ana',
+          email: 'ana@iglesia.org',
+          persona_id: 'p-ana',
+          expires_at: '2026-01-01T00:00:00.000Z',
+        }),
+      ]),
+    );
+    signIn(['admin_iglesia']);
+    const { unmount } = render(<AccesoPanel persona={EVA} />);
+
+    expect(await screen.findByText('Invitación pendiente')).toBeVisible();
+    expect(screen.getByLabelText<HTMLInputElement>('Enlace de la invitación').value).toContain(
+      'token=inv-token-eva',
+    );
+    expect(screen.queryByRole('form', { name: 'Dar acceso' })).not.toBeInTheDocument();
+    unmount();
+
+    render(<AccesoPanel persona={persona()} />);
+    expect(await screen.findByRole('form', { name: 'Dar acceso' })).toBeInTheDocument();
+    expect(screen.queryByText('Invitación pendiente')).not.toBeInTheDocument();
   });
 
   it('cannot give access to a Persona without an email', async () => {
@@ -99,16 +146,25 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     expect(within(form).getByRole('button', { name: 'Enviar invitación' })).toBeDisabled();
   });
 
-  it('«Vincular Usuario» suggests the Usuario with the same email first and links it', async () => {
+  it('steers to «Vincular Usuario» when a Usuario has the Persona’s email, and links it', async () => {
     signIn(['admin_iglesia']);
     render(<AccesoPanel persona={persona()} />);
 
-    const form = await screen.findByRole('form', { name: 'Vincular Usuario' });
+    const darAcceso = await screen.findByRole('form', { name: 'Dar acceso' });
+    expect(
+      within(darAcceso).getByText(
+        'Ya hay un Usuario con el email de esta Persona: vincúlalo abajo.',
+      ),
+    ).toBeVisible();
+    expect(within(darAcceso).getByRole('button', { name: 'Enviar invitación' })).toBeDisabled();
+
+    const form = screen.getByRole('form', { name: 'Vincular Usuario' });
     const select = within(form).getByLabelText('Usuario existente');
     const opciones = within(select)
       .getAllByRole('option')
       .map((o) => o.textContent);
     expect(opciones).toEqual([
+      'Elige un Usuario…',
       'Ana Díaz · ana@iglesia.org (mismo email)',
       'Zoe Ruiz · u-zoe@iglesia.org',
     ]);
@@ -118,6 +174,19 @@ describe('AccesoPanel: access of a Persona to the system', () => {
 
     expect(await screen.findByText(/Usuario vinculado:/)).toHaveTextContent('Ana Díaz');
     expect(screen.getByRole('list', { name: 'Roles de sistema' })).toHaveTextContent('Tesorero');
+  });
+
+  it('chooses nobody when no Usuario has the Persona’s email', async () => {
+    signIn(['admin_iglesia']);
+    render(<AccesoPanel persona={EVA} />);
+
+    const form = await screen.findByRole('form', { name: 'Vincular Usuario' });
+    const select = within(form).getByLabelText('Usuario existente');
+    expect(select).toHaveValue('');
+    expect(within(form).getByRole('button', { name: 'Vincular' })).toBeDisabled();
+
+    fireEvent.change(select, { target: { value: 'u-zoe' } });
+    expect(within(form).getByRole('button', { name: 'Vincular' })).toBeEnabled();
   });
 
   it('shows the linked Usuario with its roles and unlinks it after confirming', async () => {
@@ -130,11 +199,13 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Desvincular' }));
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Confirmar desvincular' })).getByRole('button', {
-        name: 'Sí, desvincular',
-      }),
-    );
+    const confirmar = screen.getByRole('group', { name: 'Confirmar desvincular' });
+    expect(within(confirmar).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+    fireEvent.click(within(confirmar).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('button', { name: 'Desvincular' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desvincular' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, desvincular' }));
 
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('Usuario desvinculado.'),
@@ -142,6 +213,36 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     expect(await screen.findByRole('form', { name: 'Dar acceso' })).toBeInTheDocument();
     const perfiles = JSON.parse(localStorage.getItem('cnbv_profiles') ?? '{}');
     expect(perfiles['u-luis'].persona_id).toBeNull();
+  });
+
+  it('says why a link was refused', async () => {
+    signIn(['admin_iglesia']);
+    render(<AccesoPanel persona={persona({ id: 'p-de-otra-iglesia', email: undefined })} />);
+
+    const form = await screen.findByRole('form', { name: 'Vincular Usuario' });
+    fireEvent.change(within(form).getByLabelText('Usuario existente'), {
+      target: { value: 'u-zoe' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Vincular' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No encontramos a esa Persona en tu Iglesia.',
+    );
+  });
+
+  it('offers to retry when the access cannot be loaded', async () => {
+    vi.spyOn(usuarioPersonaApi, 'usuarioDe').mockRejectedValueOnce(
+      new Error('No se pudo consultar el acceso de la Persona.'),
+    );
+    signIn(['admin_iglesia']);
+    render(<AccesoPanel persona={persona({ id: 'p-beto', email: undefined })} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se pudo consultar el acceso de la Persona.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByText(/Usuario vinculado:/)).toHaveTextContent('Luis Mora');
   });
 
   it('is not shown to anybody but the Administrador', () => {

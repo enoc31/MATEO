@@ -7,6 +7,7 @@ import {
   resolveUserRoles,
 } from '../utils/rolePermissions';
 import { requisitionsApi, type Invitation, type UserRole, type UserWithOng } from './api';
+import { PERSONAS_KEY, PERSONA_NO_ENCONTRADA } from './personas';
 import { loadUserRoles } from './userRoles';
 
 /**
@@ -54,10 +55,8 @@ export interface AccesoDado {
 }
 
 export const SIN_PERMISO_ACCESO = 'Solo el Administrador da acceso y vincula Usuarios.';
-const PERSONA_NO_ENCONTRADA = 'No encontramos a esa Persona en tu Iglesia.';
+const SIN_IGLESIA = 'Tu Usuario no pertenece a ninguna Iglesia.';
 const PROFILES_KEY = 'cnbv_profiles';
-/** The Personas of Modo Demostración, kept by api.ts under this key. */
-const PERSONAS_KEY = 'cnbv_beneficiaries';
 
 /** The Roles de sistema an Iglesia gives with «Dar acceso». */
 export const ROLES_DE_ACCESO: readonly UserRole[] = EKKLESIA_ROLE_OPTIONS.map(
@@ -69,8 +68,13 @@ export function puedeGestionarAcceso(usuario: { roles: readonly string[] } | nul
   return hasAnyRole(usuario, ACCESS_MANAGE_ROLES);
 }
 
-export function enlaceDeInvitacion(token: string, origen = window.location.origin): string {
-  return `${origen}/aceptar-invitacion?token=${encodeURIComponent(token)}`;
+export function enlaceDeInvitacion(token: string): string {
+  return `${window.location.origin}/aceptar-invitacion?token=${encodeURIComponent(token)}`;
+}
+
+/** A Usuario's name, or a neutral one when it has none. */
+function nombreDeUsuario(nombre: string | null | undefined): string {
+  return nombre?.trim() || 'Usuario de la Iglesia';
 }
 
 function normalizarEmail(email: string | null | undefined): string {
@@ -103,6 +107,36 @@ function asegurarPermiso(actor: { roles: readonly string[] }): void {
   if (!puedeGestionarAcceso(actor)) throw new Error(SIN_PERMISO_ACCESO);
 }
 
+/** Sends the invitation email; says why it did not reach the Persona, or null when it did. */
+async function enviarCorreo(invitacion: Invitation): Promise<string | null> {
+  const sinCorreo = 'La invitación quedó creada, pero el correo no salió. Comparte el enlace.';
+  try {
+    const { data, error } = await supabase.functions.invoke<NotifyInvitationReply>(
+      'notify-invitation',
+      { body: { invitationId: invitacion.id } },
+    );
+    const fallo = error ?? data?.error;
+    if (fallo) {
+      console.error('The invitation email did not go out:', fallo);
+      return sinCorreo;
+    }
+    if (data?.sandboxRedirected) {
+      return `El servicio de correo está en modo de prueba y no se lo envió a ${invitacion.email}. Comparte el enlace.`;
+    }
+    return null;
+  } catch (error) {
+    console.error('The email service did not answer:', error);
+    return sinCorreo;
+  }
+}
+
+/** What notify-invitation answers. */
+interface NotifyInvitationReply {
+  error?: string;
+  /** Resend's test mode sent it to the account owner instead. */
+  sandboxRedirected?: boolean;
+}
+
 interface PerfilRow {
   id: string;
   nombre_completo: string | null;
@@ -118,7 +152,7 @@ export const usuarioPersonaApi = {
       if (!perfil) return null;
       return {
         id: perfil.id,
-        nombre: perfil.nombre_completo,
+        nombre: nombreDeUsuario(perfil.nombre_completo),
         email: perfil.email,
         roles: resolveUserRoles(perfil.rol, null),
       };
@@ -133,7 +167,7 @@ export const usuarioPersonaApi = {
     if (!data) return null;
     return {
       id: data.id,
-      nombre: data.nombre_completo || 'Usuario de la Iglesia',
+      nombre: nombreDeUsuario(data.nombre_completo),
       email: data.email ?? '',
       roles: await loadUserRoles(supabase, data.id, data.rol),
     };
@@ -148,7 +182,7 @@ export const usuarioPersonaApi = {
     if (supabaseConfig.isSimulationMode) {
       candidatos = Object.values(readProfiles())
         .filter((p) => p.ong_id === ongId && p.aprobado && !p.persona_id)
-        .map((p) => ({ id: p.id, nombre: p.nombre_completo, email: p.email }));
+        .map((p) => ({ id: p.id, nombre: nombreDeUsuario(p.nombre_completo), email: p.email }));
     } else {
       const { data, error } = await supabase
         .from('usuarios_perfiles')
@@ -160,7 +194,7 @@ export const usuarioPersonaApi = {
       if (error) throw new Error('No se pudieron cargar los Usuarios.', { cause: error });
       candidatos = ((data ?? []) as PerfilRow[]).map((p) => ({
         id: p.id,
-        nombre: p.nombre_completo || 'Usuario de la Iglesia',
+        nombre: nombreDeUsuario(p.nombre_completo),
         email: p.email ?? '',
       }));
     }
@@ -241,10 +275,18 @@ export const usuarioPersonaApi = {
     }
   },
 
-  /** The pending «Dar acceso» invitation of the Persona, if there is one. */
+  /** The «Dar acceso» invitation of the Persona that can still be accepted, if there is one. */
   async invitacionPendiente(personaId: string, ongId: string): Promise<Invitation | null> {
-    const pendientes = await requisitionsApi.getInvitationsByOng(ongId);
-    return pendientes.find((i) => i.persona_id === personaId) ?? null;
+    const invitaciones = await requisitionsApi.getInvitationsByOng(ongId);
+    const ahora = Date.now();
+    return (
+      invitaciones.find(
+        (i) =>
+          i.persona_id === personaId &&
+          i.estado === 'pendiente' &&
+          new Date(i.expires_at).getTime() > ahora,
+      ) ?? null
+    );
   },
 
   /**
@@ -253,7 +295,7 @@ export const usuarioPersonaApi = {
    */
   async darAcceso(persona: PersonaAcceso, rol: UserRole, actor: ActorAcceso): Promise<AccesoDado> {
     asegurarPermiso(actor);
-    if (!actor.ong_id) throw new Error(PERSONA_NO_ENCONTRADA);
+    if (!actor.ong_id) throw new Error(SIN_IGLESIA);
     const email = normalizarEmail(persona.email);
     if (!email) throw new Error('Agrega el email de la Persona para darle acceso.');
     if (!emailValido(email)) throw new Error('El email de la Persona no es válido.');
@@ -281,18 +323,6 @@ export const usuarioPersonaApi = {
       };
     }
 
-    const { data, error } = await supabase.functions.invoke('notify-invitation', {
-      body: { invitationId: invitacion.id },
-    });
-    const fallo = error ?? (data as { error?: unknown } | null)?.error;
-    if (fallo) {
-      console.error('The invitation email did not go out:', fallo);
-      return {
-        invitacion,
-        enlace,
-        avisoCorreo: 'La invitación quedó creada, pero el correo no salió. Comparte el enlace.',
-      };
-    }
-    return { invitacion, enlace, avisoCorreo: null };
+    return { invitacion, enlace, avisoCorreo: await enviarCorreo(invitacion) };
   },
 };

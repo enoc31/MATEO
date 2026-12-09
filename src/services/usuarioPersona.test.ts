@@ -243,5 +243,24 @@ describe('Usuario ↔ Persona with Supabase', () => {
       ADMIN,
     );
     expect(sinCorreo.avisoCorreo).toMatch(/el correo no salió/);
+
+    supabase.functions.invoke.mockRejectedValueOnce(new Error('no answer'));
+    const sinRespuesta = await usuarioPersonaApi.darAcceso(
+      { id: 'p-1', email: 'a@i.org' },
+      'pastor',
+      ADMIN,
+    );
+    expect(sinRespuesta.avisoCorreo).toMatch(/el correo no salió/);
+
+    supabase.functions.invoke.mockResolvedValueOnce({
+      data: { sandboxRedirected: true },
+      error: null,
+    });
+    const dePrueba = await usuarioPersonaApi.darAcceso(
+      { id: 'p-1', email: 'a@i.org' },
+      'pastor',
+      ADMIN,
+    );
+    expect(dePrueba.avisoCorreo).toMatch(/modo de prueba y no se lo envió a a@i.org/);
   });
 });

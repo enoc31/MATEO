@@ -2,7 +2,7 @@
 -- Iglesia; only the Administrador links, unlinks and gives access.
 BEGIN;
 
-SELECT plan(24);
+SELECT plan(26);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000101', 'Iglesia A vínculo', 'ekklesia'),
@@ -165,13 +165,13 @@ SELECT throws_ok(
     WHERE id = 'a7000000-0000-0000-0000-000000000101'$$,
   '42501',
   NULL,
-  'A Usuario cannot link themselves by editing their profile'
+  'A Usuario cannot link themselves by editing their own Usuario'
 );
 
 SELECT lives_ok(
   $$UPDATE public.usuarios_perfiles SET nombre_completo = 'Tesorero Siete'
     WHERE id = 'a7000000-0000-0000-0000-000000000101'$$,
-  'A Usuario still edits the rest of their profile'
+  'A Usuario still edits the rest of their own data'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'b2000000-0000-0000-0000-000000000101', true);
@@ -197,8 +197,8 @@ SELECT is(
 RESET ROLE;
 
 -- ── Accepting an invitation from «Dar acceso» ────────────────────────────
--- What accept-invitation does: mark it accepted, create the account (the
--- profile comes from handle_new_user), write the profile, then link.
+-- What accept-invitation does: mark it accepted, create the Usuario (its
+-- row comes from handle_new_user), write its data, then link.
 UPDATE public.invitaciones SET estado = 'aceptada' WHERE token = 'tok-101-dar-acceso-0000000';
 INSERT INTO auth.users (id, email) VALUES
   ('a8000000-0000-0000-0000-000000000101', 'carla@example.test'),
@@ -255,6 +255,30 @@ SELECT is(
   NULL,
   'Deleting a Persona keeps its Usuario, without a link'
 );
+
+-- An Administrador whose admin role is an additional Rol de sistema also invites.
+INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
+VALUES ('a7000000-0000-0000-0000-000000000101', 'admin_iglesia', 'a1000000-0000-0000-0000-000000000101');
+
+SELECT set_config('request.jwt.claim.sub', 'a7000000-0000-0000-0000-000000000101', true);
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(
+  $$INSERT INTO public.invitaciones (ong_id, email, rol, token, persona_id)
+    VALUES ('a1000000-0000-0000-0000-000000000101', 'roles@example.test', 'tesorero',
+            'tok-101-rol-adicional-000000', 'p101-a2')$$,
+  'An Administrador by an additional Rol de sistema creates an invitation'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a9000000-0000-0000-0000-000000000101', true);
+SELECT throws_ok(
+  $$INSERT INTO public.invitaciones (ong_id, email, rol, token, persona_id)
+    VALUES ('a1000000-0000-0000-0000-000000000101', 'pastor@example.test', 'tesorero',
+            'tok-101-pastor-000000000000', 'p101-a2')$$,
+  '42501',
+  NULL,
+  'A Pastor cannot create an invitation'
+);
+RESET ROLE;
 
 -- Even if the trigger that drops the link were off, the CHECK holds.
 ALTER TABLE public.usuarios_perfiles DISABLE TRIGGER trg_soltar_persona;
