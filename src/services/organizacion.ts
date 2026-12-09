@@ -1,6 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
-import { ORG_STRUCTURE_ROLES, hasAnyRole } from '../utils/rolePermissions';
+import { ORG_EDIT_ROLES, hasAnyRole, type RoleHolder } from '../utils/rolePermissions';
 import { demoOrganizacion } from './organizacionDemo';
 
 /**
@@ -48,10 +48,8 @@ export interface IglesiaRef {
   nombre: string;
 }
 
-/** Who asks for a change, as the screen knows them. */
-export interface ActorOrganizacion {
-  roles: readonly string[];
-}
+/** Who asks for a change, as the screen knows them: their Roles de sistema. */
+export type ActorOrganizacion = RoleHolder;
 
 /** A sub-Unidad to add: its name, its Tipo de unidad and the Unidad it hangs from. */
 export interface NuevaSubunidad {
@@ -60,14 +58,15 @@ export interface NuevaSubunidad {
   tipoId: string;
 }
 
-export const SIN_PERMISO_ESTRUCTURA =
-  'Solo el Administrador o el Secretario cambian la estructura del Organigrama.';
+export const SIN_PERMISO_ORGANIGRAMA =
+  'Solo el Administrador o el Secretario cambian las Unidades del Organigrama.';
 const UNIDAD_NO_ENCONTRADA = 'No encontramos esa Unidad en el Organigrama de tu Iglesia.';
-const NOMBRE_MAXIMO = 120;
+/** The longest name of a Unidad, as the database allows it. */
+export const NOMBRE_MAXIMO_UNIDAD = 120;
 
 /** The Administrador and the Secretario add sub-Unidades, rename Unidades and change their Tipo. */
 export function puedeEditarEstructura(usuario: ActorOrganizacion | null | undefined): boolean {
-  return hasAnyRole(usuario, ORG_STRUCTURE_ROLES);
+  return hasAnyRole(usuario, ORG_EDIT_ROLES);
 }
 
 /** The Tipos de unidad a Unidad can take now, in their order. */
@@ -79,13 +78,14 @@ export function tiposActivos(org: Organizacion): TipoUnidad[] {
 export function validarNombreUnidad(nombre: string): string | null {
   const limpio = nombre.trim();
   if (!limpio) return 'Escribe el nombre de la Unidad.';
-  if (limpio.length > NOMBRE_MAXIMO) {
-    return `El nombre de una Unidad admite hasta ${NOMBRE_MAXIMO} caracteres.`;
+  if (limpio.length > NOMBRE_MAXIMO_UNIDAD) {
+    return `El nombre de una Unidad admite hasta ${NOMBRE_MAXIMO_UNIDAD} caracteres.`;
   }
   return null;
 }
 
-function validarTipo(org: Organizacion, tipoId: string): string | null {
+/** Why a Unidad cannot take that Tipo de unidad, or null when it can: it must be active. */
+export function validarTipoUnidad(org: Organizacion, tipoId: string): string | null {
   return org.tipos.some((t) => t.id === tipoId && t.activo)
     ? null
     : 'Elige un Tipo de unidad activo.';
@@ -96,32 +96,45 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   const padre = org.unidad(nueva.padreId);
   if (!padre) return UNIDAD_NO_ENCONTRADA;
   if (padre.archivada) return 'Una Unidad archivada no admite sub-Unidades nuevas.';
-  return validarNombreUnidad(nueva.nombre) ?? validarTipo(org, nueva.tipoId);
+  return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
-/** The Unidad to rename or retype: any but the root. */
-function unidadBajoLaRaiz(org: Organizacion, unidadId: string, siEsRaiz: string): Unidad {
+/** The Unidad to rename or retype. Throws `mensajeSiEsRaiz` for the root, which allows neither. */
+function unidadNoRaiz(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
   const unidad = org.unidad(unidadId);
   if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
-  if (unidad.parentId === null) throw new Error(siEsRaiz);
+  if (unidad.parentId === null) throw new Error(mensajeSiEsRaiz);
   return unidad;
 }
 
-function asegurarPermiso(actor: ActorOrganizacion): void {
-  if (!puedeEditarEstructura(actor)) throw new Error(SIN_PERMISO_ESTRUCTURA);
+/** The Unidades with one of them replaced. */
+function conUnidad(unidades: readonly Unidad[], cambiada: Unidad): Unidad[] {
+  return unidades.map((u) => (u.id === cambiada.id ? cambiada : u));
 }
 
-/** The message for a refused write: the database's own words for its structure rules. */
-function mensajeDeEscritura(error: { code?: string; message?: string }): string {
-  if (error.code === '42501') return SIN_PERMISO_ESTRUCTURA;
-  if (error.code === '23514' && error.message && !error.message.includes('violates check')) {
+function asegurarPermiso(actor: ActorOrganizacion): void {
+  if (!puedeEditarEstructura(actor)) throw new Error(SIN_PERMISO_ORGANIGRAMA);
+}
+
+/**
+ * The message for a refused write. The rules of the Organigrama raise their
+ * message with HINT 'organigrama'; any other refusal gets a generic one.
+ */
+function mensajeDeEscritura(error: {
+  code?: string;
+  message?: string;
+  hint?: string | null;
+}): string {
+  if (error.code === '42501') return SIN_PERMISO_ORGANIGRAMA;
+  if (error.code === '23514' && error.hint === 'organigrama' && error.message) {
     return error.message;
   }
   return 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.';
 }
 
 // ── Modo Demostración: the Organigrama of the demo Iglesia, kept in this browser ──
-const demoKey = (iglesiaId: string) => `mateo_organigrama_${iglesiaId}`;
+// Versioned: a new demo Organigrama replaces the copies saved by older versions.
+const demoKey = (iglesiaId: string) => `mateo_organigrama_v1_${iglesiaId}`;
 
 interface OrganigramaGuardado {
   unidades: Unidad[];
@@ -152,7 +165,25 @@ function guardarDemo(
   unidades: readonly Unidad[],
   tipos: readonly TipoUnidad[],
 ) {
-  localStorage.setItem(demoKey(iglesia.id), JSON.stringify({ unidades, tipos }));
+  try {
+    localStorage.setItem(demoKey(iglesia.id), JSON.stringify({ unidades, tipos }));
+  } catch (error) {
+    throw new Error(
+      'No se pudo guardar el cambio en este navegador. Libera espacio e inténtalo de nuevo.',
+      {
+        cause: error,
+      },
+    );
+  }
+}
+
+/** A new id for a Unidad of the demo, also where crypto.randomUUID is missing. */
+function nuevoIdDemo(): string {
+  const aleatorio =
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `demo-u-${aleatorio}`;
 }
 
 /** Builds the queries over one Iglesia's Unidades and Tipos de unidad. */
@@ -236,8 +267,8 @@ async function guardarCambio(
   cambiada: Unidad,
   columnas: { nombre: string } | { tipo_unidad_id: string },
 ): Promise<Organizacion> {
-  const unidades = org.unidades.map((u) => (u.id === cambiada.id ? cambiada : u));
   if (supabaseConfig.isSimulationMode) {
+    const unidades = conUnidad(org.unidades, cambiada);
     guardarDemo(iglesia, unidades, org.tipos);
     return crearOrganizacion(unidades, org.tipos);
   }
@@ -251,12 +282,8 @@ async function guardarCambio(
     .maybeSingle<UnidadRow>();
   if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
   // RLS hides the row from whoever may not change it: nothing was saved.
-  if (!data) throw new Error(SIN_PERMISO_ESTRUCTURA);
-  const guardada = deFila(data);
-  return crearOrganizacion(
-    org.unidades.map((u) => (u.id === guardada.id ? guardada : u)),
-    org.tipos,
-  );
+  if (!data) throw new Error(SIN_PERMISO_ORGANIGRAMA);
+  return crearOrganizacion(conUnidad(org.unidades, deFila(data)), org.tipos);
 }
 
 export const organizacionApi = {
@@ -301,7 +328,7 @@ export const organizacionApi = {
     let unidad: Unidad;
     if (supabaseConfig.isSimulationMode) {
       unidad = {
-        id: `demo-u-${crypto.randomUUID()}`,
+        id: nuevoIdDemo(),
         nombre,
         tipoId: nueva.tipoId,
         parentId: nueva.padreId,
@@ -334,7 +361,7 @@ export const organizacionApi = {
     actor: ActorOrganizacion,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const unidad = unidadBajoLaRaiz(
+    const unidad = unidadNoRaiz(
       org,
       unidadId,
       'La raíz lleva el nombre de la Iglesia: cámbialo en el Perfil de la Iglesia.',
@@ -354,8 +381,8 @@ export const organizacionApi = {
     actor: ActorOrganizacion,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const unidad = unidadBajoLaRaiz(org, unidadId, 'La raíz no tiene Tipo de unidad.');
-    const rechazo = validarTipo(org, tipoId);
+    const unidad = unidadNoRaiz(org, unidadId, 'La raíz no tiene Tipo de unidad.');
+    const rechazo = validarTipoUnidad(org, tipoId);
     if (rechazo) throw new Error(rechazo);
     return guardarCambio(iglesia, org, { ...unidad, tipoId }, { tipo_unidad_id: tipoId });
   },

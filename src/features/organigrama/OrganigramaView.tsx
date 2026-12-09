@@ -20,7 +20,7 @@ import type { Organizacion } from '../../services/organizacion';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { boundsOf, layoutOrg, type OrgLayout, type UnidadNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
-import { UnidadDetalle, type EditorEstructura } from './UnidadDetalle';
+import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
 type Flow = ReactFlowInstance<UnidadNode, Edge>;
@@ -90,7 +90,7 @@ function ZoomLabel() {
 interface OrganigramaViewProps {
   org: Organizacion;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
-  editor: EditorEstructura | null;
+  editor: EditorOrganigrama | null;
 }
 
 export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor }) => {
@@ -124,9 +124,14 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
     });
 
   // Positions are computed, not measured, so the next layout can be framed at once.
-  const selectUnit = (id: string) => {
+  /** Focuses the box of a Unidad and opens its detail. */
+  const abrirDetalle = (id: string) => {
     setFocusUnit(id);
     setDetalle(id);
+  };
+
+  const selectUnit = (id: string) => {
+    abrirDetalle(id);
     const next = new Set(expanded);
     for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
     setExpanded(next);
@@ -142,14 +147,11 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
     expanded,
     showArchived,
     toggle,
-    abrir: (id) => {
-      setFocusUnit(id);
-      setDetalle(id);
-    },
+    abrir: abrirDetalle,
   };
 
   // A new sub-Unidad shows up at once: its Unidad superior opens in the chart.
-  const editorVista: EditorEstructura | null = editor && {
+  const editorQueExpande: EditorOrganigrama | null = editor && {
     ...editor,
     agregarSubunidad: async (nueva) => {
       await editor.agregarSubunidad(nueva);
@@ -274,7 +276,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor })
         <UnidadDetalle
           org={org}
           unidadId={detalle}
-          editor={editorVista}
+          editor={editorQueExpande}
+          mostrarArchivadas={showArchived}
           onClose={() => setDetalle(null)}
           onOpen={selectUnit}
         />

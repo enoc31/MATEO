@@ -286,7 +286,23 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     );
   });
 
-  it('an archived Unidad admits no new sub-Unidades', async () => {
+  it('lists the archived sub-Unidades only with «Archivadas»', async () => {
+    await openOrganigrama();
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    let raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Consejo de Ancianos' })).toBeInTheDocument();
+    expect(
+      within(raiz).queryByRole('button', { name: 'Comité Pro-Templo' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(raiz).getByRole('button', { name: 'Cerrar' }));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+    fireEvent.click(await findBox('Iglesia Bautista Emanuel'));
+    raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('button', { name: 'Comité Pro-Templo' })).toBeInTheDocument();
+  });
+
+  it('an archived Unidad admits no new sub-Unidades, but is still renamed', async () => {
     inOrganization('ekklesia', ['admin_iglesia']);
     await openOrganigrama();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
@@ -300,6 +316,47 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(
       within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
     ).not.toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.change(within(detalle).getByLabelText('Nombre'), {
+      target: { value: 'Comité Pro-Templo (2019)' },
+    });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Unidad renombrada: «Comité Pro-Templo (2019)».',
+    );
+  });
+
+  it('Escape leaves a step for the detail, and nothing closes the dialog while saving', async () => {
+    inOrganization('ekklesia', ['admin_iglesia']);
+    let terminar: () => void = () => undefined;
+    vi.spyOn(organizacionApi, 'renombrar').mockImplementation(
+      (_iglesia, org) =>
+        new Promise((resolve) => {
+          terminar = () => resolve(org);
+        }),
+    );
+    await openOrganigrama();
+    fireEvent.click(await findBox('Comité de Finanzas'));
+    const detalle = await screen.findByRole('dialog', { name: 'Comité de Finanzas' });
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(detalle).queryByRole('form')).not.toBeInTheDocument();
+    expect(within(detalle).getByRole('button', { name: 'Renombrar' })).toBeInTheDocument();
+
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
+    expect(await within(detalle).findByRole('button', { name: 'Guardando…' })).toBeDisabled();
+    expect(within(detalle).getByRole('button', { name: 'Cerrar' })).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Comité de Finanzas' })).toBeInTheDocument();
+
+    terminar();
+    expect(await within(detalle).findByRole('status')).toHaveTextContent('Unidad renombrada');
+    expect(within(detalle).getByRole('button', { name: 'Cerrar' })).toBeEnabled();
   });
 
   it('says why a change was not saved, and keeps the form', async () => {

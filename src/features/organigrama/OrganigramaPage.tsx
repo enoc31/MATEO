@@ -9,7 +9,7 @@ import {
   type Organizacion,
 } from '../../services/organizacion';
 import { OrganigramaView } from './OrganigramaView';
-import type { EditorEstructura } from './UnidadDetalle';
+import type { EditorOrganigrama } from './UnidadDetalle';
 
 type Carga =
   | { estado: 'cargando' }
@@ -22,7 +22,7 @@ function crearEditor(
   org: Organizacion,
   actor: ActorOrganizacion,
   onCambio: (org: Organizacion) => void,
-): EditorEstructura {
+): EditorOrganigrama {
   return {
     agregarSubunidad: async (nueva) =>
       onCambio(await organizacionApi.agregarSubunidad(iglesia, org, nueva, actor)),

@@ -2,9 +2,11 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import {
+  NOMBRE_MAXIMO_UNIDAD,
   tiposActivos,
   validarNombreUnidad,
   validarSubunidad,
+  validarTipoUnidad,
   type NuevaSubunidad,
   type Organizacion,
   type Unidad,
@@ -12,8 +14,8 @@ import {
 import { tipoMeta } from './chartUi';
 import { useDialogo } from './useDialogo';
 
-/** The structure commands the screen offers to the Administrador and the Secretario. */
-export interface EditorEstructura {
+/** The commands on the Unidades the screen offers to the Administrador and the Secretario. */
+export interface EditorOrganigrama {
   agregarSubunidad(nueva: NuevaSubunidad): Promise<void>;
   renombrar(unidadId: string, nombre: string): Promise<void>;
   cambiarTipo(unidadId: string, tipoId: string): Promise<void>;
@@ -31,8 +33,10 @@ interface Vista {
 interface UnidadDetalleProps {
   org: Organizacion;
   unidadId: string;
-  /** Null for whoever only reads the structure. */
-  editor: EditorEstructura | null;
+  /** Null for whoever only reads the Organigrama. */
+  editor: EditorOrganigrama | null;
+  /** The archived sub-Unidades are listed only with «Archivadas», as in the chart. */
+  mostrarArchivadas: boolean;
   onClose: () => void;
   onOpen: (unidadId: string) => void;
 }
@@ -42,18 +46,34 @@ interface UnidadDetalleProps {
  * sub-Unidades as links. The Administrador and the Secretario also add
  * sub-Unidades, rename it and change its Tipo, as steps inside the dialog.
  */
-export function UnidadDetalle({ org, unidadId, editor, onClose, onOpen }: UnidadDetalleProps) {
+export function UnidadDetalle({
+  org,
+  unidadId,
+  editor,
+  mostrarArchivadas,
+  onClose,
+  onOpen,
+}: UnidadDetalleProps) {
   const dialogoRef = useRef<HTMLDivElement>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const tituloId = useId();
   const [vista, setVista] = useState<Vista>({ unidadId, paso: 'detalle', aviso: null });
-  useDialogo(dialogoRef, onClose);
+  // While a change is being saved the dialog stays open, so its result is seen.
+  const [guardando, setGuardando] = useState(false);
 
   // Another Unidad opens at its detail.
   const { paso, aviso } =
     vista.unidadId === unidadId ? vista : { paso: 'detalle' as const, aviso: null };
   const irA = (siguiente: Paso, avisoNuevo: string | null = null) =>
     setVista({ unidadId, paso: siguiente, aviso: avisoNuevo });
+
+  // Escape or the backdrop: a step goes back to the detail, the detail closes.
+  const salir = () => {
+    if (guardando) return;
+    if (paso === 'detalle') onClose();
+    else irA('detalle');
+  };
+  useDialogo(dialogoRef, salir);
 
   // The title takes the focus on opening, on another Unidad and back at the detail.
   useEffect(() => {
@@ -64,14 +84,19 @@ export function UnidadDetalle({ org, unidadId, editor, onClose, onOpen }: Unidad
   if (!unidad) return null;
   const esRaiz = unidad.parentId === null;
   const ancestros = org.ruta(unidad.id).slice(0, -1);
-  const subunidades = org.hijos(unidad.id, true);
-  const volver = () => irA('detalle');
+  const subunidades = org.hijos(unidad.id, mostrarArchivadas);
+  const comunesDelPaso: PasoProps | null = editor && {
+    editor,
+    onListo: (texto: string) => irA('detalle', texto),
+    onCancelar: () => irA('detalle'),
+    onGuardando: setGuardando,
+  };
 
   return createPortal(
     <div
       className="org-modal-fondo"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) salir();
       }}
     >
       <div
@@ -88,7 +113,13 @@ export function UnidadDetalle({ org, unidadId, editor, onClose, onOpen }: Unidad
               {unidad.nombre}
             </h2>
           </div>
-          <button type="button" className="org-modal-cerrar" aria-label="Cerrar" onClick={onClose}>
+          <button
+            type="button"
+            className="org-modal-cerrar"
+            aria-label="Cerrar"
+            disabled={guardando}
+            onClick={onClose}
+          >
             <X size={20} aria-hidden="true" />
           </button>
         </header>
@@ -124,11 +155,13 @@ export function UnidadDetalle({ org, unidadId, editor, onClose, onOpen }: Unidad
             {editor && unidad.archivada && (
               <p className="org-modal-nota">Unidad archivada: no admite sub-Unidades nuevas.</p>
             )}
-            {editor && !unidad.archivada && (
+            {editor && (
               <div className="org-modal-acciones">
-                <button type="button" className="btn btn-primary" onClick={() => irA('agregar')}>
-                  Agregar sub-Unidad
-                </button>
+                {!unidad.archivada && (
+                  <button type="button" className="btn btn-primary" onClick={() => irA('agregar')}>
+                    Agregar sub-Unidad
+                  </button>
+                )}
                 {!esRaiz && (
                   <>
                     <button
@@ -177,31 +210,14 @@ export function UnidadDetalle({ org, unidadId, editor, onClose, onOpen }: Unidad
           </div>
         )}
 
-        {editor && paso === 'agregar' && (
-          <FormSubunidad
-            org={org}
-            padre={unidad}
-            editor={editor}
-            onListo={(texto) => irA('detalle', texto)}
-            onCancelar={volver}
-          />
+        {comunesDelPaso && paso === 'agregar' && (
+          <FormSubunidad {...comunesDelPaso} org={org} padre={unidad} />
         )}
-        {editor && paso === 'renombrar' && (
-          <FormNombre
-            unidad={unidad}
-            editor={editor}
-            onListo={(texto) => irA('detalle', texto)}
-            onCancelar={volver}
-          />
+        {comunesDelPaso && paso === 'renombrar' && (
+          <FormNombre {...comunesDelPaso} unidad={unidad} />
         )}
-        {editor && paso === 'tipo' && (
-          <FormTipo
-            org={org}
-            unidad={unidad}
-            editor={editor}
-            onListo={(texto) => irA('detalle', texto)}
-            onCancelar={volver}
-          />
+        {comunesDelPaso && paso === 'tipo' && (
+          <FormTipo {...comunesDelPaso} org={org} unidad={unidad} />
         )}
       </div>
     </div>,
@@ -224,6 +240,7 @@ interface PasoFormularioProps {
   validar: () => string | null;
   enviar: () => Promise<void>;
   onCancelar: () => void;
+  onGuardando: (guardando: boolean) => void;
   children: React.ReactNode;
 }
 
@@ -234,10 +251,15 @@ function PasoFormulario({
   validar,
   enviar,
   onCancelar,
+  onGuardando,
   children,
 }: PasoFormularioProps) {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const marcar = (valor: boolean) => {
+    setGuardando(valor);
+    onGuardando(valor);
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -247,12 +269,13 @@ function PasoFormulario({
       return;
     }
     setError(null);
-    setGuardando(true);
+    marcar(true);
     try {
       await enviar();
+      onGuardando(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el cambio.');
-      setGuardando(false);
+      marcar(false);
     }
   };
 
@@ -283,9 +306,10 @@ function PasoFormulario({
 }
 
 interface PasoProps {
-  editor: EditorEstructura;
+  editor: EditorOrganigrama;
   onListo: (aviso: string) => void;
   onCancelar: () => void;
+  onGuardando: (guardando: boolean) => void;
 }
 
 function FormSubunidad({
@@ -294,6 +318,7 @@ function FormSubunidad({
   editor,
   onListo,
   onCancelar,
+  onGuardando,
 }: PasoProps & { org: Organizacion; padre: Unidad }) {
   const activos = tiposActivos(org);
   const [nombre, setNombre] = useState('');
@@ -311,6 +336,7 @@ function FormSubunidad({
         onListo(`Sub-Unidad «${nombre.trim()}» agregada.`);
       }}
       onCancelar={onCancelar}
+      onGuardando={onGuardando}
     >
       <p className="org-modal-nota">Bajo {padre.nombre}.</p>
       <label className="form-label" htmlFor="org-subunidad-nombre">
@@ -321,13 +347,11 @@ function FormSubunidad({
         ref={nombreRef}
         className="app-input"
         value={nombre}
-        maxLength={120}
+        maxLength={NOMBRE_MAXIMO_UNIDAD}
         onChange={(e) => setNombre(e.target.value)}
       />
       {activos.length === 0 ? (
-        <p className="org-modal-nota">
-          No hay Tipos de unidad activos. Actívalos en Configuración.
-        </p>
+        <p className="org-modal-nota">No hay Tipos de unidad activos para elegir.</p>
       ) : (
         <>
           <label className="form-label" htmlFor="org-subunidad-tipo">
@@ -351,7 +375,13 @@ function FormSubunidad({
   );
 }
 
-function FormNombre({ unidad, editor, onListo, onCancelar }: PasoProps & { unidad: Unidad }) {
+function FormNombre({
+  unidad,
+  editor,
+  onListo,
+  onCancelar,
+  onGuardando,
+}: PasoProps & { unidad: Unidad }) {
   const [nombre, setNombre] = useState(unidad.nombre);
   const nombreRef = useFocoInicial<HTMLInputElement>();
 
@@ -365,6 +395,7 @@ function FormNombre({ unidad, editor, onListo, onCancelar }: PasoProps & { unida
         onListo(`Unidad renombrada: «${nombre.trim()}».`);
       }}
       onCancelar={onCancelar}
+      onGuardando={onGuardando}
     >
       <label className="form-label" htmlFor="org-unidad-nombre">
         Nombre
@@ -374,7 +405,7 @@ function FormNombre({ unidad, editor, onListo, onCancelar }: PasoProps & { unida
         ref={nombreRef}
         className="app-input"
         value={nombre}
-        maxLength={120}
+        maxLength={NOMBRE_MAXIMO_UNIDAD}
         onChange={(e) => setNombre(e.target.value)}
       />
     </PasoFormulario>
@@ -387,23 +418,25 @@ function FormTipo({
   editor,
   onListo,
   onCancelar,
+  onGuardando,
 }: PasoProps & { org: Organizacion; unidad: Unidad }) {
   const activos = tiposActivos(org);
   const actualActivo = activos.some((t) => t.id === unidad.tipoId);
   const [tipoId, setTipoId] = useState(actualActivo ? (unidad.tipoId ?? '') : '');
   const tipoRef = useFocoInicial<HTMLSelectElement>();
-  const elegido = activos.find((t) => t.id === tipoId);
 
   return (
     <PasoFormulario
       etiqueta="Cambiar Tipo de unidad"
       textoEnviar="Guardar Tipo"
-      validar={() => (elegido ? null : 'Elige un Tipo de unidad activo.')}
+      validar={() => validarTipoUnidad(org, tipoId)}
       enviar={async () => {
         await editor.cambiarTipo(unidad.id, tipoId);
-        onListo(`${unidad.nombre} ahora es ${elegido?.nombre ?? 'de otro Tipo'}.`);
+        const nuevo = activos.find((t) => t.id === tipoId)?.nombre ?? 'de otro Tipo';
+        onListo(`${unidad.nombre} ahora es ${nuevo}.`);
       }}
       onCancelar={onCancelar}
+      onGuardando={onGuardando}
     >
       <p className="org-modal-nota">Tipo actual: {org.tipoNombre(unidad)}.</p>
       <label className="form-label" htmlFor="org-unidad-tipo">

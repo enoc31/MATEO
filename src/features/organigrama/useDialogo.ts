@@ -4,14 +4,14 @@ const ENFOCABLES =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 /**
- * A modal dialog for the keyboard: Escape closes it, Tab stays inside it, and
- * on closing the focus goes back to whatever opened it.
+ * A modal dialog for the keyboard: Escape runs `onEscape` (usually closing it),
+ * Tab stays inside it, and on closing the focus goes back to whatever opened it.
  */
-export function useDialogo(dialogo: RefObject<HTMLElement | null>, onClose: () => void): void {
-  const cerrar = useRef(onClose);
+export function useDialogo(dialogo: RefObject<HTMLElement | null>, onEscape: () => void): void {
+  const alEscape = useRef(onEscape);
   useEffect(() => {
-    cerrar.current = onClose;
-  }, [onClose]);
+    alEscape.current = onEscape;
+  }, [onEscape]);
 
   useEffect(() => {
     const abridor = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -19,7 +19,7 @@ export function useDialogo(dialogo: RefObject<HTMLElement | null>, onClose: () =
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        cerrar.current();
+        alEscape.current();
         return;
       }
       if (e.key !== 'Tab' || !dialogo.current) return;

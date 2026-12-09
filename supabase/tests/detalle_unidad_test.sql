@@ -4,7 +4,7 @@
 -- and has no Tipo, and every other Rol de sistema changes nothing.
 BEGIN;
 
-SELECT plan(18);
+SELECT plan(20);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000093', 'Iglesia Detalle', 'ekklesia');
@@ -38,7 +38,7 @@ WHERE id = 'd3000000-0000-0000-0000-000000000093';
 UPDATE public.tipos_unidad SET activo = false
 WHERE id = (SELECT consejo FROM ids);
 
--- e2 Administrador · e3 Secretario · e4 Pastor · e5 Líder · e6 Tesorero · e7 Auditor
+-- e2 Administrador · e3 Secretario · e4 Pastor · e5 Líder · e6 Tesorero · e7 Auditor de la Iglesia
 INSERT INTO auth.users (id, email) VALUES
   ('e2000000-0000-0000-0000-000000000093', 'detalle-admin@example.test'),
   ('e3000000-0000-0000-0000-000000000093', 'detalle-secretario@example.test'),
@@ -55,7 +55,7 @@ FROM (VALUES
   ('e4000000-0000-0000-0000-000000000093', 'pastor'),
   ('e5000000-0000-0000-0000-000000000093', 'lider_ministerio'),
   ('e6000000-0000-0000-0000-000000000093', 'tesorero'),
-  ('e7000000-0000-0000-0000-000000000093', 'auditor')
+  ('e7000000-0000-0000-0000-000000000093', 'auditor_iglesia')
 ) AS v (id, rol)
 WHERE p.id = v.id;
 
@@ -172,6 +172,14 @@ SELECT is(
 );
 UPDATE public.unidades SET nombre = 'Cambio del Pastor', tipo_unidad_id = (SELECT ministerio FROM ids)
 WHERE id = 'd4000000-0000-0000-0000-000000000093';
+SELECT throws_ok(
+  $$INSERT INTO public.unidades (ong_id, nombre, tipo_unidad_id, unidad_superior_id)
+    SELECT 'c1000000-0000-0000-0000-000000000093', 'Del Pastor', ministerio, raiz
+    FROM ids$$,
+  '42501',
+  NULL,
+  'A Pastor cannot add a sub-Unidad'
+);
 
 SELECT set_config('request.jwt.claim.sub', 'e5000000-0000-0000-0000-000000000093', true);
 UPDATE public.unidades SET nombre = 'Cambio del Líder'
@@ -189,6 +197,14 @@ SELECT throws_ok(
 SELECT set_config('request.jwt.claim.sub', 'e6000000-0000-0000-0000-000000000093', true);
 UPDATE public.unidades SET nombre = 'Cambio del Tesorero'
 WHERE id = 'd4000000-0000-0000-0000-000000000093';
+SELECT throws_ok(
+  $$INSERT INTO public.unidades (ong_id, nombre, tipo_unidad_id, unidad_superior_id)
+    SELECT 'c1000000-0000-0000-0000-000000000093', 'Del Tesorero', ministerio, raiz
+    FROM ids$$,
+  '42501',
+  NULL,
+  'A Tesorero cannot add a sub-Unidad'
+);
 
 SELECT set_config('request.jwt.claim.sub', 'e7000000-0000-0000-0000-000000000093', true);
 UPDATE public.unidades SET tipo_unidad_id = (SELECT ministerio FROM ids)
@@ -199,7 +215,7 @@ SELECT throws_ok(
     FROM ids$$,
   '42501',
   NULL,
-  'An Auditor cannot add a sub-Unidad'
+  'An Auditor de la Iglesia cannot add a sub-Unidad'
 );
 
 RESET ROLE;

@@ -10,7 +10,7 @@ vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
 vi.mock('../supabaseClient', () => ({ supabase }));
 
 import {
-  SIN_PERMISO_ESTRUCTURA,
+  SIN_PERMISO_ORGANIGRAMA,
   crearOrganizacion,
   organizacionApi,
   puedeEditarEstructura,
@@ -133,7 +133,7 @@ describe('Módulo Organización with Supabase', () => {
   });
 });
 
-// ── Estructura (#93): sub-Unidades, names and Tipos ─────────────────────────
+// ── Editing the Unidades (#93): sub-Unidades, names and Tipos ─────────────────────────
 const ADMINISTRADOR = { roles: ['admin_iglesia'] };
 const SECRETARIO = { roles: ['secretario'] };
 const MINISTERIO = 'demo-tipo-ministerio';
@@ -154,14 +154,14 @@ const UNIDADES: Unidad[] = [
   { id: 'u-anc', nombre: 'Ancianos', tipoId: 't-con', parentId: 'u-raiz', archivada: false },
 ];
 
-describe('Estructura del Organigrama in the simulation', () => {
+describe('Unidades del Organigrama in the simulation', () => {
   beforeEach(() => localStorage.clear());
 
   it('lets only the Administrador and the Secretario change the structure', () => {
     expect(puedeEditarEstructura({ roles: ['admin_iglesia'] })).toBe(true);
     expect(puedeEditarEstructura({ roles: ['administrador'] })).toBe(true);
     expect(puedeEditarEstructura({ roles: ['pastor', 'secretario'] })).toBe(true);
-    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor']) {
+    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor_iglesia']) {
       expect(puedeEditarEstructura({ roles: [rol] })).toBe(false);
     }
     expect(puedeEditarEstructura(null)).toBe(false);
@@ -245,7 +245,7 @@ describe('Estructura del Organigrama in the simulation', () => {
 
   it('refuses every structure change to the other Roles de sistema', async () => {
     const org = await organizacionApi.cargar(IGLESIA);
-    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor']) {
+    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor_iglesia']) {
       const actor = { roles: [rol] };
       await expect(
         organizacionApi.agregarSubunidad(
@@ -254,13 +254,13 @@ describe('Estructura del Organigrama in the simulation', () => {
           { padreId: org.raiz.id, nombre: 'Nueva', tipoId: MINISTERIO },
           actor,
         ),
-      ).rejects.toThrow(SIN_PERMISO_ESTRUCTURA);
+      ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
       await expect(
         organizacionApi.renombrar(IGLESIA, org, 'demo-u-coro', 'Otro', actor),
-      ).rejects.toThrow(SIN_PERMISO_ESTRUCTURA);
+      ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
       await expect(
         organizacionApi.cambiarTipo(IGLESIA, org, 'demo-u-coro', 'demo-tipo-comite', actor),
-      ).rejects.toThrow(SIN_PERMISO_ESTRUCTURA);
+      ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
     }
     expect(localStorage.length).toBe(0);
   });
@@ -281,7 +281,7 @@ describe('Estructura del Organigrama in the simulation', () => {
   });
 });
 
-describe('Estructura del Organigrama with Supabase', () => {
+describe('Unidades del Organigrama with Supabase', () => {
   const org = crearOrganizacion(UNIDADES, TIPOS);
 
   beforeEach(() => {
@@ -328,7 +328,7 @@ describe('Estructura del Organigrama with Supabase', () => {
     expect(nombres(nueva.hijos('u-jov', false))).toEqual(['Adolescentes']);
   });
 
-  it('explains a refusal of the database in the Iglesia’s words', async () => {
+  it('explains the refusals of the Organigrama’s rules, and gives a plain message for the rest', async () => {
     const agregar = () =>
       organizacionApi.agregarSubunidad(
         IGLESIA,
@@ -339,7 +339,11 @@ describe('Estructura del Organigrama with Supabase', () => {
 
     insertResponde({
       data: null,
-      error: { code: '23514', message: 'Una Unidad archivada no admite sub-Unidades nuevas.' },
+      error: {
+        code: '23514',
+        message: 'Una Unidad archivada no admite sub-Unidades nuevas.',
+        hint: 'organigrama',
+      },
     });
     await expect(agregar()).rejects.toThrow('Una Unidad archivada no admite sub-Unidades nuevas.');
 
@@ -347,7 +351,7 @@ describe('Estructura del Organigrama with Supabase', () => {
       data: null,
       error: { code: '42501', message: 'new row violates row-level security' },
     });
-    await expect(agregar()).rejects.toThrow(SIN_PERMISO_ESTRUCTURA);
+    await expect(agregar()).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
 
     insertResponde({
       data: null,
@@ -396,6 +400,6 @@ describe('Estructura del Organigrama with Supabase', () => {
     expect(renombrada.unidad('u-jov')?.nombre).toBe('Juventud');
     await expect(
       organizacionApi.cambiarTipo(IGLESIA, org, 'u-jov', 't-min', SECRETARIO),
-    ).rejects.toThrow(SIN_PERMISO_ESTRUCTURA);
+    ).rejects.toThrow(SIN_PERMISO_ORGANIGRAMA);
   });
 });
