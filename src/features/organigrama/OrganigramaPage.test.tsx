@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
 import { cargosApi } from '../../services/cargos';
 import { organizacionApi } from '../../services/organizacion';
@@ -907,8 +907,12 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
     const form = within(detalle).getByRole('form', { name: 'Archivar Unidad' });
     expect(form).toHaveTextContent('Este Cargo termina hoy y queda en su historial:');
     expect(within(form).getByRole('listitem')).toHaveTextContent('Andrés Rojas, Diácono');
+    // Irreversible: «Cancelar» takes the focus, and both buttons say what ends.
+    expect(within(form).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+    expect(within(form).getByRole('button', { name: 'Cancelar' })).toHaveAccessibleDescription(
+      /Andrés Rojas, Diácono/,
+    );
     const archivar = within(form).getByRole('button', { name: 'Archivar' });
-    expect(archivar).toHaveFocus();
     expect(archivar).toHaveAccessibleDescription(/Andrés Rojas, Diácono/);
     fireEvent.click(archivar);
 
@@ -916,7 +920,11 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
     expect(within(raiz).getByRole('status')).toHaveTextContent(
       'Se archivó Consejo de Diáconos. Su Cargo activo terminó hoy.',
     );
-    expect(within(raiz).getByRole('heading', { name: 'Iglesia Bautista Emanuel' })).toHaveFocus();
+    const titulo = within(raiz).getByRole('heading', { name: 'Iglesia Bautista Emanuel' });
+    expect(titulo).toHaveFocus();
+    expect(titulo).toHaveAccessibleDescription(
+      'Se archivó Consejo de Diáconos. Su Cargo activo terminó hoy.',
+    );
     expect(
       within(raiz).queryByRole('button', { name: 'Consejo de Diáconos' }),
     ).not.toBeInTheDocument();
@@ -944,7 +952,7 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
       'No se puede archivar «Ministerio de Alabanza» mientras tenga sub-Unidades activas: archívalas o muévelas primero.',
     );
     expect(
-      within(within(paso).getByRole('list', { name: 'Sub-Unidades activas:' }))
+      within(within(paso).getByRole('list', { name: 'Sub-Unidades activas' }))
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['Coro', 'Sonido y Multimedia']);
@@ -952,6 +960,26 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
 
     fireEvent.click(within(paso).getByRole('button', { name: 'Coro' }));
     expect(await screen.findByRole('dialog', { name: 'Coro' })).toBeInTheDocument();
+  });
+
+  it('with «Archivadas» on, the archived Unidad stays open, marked', async () => {
+    await openOrganigrama();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
+    fireEvent.click(await findBox('Comité de Eventos'));
+    const detalle = await screen.findByRole('dialog', { name: 'Comité de Eventos' });
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Archivar' }));
+    const form = within(detalle).getByRole('form', { name: 'Archivar Unidad' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Archivar' }));
+
+    expect(await within(detalle).findByRole('status')).toHaveTextContent(
+      'Se archivó Comité de Eventos.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Comité de Eventos' })).toHaveTextContent(
+      'Comité · archivada',
+    );
+    expect(await findBox('Comité de Eventos')).toHaveAccessibleName(
+      'Comité de Eventos, Comité, archivada',
+    );
   });
 
   it('says why archiving failed, and keeps the step', async () => {
@@ -971,14 +999,31 @@ describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
     expect(within(form).getByRole('button', { name: 'Archivar' })).toBeEnabled();
   });
 
-  it('the root is never archived, and a Pastor archives nothing', async () => {
-    let detalle = await abrirDetalle('Iglesia Bautista Emanuel');
-    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
-    await cerrar(detalle);
-    cleanup();
+  it('still archives when the Cargos could not be read, and says the active ones end', async () => {
+    vi.spyOn(cargosApi, 'cargar').mockRejectedValue(new Error('sin red'));
+    const detalle = await abrirDetalle('Consejo de Diáconos');
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Archivar' }));
+    const form = within(detalle).getByRole('form', { name: 'Archivar Unidad' });
+    expect(form).toHaveTextContent(
+      'No pudimos leer sus Cargos: los que tenga activos terminarán hoy.',
+    );
 
+    fireEvent.click(within(form).getByRole('button', { name: 'Archivar' }));
+
+    const raiz = await screen.findByRole('dialog', { name: 'Iglesia Bautista Emanuel' });
+    expect(within(raiz).getByRole('status')).toHaveTextContent(
+      'Se archivó Consejo de Diáconos. Si tenía Cargos activos, terminaron hoy.',
+    );
+  });
+
+  it('the root is never archived', async () => {
+    const detalle = await abrirDetalle('Iglesia Bautista Emanuel');
+    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
+  });
+
+  it('a Pastor archives nothing', async () => {
     inOrganization('ekklesia', ['pastor']);
-    detalle = await abrirDetalle('Ministerio de Damas');
+    const detalle = await abrirDetalle('Ministerio de Damas');
     expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
   });
 });

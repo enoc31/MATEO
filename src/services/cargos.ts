@@ -220,6 +220,12 @@ export function avisosDeAsignacion(
   };
 }
 
+/** The Cargos on screen once a Unidad is archived (#97): its active Cargos ended. */
+export function sinCargosEnUnidad(cargos: CargosDeIglesia, unidadId: string): CargosDeIglesia {
+  const { datos } = cargos;
+  return crearCargos({ ...datos, activas: datos.activas.filter((a) => a.unidadId !== unidadId) });
+}
+
 /** The assignments a Usuario may read: all, or only those of leadership. */
 function legibles<A extends Asignacion>(
   asignaciones: readonly A[],

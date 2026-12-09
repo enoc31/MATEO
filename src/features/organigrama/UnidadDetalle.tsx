@@ -56,7 +56,8 @@ interface UnidadDetalleProps {
   /** The archived sub-Unidades are listed only with «Archivadas», as in the chart. */
   mostrarArchivadas: boolean;
   onClose: () => void;
-  onOpen: (unidadId: string) => void;
+  /** Opens a Unidad; after a change, of the Organigrama as it is now. */
+  onOpen: (unidadId: string, org?: Organizacion) => void;
 }
 
 /**
@@ -121,11 +122,16 @@ export function UnidadDetalle({
     onGuardando: setGuardando,
   };
   const comunesDelPaso: PasoProps | null = editor && { editor, ...salida };
-  // An archived Unidad hides: the dialog goes on at its Unidad superior, saying so.
-  const alArchivar = (texto: string) => {
+  // Archived, the Unidad hides unless «Archivadas» is on: then the dialog goes
+  // on at its Unidad superior, saying so, framed in the Organigrama as it is now.
+  const alArchivar = (texto: string, archivada: Organizacion) => {
+    if (mostrarArchivadas) {
+      irA('detalle', texto);
+      return;
+    }
     const superiorId = unidad.parentId ?? unidad.id;
     setVista({ unidadId: superiorId, paso: 'detalle', aviso: texto, asignacionId: null });
-    onOpen(superiorId);
+    onOpen(superiorId, archivada);
   };
   const editorCargos = cargos?.editor ?? null;
   const comunesDeCargo = cargos &&
@@ -148,7 +154,12 @@ export function UnidadDetalle({
         <header className="org-modal-head">
           <div>
             <p className="org-modal-tipo">{tipoMeta(org.tipoNombre(unidad), unidad.archivada)}</p>
-            <h2 id={tituloId} ref={tituloRef} tabIndex={-1}>
+            <h2
+              id={tituloId}
+              ref={tituloRef}
+              tabIndex={-1}
+              aria-describedby={paso === 'detalle' && aviso ? `${tituloId}-aviso` : undefined}
+            >
               {unidad.nombre}
             </h2>
           </div>
@@ -186,7 +197,8 @@ export function UnidadDetalle({
             </nav>
 
             {aviso && (
-              <p className="org-modal-aviso" role="status">
+              // Also the title's description: it takes the focus as the aviso appears.
+              <p id={`${tituloId}-aviso`} className="org-modal-aviso" role="status">
                 {aviso}
               </p>
             )}
@@ -295,8 +307,9 @@ export function UnidadDetalle({
         )}
         {comunesDelPaso && paso === 'archivar' && (
           <FormArchivar
-            {...salida}
-            onListo={alArchivar}
+            onCancelar={salida.onCancelar}
+            onGuardando={salida.onGuardando}
+            onArchivada={alArchivar}
             org={org}
             unidad={unidad}
             cargos={cargos?.datos ?? null}

@@ -952,6 +952,8 @@
 .org-modal-advertencia {
   margin: 0;
   padding: 0.5rem 0.75rem;
+  /* Keeps its box in forced colors, where the background is dropped. */
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--org-warning-bg);
   color: var(--org-warning-text);

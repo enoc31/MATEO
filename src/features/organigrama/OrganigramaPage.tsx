@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   cargosApi,
   puedeAsignarCargos,
+  sinCargosEnUnidad,
   type ActorCargos,
   type CargosDeIglesia,
   type PersonaBuscada,
@@ -70,14 +71,14 @@ async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promis
 
 /**
  * The commands on the Unidades of the Organigrama on screen; each change
- * replaces it. Archiving also ends Cargos, so they are read again.
+ * replaces it. Archiving also ends the Unidad's Cargos.
  */
 function crearEditor(
   iglesia: IglesiaRef,
   org: Organizacion,
   actor: ActorArchivo,
   onCambio: (org: Organizacion) => void,
-  onCargosTerminados: () => void,
+  onCargosTerminados: (unidadId: string) => void,
 ): EditorOrganigrama {
   const aplicar = async (cambio: Promise<Organizacion>) => {
     const nueva = await cambio;
@@ -95,7 +96,7 @@ function crearEditor(
       aplicar(organizacionApi.moverUnidad(iglesia, org, unidadId, destinoId, actor)),
     archivar: async (unidadId) => {
       const archivada = await aplicar(organizacionApi.archivar(iglesia, org, unidadId, actor));
-      onCargosTerminados();
+      onCargosTerminados(unidadId);
       return archivada;
     },
   };
@@ -169,13 +170,6 @@ export const OrganigramaPage: React.FC = () => {
     [iglesia],
   );
 
-  // After archiving, the Cargos of the Unidad ended: what is on screen reads them again.
-  const releerCargos = useCallback(async () => {
-    if (!iglesia) return;
-    const lectura = await leerCargos(iglesia, roles);
-    setCarga((antes) => (antes.estado === 'listo' ? { ...antes, ...lectura } : antes));
-  }, [iglesia, roles]);
-
   useEffect(() => {
     void cargar();
   }, [cargar]);
@@ -208,28 +202,29 @@ export const OrganigramaPage: React.FC = () => {
     );
   }
 
+  const actor = profile && { nombre: profile.nombre_completo, roles: profile.roles };
   const editor =
-    profile && puedeEditarEstructura(profile)
+    actor && puedeEditarEstructura(actor)
       ? crearEditor(
           iglesia,
           carga.org,
-          { nombre: profile.nombre_completo, roles: profile.roles },
+          actor,
           (org) => setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
-          () => void releerCargos(),
+          // Its Cargos ended with it: they leave the screen, as after ending one.
+          (unidadId) =>
+            setCarga((antes) =>
+              antes.estado === 'listo' && antes.cargos
+                ? { ...antes, cargos: sinCargosEnUnidad(antes.cargos, unidadId) }
+                : antes,
+            ),
         )
       : null;
 
   const { cargos } = carga;
   const editorCargos =
-    profile && cargos && puedeAsignarCargos(profile)
-      ? crearEditorCargos(
-          iglesia,
-          carga.org,
-          cargos,
-          { nombre: profile.nombre_completo, roles: profile.roles },
-          buscarPersonas,
-          (nuevos) =>
-            setCarga((antes) => (antes.estado === 'listo' ? { ...antes, cargos: nuevos } : antes)),
+    actor && cargos && puedeAsignarCargos(actor)
+      ? crearEditorCargos(iglesia, carga.org, cargos, actor, buscarPersonas, (nuevos) =>
+          setCarga((antes) => (antes.estado === 'listo' ? { ...antes, cargos: nuevos } : antes)),
         )
       : null;
 

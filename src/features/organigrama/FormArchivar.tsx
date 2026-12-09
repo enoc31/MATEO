@@ -3,12 +3,14 @@ import type { Asignacion, CargosDeIglesia } from '../../services/cargos';
 import { validarArchivo, type Organizacion, type Unidad } from '../../services/organizacion';
 import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
 
-interface FormArchivarProps extends SalidaDelPaso {
+interface FormArchivarProps extends Omit<SalidaDelPaso, 'onListo'> {
   org: Organizacion;
   unidad: Unidad;
   /** The Cargos of the Iglesia; null when they could not be read. */
   cargos: CargosDeIglesia | null;
-  archivar: (unidadId: string) => Promise<unknown>;
+  archivar: (unidadId: string) => Promise<Organizacion>;
+  /** Done: what to say, and the Organigrama with the Unidad archived. */
+  onArchivada: (aviso: string, archivada: Organizacion) => void;
   /** Opens another Unidad: the active sub-Unidades that block archiving. */
   onAbrir: (unidadId: string) => void;
 }
@@ -24,7 +26,7 @@ export function FormArchivar({
   cargos,
   archivar,
   onAbrir,
-  onListo,
+  onArchivada,
   onCancelar,
   onGuardando,
 }: FormArchivarProps) {
@@ -46,12 +48,13 @@ export function FormArchivar({
     <PasoFormulario
       etiqueta="Archivar Unidad"
       textoEnviar="Archivar"
-      enfocarEnviar
-      describeEnviar={avisoId}
+      enfocar="cancelar"
+      irreversible
+      describe={avisoId}
       validar={() => validarArchivo(org, unidad.id)}
       enviar={async () => {
-        await archivar(unidad.id);
-        onListo(avisoDeArchivo(unidad.nombre, terminan?.length ?? null));
+        const archivada = await archivar(unidad.id);
+        onArchivada(avisoDeArchivo(unidad.nombre, terminan?.length ?? null), archivada);
       }}
       onCancelar={onCancelar}
       onGuardando={onGuardando}
@@ -130,7 +133,7 @@ function ArchivoBloqueado({
       {activas.length > 0 && (
         <>
           <p id={listaId} className="org-modal-nota">
-            Sub-Unidades activas:
+            Sub-Unidades activas
           </p>
           <ul className="org-modal-subunidades" aria-labelledby={listaId}>
             {activas.map((h) => (

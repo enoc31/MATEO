@@ -322,7 +322,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
           editor={editorQueExpande}
           mostrarArchivadas={showArchived}
           onClose={() => setDetalle(null)}
-          onOpen={selectUnit}
+          onOpen={(id, actual = org) => enfocarEn(actual, id)}
         />
       )}
     </div>
