@@ -2,6 +2,7 @@ export const migratedSections = [
   'reconciliation',
   'field-entry',
   'miembros',
+  'estructura',
   'jornadas',
   'requisitions',
   'users',
