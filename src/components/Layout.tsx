@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { LogOut, Menu, Lightbulb, LayoutGrid, Building, Compass, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRoleLabels } from '../context/roleLabels';
 import { api, isSimulationMode } from '../services/api';
 import { InternalControlModal } from './InternalControlModal';
 import { ChurchImplementationGuideModalContent } from '../features/auth/ChurchImplementationGuideModal';
@@ -32,6 +33,7 @@ export const LayoutContent: React.FC<
 > = ({ children, pathname, navigate, nativeLinks = false }) => {
   const NavigationLink = nativeLinks ? NativeNavLink : NavLink;
   const { profile, logout, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(window.innerWidth >= 1024);
   const [isCosoModalOpen, setIsCosoModalOpen] = useState(false);
@@ -149,7 +151,7 @@ export const LayoutContent: React.FC<
     return <>{children}</>;
   }
 
-  const roleNames = profile.roles.join(' · ');
+  const roleNames = profile.roles.map((r) => labelFor(r)).join(' · ');
 
   const handleCloseCosoModal = () => {
     if (profile && profile.id) {

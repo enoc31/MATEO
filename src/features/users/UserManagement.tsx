@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Mail, Copy, Check, RefreshCw, Trash2, Clock } from 'lucide-react';
 import { api, requisitionsApi, type Invitation } from '../../services/api';
 import { useAuth, type UserRole } from '../../context/AuthContext';
+import { useRoleLabels } from '../../context/roleLabels';
+import { RoleLabelsEditor } from './RoleLabelsEditor';
 import { supabase } from '../../supabaseClient';
 import { UserInviteModal } from './UserInviteModal';
 import { EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS } from '../../utils/rolePermissions';
@@ -18,6 +20,7 @@ interface UserItem {
 
 export const UserManagement: React.FC = () => {
   const { activeOng, profile } = useAuth();
+  const { labelFor } = useRoleLabels();
 
   const [users, setUsers] = useState<UserItem[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -194,11 +197,6 @@ export const UserManagement: React.FC = () => {
       inv.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.rol.toLowerCase().includes(searchTerm.toLowerCase())
     );
-  });
-
-  const roleLabelsMap: Record<string, string> = {};
-  [...EKKLESIA_ROLE_OPTIONS, ...ONG_ROLE_OPTIONS].forEach((opt) => {
-    roleLabelsMap[opt.value] = opt.label;
   });
 
   const pendingCount = users.filter((u) => !u.aprobado).length + invitations.length;
@@ -449,7 +447,7 @@ export const UserManagement: React.FC = () => {
                           fontSize: '0.78rem',
                         }}
                       >
-                        {roleLabelsMap[inv.rol] || inv.rol.toUpperCase()}
+                        {labelFor(inv.rol)}
                       </span>
                     </td>
                     <td style={{ padding: '1rem 1.5rem', fontSize: '0.82rem', color: '#475569' }}>
@@ -699,7 +697,7 @@ export const UserManagement: React.FC = () => {
                             : ONG_ROLE_OPTIONS
                           ).map((opt) => (
                             <option key={opt.value} value={opt.value}>
-                              {opt.label}
+                              {labelFor(opt.value)}
                             </option>
                           ))}
                           {activeOng?.tipo_organizacion === 'ekklesia' &&
@@ -776,6 +774,8 @@ export const UserManagement: React.FC = () => {
           </table>
         )}
       </div>
+
+      <RoleLabelsEditor />
 
       {/* Modal de Invitación — el nuevo usuario crea su propia contraseña */}
       <UserInviteModal

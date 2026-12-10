@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Hourglass, Megaphone, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RoleLabelsProvider } from './context/RoleLabelsContext';
 import { NotificationProvider } from './components/NotificationProvider';
 import { Login } from './features/auth/Login';
 import { ForgotPassword } from './features/auth/ForgotPassword';
@@ -1142,136 +1143,140 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <GlobalRecoveryInterceptor />
-        <NotificationProvider>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <PublicRoute>
-                  <LandingPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/login"
-              element={
-                <PublicRoute>
-                  <Login />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <PublicRoute>
-                  <ForgotPassword />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/registro-ong"
-              element={
-                <PublicRoute>
+        <RoleLabelsProvider>
+          <NotificationProvider>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <PublicRoute>
+                    <LandingPage />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/login"
+                element={
+                  <PublicRoute>
+                    <Login />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <PublicRoute>
+                    <ForgotPassword />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/registro-ong"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Registro...
+                        </div>
+                      }
+                    >
+                      <CreateOngWizard />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
+              <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
+              <Route
+                path="/aceptar-invitacion"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Invitación...
+                        </div>
+                      }
+                    >
+                      <AcceptInvitation />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/update-password" element={<UpdatePassword />} />
+              <Route
+                path="/aportar/:ongId"
+                element={
                   <Suspense
                     fallback={
                       <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Registro...
+                        Cargando Portal de Aportes...
                       </div>
                     }
                   >
-                    <CreateOngWizard />
+                    <PublicContributionForm />
                   </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
-            <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
-            <Route
-              path="/aceptar-invitacion"
-              element={
-                <PublicRoute>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Invitación...
-                      </div>
-                    }
-                  >
-                    <AcceptInvitation />
-                  </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/update-password" element={<UpdatePassword />} />
-            <Route
-              path="/aportar/:ongId"
-              element={
-                <Suspense
-                  fallback={
-                    <div style={{ textAlign: 'center', padding: '3rem' }}>
-                      Cargando Portal de Aportes...
+                }
+              />
+              <Route
+                path="/registro"
+                element={
+                  <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
+                    <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+                      <img
+                        src="/mateo_logo.png"
+                        alt="Logo MATEO"
+                        style={{
+                          height: '50px',
+                          width: '50px',
+                          objectFit: 'contain',
+                          borderRadius: '10px',
+                        }}
+                      />
                     </div>
-                  }
-                >
-                  <PublicContributionForm />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/registro"
-              element={
-                <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
-                  <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
-                    <img
-                      src="/mateo_logo.png"
-                      alt="Logo MATEO"
-                      style={{
-                        height: '50px',
-                        width: '50px',
-                        objectFit: 'contain',
-                        borderRadius: '10px',
-                      }}
-                    />
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '2rem' }}>
+                          Cargando Módulo...
+                        </div>
+                      }
+                    >
+                      <BeneficiaryRegistry />
+                    </Suspense>
                   </div>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '2rem' }}>Cargando Módulo...</div>
-                    }
-                  >
-                    <BeneficiaryRegistry />
-                  </Suspense>
-                </div>
-              }
-            />
-            {/* SaaS Admin Portal */}
-            <Route
-              path="/saas-admin"
-              element={
-                <SaasPublicRoute>
-                  <SaasLogin />
-                </SaasPublicRoute>
-              }
-            />
-            <Route
-              path="/saas-admin/*"
-              element={
-                <SaasPrivateRoute>
-                  <SaasMainAppContent />
-                </SaasPrivateRoute>
-              }
-            />
-            {/* Rutas Privadas */}
-            <Route
-              path="/app/*"
-              element={
-                <PrivateRoute>
-                  <MainAppContent />
-                </PrivateRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </NotificationProvider>
+                }
+              />
+              {/* SaaS Admin Portal */}
+              <Route
+                path="/saas-admin"
+                element={
+                  <SaasPublicRoute>
+                    <SaasLogin />
+                  </SaasPublicRoute>
+                }
+              />
+              <Route
+                path="/saas-admin/*"
+                element={
+                  <SaasPrivateRoute>
+                    <SaasMainAppContent />
+                  </SaasPrivateRoute>
+                }
+              />
+              {/* Rutas Privadas */}
+              <Route
+                path="/app/*"
+                element={
+                  <PrivateRoute>
+                    <MainAppContent />
+                  </PrivateRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </NotificationProvider>
+        </RoleLabelsProvider>
       </AuthProvider>
     </BrowserRouter>
   );

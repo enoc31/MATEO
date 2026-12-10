@@ -53,7 +53,7 @@ Without configured Supabase values, the app runs in simulation using browser loc
 
 - `src/app/`: routes, layouts and route handlers.
 - `src/features/` and `src/components/`: feature screens and shared UI; some compatibility wrappers still use React Router.
-- `src/context/`: authentication and notification state.
+- `src/context/`: authentication, notification and role-label state (the active Iglesia's own names for its Roles de sistema).
 - `src/services/`: existing client services, BFF client and command validation.
 - `src/server/`: server-side authentication and tenant resolution.
 - `supabase/migrations/`, `supabase/functions/`: database changes and Edge Functions.
