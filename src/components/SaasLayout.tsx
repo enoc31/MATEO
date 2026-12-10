@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { NativeLink } from './NativeLink';
 import { LayoutDashboard, Building, Users, LogOut, Menu } from 'lucide-react';
+import { hasRole } from '../utils/rolePermissions';
 
 interface SaasLayoutProps {
   children: React.ReactNode;
@@ -20,7 +21,7 @@ export const SaasLayoutContent: React.FC<
   const NavigationLink = nativeLinks ? NativeLink : NavLink;
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  if (!profile || profile.rol !== 'super_admin') {
+  if (!profile || !hasRole(profile, 'super_admin')) {
     return null;
   }
 

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getMenuItems, getMenuIcon } from './menuConfig';
-import { EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS } from '../utils/rolePermissions';
+import { EKKLESIA_ROLE_OPTIONS, hasAnyRole, ONG_ROLE_OPTIONS } from '../utils/rolePermissions';
 import './AppsDashboard.css';
 
 interface AppCardDesignMeta {
@@ -158,12 +158,12 @@ export const AppsDashboardContent: React.FC<{ navigate: (path: string) => void }
   if (!profile) return null;
 
   const visibleApps = getMenuItems(activeOng?.tipo_organizacion).filter((app) =>
-    app.roles.includes(profile.rol),
+    hasAnyRole(profile, app.roles),
   );
 
   const firstName = (profile.nombre_completo || 'Usuario').trim().split(/\s+/)[0];
   const locationSummary = extractLocationSummary(activeOng?.direccion);
-  const roleLabel = getFriendlyRoleLabel(profile.rol);
+  const roleLabel = profile.roles.map(getFriendlyRoleLabel).join(' · ');
 
   const trialEndsText = activeOng?.trial_ends_at
     ? `Vence el ${new Date(activeOng.trial_ends_at).toLocaleDateString('es-ES', {
