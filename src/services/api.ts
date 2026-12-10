@@ -279,6 +279,20 @@ export interface Invitation {
 
 export const isSimulationMode = supabaseConfig.isSimulationMode;
 
+/** The message an Edge Function put in its error response, if it sent one. */
+async function functionErrorMessage(error: unknown): Promise<string | null> {
+  const context = (error as { context?: unknown }).context;
+  if (!(context instanceof Response)) return null;
+  try {
+    const body: unknown = await context.clone().json();
+    const message = (body as { error?: unknown } | null)?.error;
+    return typeof message === 'string' && message ? message : null;
+  } catch (parseError) {
+    console.warn('The Edge Function error response was not JSON:', parseError);
+    return null;
+  }
+}
+
 // =========================================================================
 // MOCK DATA PARA MODO SIMULACIÓN (INSPIRADO EN CNBV)
 // =========================================================================
@@ -3170,7 +3184,8 @@ export const requisitionsApi = {
     ong_id: string;
     invitado_por?: string;
   }): Promise<Invitation> => {
-    const token = `inv-${Math.random().toString(36).substring(2, 10)}${Math.random().toString(36).substring(2, 10)}`;
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const token = `inv-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     const payload = {
@@ -3237,16 +3252,11 @@ export const requisitionsApi = {
   getInvitationByToken: async (token: string): Promise<Invitation> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
-        .from('invitaciones')
-        .select('*, ongs(nombre)')
-        .eq('token', token.trim())
-        .single();
-      if (error) throw error;
-      const inv = data as any;
-      return {
-        ...inv,
-        ong_nombre: inv.ongs?.nombre || 'Organización',
-      } as Invitation;
+        .rpc('invitacion_por_token', { p_token: token.trim() })
+        .maybeSingle<Invitation>();
+      if (error) throw new Error('No se pudo consultar la invitación.', { cause: error });
+      if (!data) throw new Error('La invitación no existe, ya fue utilizada o ha expirado.');
+      return { ...data, ong_nombre: data.ong_nombre || 'Organización' };
     } else {
       const list = JSON.parse(localStorage.getItem('cnbv_invitations') || '[]') as Invitation[];
       const found = list.find((i) => i.token === token.trim() && i.estado === 'pendiente');
@@ -3280,7 +3290,13 @@ export const requisitionsApi = {
         },
       );
 
-      if (fnError) throw new Error(fnError.message || 'Error al activar la cuenta.');
+      if (fnError) {
+        throw new Error(
+          (await functionErrorMessage(fnError)) ??
+            'No se pudo activar la cuenta. Inténtalo de nuevo.',
+          { cause: fnError },
+        );
+      }
       if (fnData?.error) throw new Error(fnData.error);
 
       // Sign the user in automatically after account activation
