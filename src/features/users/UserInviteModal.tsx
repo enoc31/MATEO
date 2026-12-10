@@ -59,15 +59,7 @@ export const UserInviteModal: React.FC<UserInviteModalProps> = ({ isOpen, onClos
       try {
         const { data: fnData, error: fnError } = await supabase.functions.invoke(
           'notify-invitation',
-          {
-            body: {
-              email: email.trim(),
-              rol,
-              ongNombre: activeOng?.nombre || 'la Iglesia',
-              inviteUrl,
-              invitadoPorNombre: profile.nombre_completo || 'Un Administrador',
-            },
-          },
+          { body: { invitationId: invite.id } },
         );
 
         if (fnError) {
