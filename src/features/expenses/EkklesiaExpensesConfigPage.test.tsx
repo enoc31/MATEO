@@ -21,7 +21,7 @@ describe('EkklesiaExpensesConfigPage', () => {
     render(
       <EkklesiaExpensesConfigContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-adm', role: 'admin_iglesia', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-adm', roles: ['admin_iglesia'], ongId: 'ong-sim' }}
       />,
     );
 

@@ -20,6 +20,14 @@ import {
   type SolicitudGastoEstado,
 } from '../../services/ekklesiaV2Types';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  EKKLESIA_FINANCE_VIEW_ROLES,
+  hasAnyRole,
+  hasRole,
+  isMinistryLeaderOnly,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import { formatDateForFrontEnd, formatUsd } from '../../utils/formatters';
 
 type HubTab = 'gastos_op' | 'solicitudes' | 'pendientes_firma';
@@ -42,10 +50,10 @@ export const ExpensesHub: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
 
   return <ExpensesHubContent navigate={navigate} actor={actor} />;
@@ -55,16 +63,15 @@ export const ExpensesHubContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
-  const role = actor?.role ?? 'tesorero';
+  const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
   const actorOngId = actor?.ongId;
   const actorUserId = actor?.userId;
-  const isLeader = role === 'lider_ministerio';
-  const canManage =
-    role === 'administrador' ||
-    role === 'admin_iglesia' ||
-    role === 'tesorero' ||
-    role === 'super_admin';
-  const canSign = canManage || role === 'pastor';
+  // The Líder's own view, unless another role of the Usuario sees the whole hub.
+  const isLeader = isMinistryLeaderOnly(actorRoles, EKKLESIA_FINANCE_VIEW_ROLES);
+  const canManage = hasAnyRole(actorRoles, EKKLESIA_EXPENSE_MANAGE_ROLES);
+  const canSign = canManage || hasRole(actorRoles, 'pastor');
+  // A Líder who also sees the whole hub still registers solicitudes from it.
+  const canRequest = !canManage && hasRole(actorRoles, 'lider_ministerio');
 
   const [tab, setTab] = useState<HubTab>('gastos_op');
   const [overview, setOverview] = useState<EkklesiaV2Overview | null>(null);
@@ -416,6 +423,27 @@ export const ExpensesHubContent: React.FC<{
                 <Plus size={16} /> Registrar gasto
               </button>
             </>
+          )}
+
+          {canRequest && (
+            <button
+              type="button"
+              onClick={() => navigate('/app/registrar-gasto')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.55rem 1.1rem',
+                borderRadius: 'var(--radius-sm)',
+                border: 'none',
+                background: 'var(--primary)',
+                color: '#ffffff',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <Plus size={16} /> Registrar solicitud
+            </button>
           )}
         </div>
       </div>

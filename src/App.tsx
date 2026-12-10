@@ -15,6 +15,7 @@ import { LandingPage } from './features/landing/LandingPage';
 import { supabase } from './supabaseClient';
 import { isSimulationMode } from './services/api';
 import { SkeletonPageLoader } from './components/SkeletonPageLoader';
+import { ADMIN_ROLES, hasAnyRole, hasRole } from './utils/rolePermissions';
 
 // Lazy loaded features
 const Dashboard = lazy(() =>
@@ -246,16 +247,12 @@ const MainAppContent: React.FC = () => {
   if (!profile) return null; // Satisfy TypeScript since PrivateRoute already guards this
 
   // Redirect Super Admins accessing regular App workspace to the SaaS dashboard
-  if (profile.rol === 'super_admin') {
+  if (hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin/dashboard" replace />;
   }
 
   // Si está logueado pero no ha sido aprobado por un administrador
-  if (
-    profile.aprobado === false &&
-    profile.rol !== 'administrador' &&
-    profile.rol !== 'admin_iglesia'
-  ) {
+  if (profile.aprobado === false && !hasAnyRole(profile, ADMIN_ROLES)) {
     return <PendingApproval logout={logout} refreshProfile={refreshProfile} userId={user?.id} />;
   }
 
@@ -267,7 +264,7 @@ const MainAppContent: React.FC = () => {
     element: React.ReactNode;
     allowedRoles: string[];
   }) => {
-    if (allowedRoles.includes(profile.rol)) {
+    if (hasAnyRole(profile, allowedRoles)) {
       return <>{element}</>;
     }
     return <AccessDenied />;
@@ -1088,7 +1085,7 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;
@@ -1103,7 +1100,7 @@ const SaasPrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children })
   if (isPasswordRecovery) {
     return <Navigate to="/update-password" replace />;
   }
-  if (!profile || profile.rol !== 'super_admin') {
+  if (!profile || !hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin" replace />;
   }
   return <>{children}</>;
@@ -1116,7 +1113,7 @@ const SaasPublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;

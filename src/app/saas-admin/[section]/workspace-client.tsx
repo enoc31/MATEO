@@ -8,6 +8,7 @@ import { SaasDashboard } from '../../../features/saas/SaasDashboard';
 import { SaasOngs } from '../../../features/saas/SaasOngs';
 import { SaasUsers } from '../../../features/saas/SaasUsers';
 import NextProviders from '../../next-providers';
+import { hasRole } from '../../../utils/rolePermissions';
 
 function Workspace({ section }: { section: string }) {
   const { profile, loading, isPasswordRecovery } = useAuth();
@@ -15,7 +16,7 @@ function Workspace({ section }: { section: string }) {
   const valid = ['dashboard', 'ongs', 'users'].includes(section);
   const destination = isPasswordRecovery
     ? '/update-password'
-    : !profile || profile.rol !== 'super_admin'
+    : !profile || !hasRole(profile, 'super_admin')
       ? '/saas-admin'
       : !valid
         ? '/saas-admin/dashboard'

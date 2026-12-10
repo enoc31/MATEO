@@ -22,6 +22,11 @@ import type {
 import type { PartidaEkklesia, PresupuestoPartidaV2 } from '../../services/ekklesiaV2Types';
 import { ekklesiaExpensesApi, type EkklesiaActorContext } from '../../services/ekklesiaExpensesApi';
 import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import { ChartOfAccountsTab } from './ChartOfAccountsTab';
 import { EkklesiaBudgetsTab, type SavePresupuestoPartidaCommand } from './EkklesiaBudgetsTab';
 import { JournalLedgerTab } from './JournalLedgerTab';
@@ -35,10 +40,10 @@ export const AccountingHub: React.FC = () => {
   const actor: EkklesiaActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
 
   return (
@@ -56,13 +61,11 @@ export const AccountingHubContent: React.FC<{
   tipoOrganizacion?: 'ong' | 'ekklesia';
 }> = ({ navigate, actor, tipoOrganizacion }) => {
   const isEkklesia = tipoOrganizacion === 'ekklesia';
-  const resolvedRole = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
-  const canManage =
-    resolvedRole === 'admin_iglesia' ||
-    resolvedRole === 'tesorero' ||
-    resolvedRole === 'administrador' ||
-    resolvedRole === 'super_admin';
+  const canManage = hasAnyRole(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_EXPENSE_MANAGE_ROLES,
+  );
 
   const [activeTab, setActiveTab] = useState<AccountingTab>('libro_diario');
   const [loading, setLoading] = useState(true);

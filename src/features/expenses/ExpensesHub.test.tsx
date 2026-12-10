@@ -19,6 +19,37 @@ describe('ExpensesHub v2', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the treasury view to a Líder de ministerio who is also Tesorero', async () => {
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-lid-tes', roles: ['lider_ministerio', 'tesorero'], ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /Mis solicitudes de gasto/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the whole hub to a Líder de ministerio who is also Pastor, with both roles' actions", async () => {
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-pas-lid', roles: ['pastor', 'lider_ministerio'], ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Registrar solicitud/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar gasto/i })).not.toBeInTheDocument();
+  });
+
   it('shows only own solicitudes and Registrar solicitud button for lider_ministerio', async () => {
     const overview = await ekklesiaV2Api.getOverview('ong-sim');
     const tipo = overview.tipos_gasto[0];
@@ -41,14 +72,14 @@ describe('ExpensesHub v2', () => {
           adjunto_url: 'https://example.com/rec01.jpg',
         },
       },
-      { ongId: 'ong-sim', userId: 'u-lid', role: 'lider_ministerio' },
+      { ongId: 'ong-sim', userId: 'u-lid', roles: ['lider_ministerio'] },
     );
 
     const navigate = vi.fn();
     render(
       <ExpensesHubContent
         navigate={navigate}
-        actor={{ userId: 'u-lid', role: 'lider_ministerio', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-lid', roles: ['lider_ministerio'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -84,14 +115,14 @@ describe('ExpensesHub v2', () => {
           adjunto_url: 'https://example.com/fac88.pdf',
         },
       },
-      { ongId: 'ong-sim', userId: 'u-lid', role: 'lider_ministerio' },
+      { ongId: 'ong-sim', userId: 'u-lid', roles: ['lider_ministerio'] },
     );
 
     const navigate = vi.fn();
     render(
       <ExpensesHubContent
         navigate={navigate}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 

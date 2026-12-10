@@ -23,7 +23,7 @@ describe('EkklesiaRegisterExpensePage', () => {
     render(
       <EkklesiaRegisterExpenseContent
         navigate={navigate}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -61,7 +61,7 @@ describe('EkklesiaRegisterExpensePage', () => {
     render(
       <EkklesiaRegisterExpenseContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 

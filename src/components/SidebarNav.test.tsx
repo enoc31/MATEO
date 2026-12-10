@@ -6,7 +6,7 @@ import { getVisibleNavigationModules } from './menuConfig';
 import { NO_ROLE_LABELS, RoleLabelsContext } from '../context/roleLabels';
 
 describe('SidebarNav', () => {
-  const ekklesiaModules = getVisibleNavigationModules('ekklesia', 'administrador');
+  const ekklesiaModules = getVisibleNavigationModules('ekklesia', ['administrador']);
 
   const defaultProps = {
     visibleModules: ekklesiaModules,

@@ -61,4 +61,53 @@ describe('authenticatedTenant: the Roles de sistema of the authenticated Usuario
 
     expect(auth).toMatchObject({ userId: USER_ID, ongId: ONG_ID, roles: ['secretario'] });
   });
+
+  it("authorizes the operation when any of the Usuario's roles allows it", async () => {
+    mocks.roles.mockResolvedValue({
+      data: [{ rol: 'secretario' }, { rol: 'tesorero' }],
+      error: null,
+    });
+
+    const auth = await authenticatedTenant(request(), new Set(['administrador', 'tesorero']));
+
+    expect(auth).toMatchObject({ userId: USER_ID, roles: ['secretario', 'tesorero'] });
+  });
+
+  it("denies the operation when none of the Usuario's roles allows it", async () => {
+    mocks.roles.mockResolvedValue({
+      data: [{ rol: 'secretario' }, { rol: 'lider_ministerio' }],
+      error: null,
+    });
+
+    const auth = await authenticatedTenant(request(), new Set(['administrador', 'tesorero']));
+
+    expect('response' in auth && auth.response.status).toBe(403);
+  });
+
+  it('lets a pending Usuario in when any of their roles is an administrator role', async () => {
+    mocks.profile.mockResolvedValue({
+      data: { ong_id: ONG_ID, rol: 'secretario', aprobado: false },
+      error: null,
+    });
+    mocks.roles.mockResolvedValue({
+      data: [{ rol: 'secretario' }, { rol: 'admin_iglesia' }],
+      error: null,
+    });
+
+    const auth = await authenticatedTenant(request(), new Set(['secretario']));
+
+    expect(auth).toMatchObject({ userId: USER_ID, roles: ['secretario', 'admin_iglesia'] });
+  });
+
+  it('still denies a pending Usuario without an administrator role', async () => {
+    mocks.profile.mockResolvedValue({
+      data: { ong_id: ONG_ID, rol: 'secretario', aprobado: false },
+      error: null,
+    });
+    mocks.roles.mockResolvedValue({ data: [{ rol: 'secretario' }], error: null });
+
+    const auth = await authenticatedTenant(request(), new Set(['secretario']));
+
+    expect('response' in auth && auth.response.status).toBe(403);
+  });
 });
