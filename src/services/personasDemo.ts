@@ -1,4 +1,4 @@
-import type { Beneficiary } from './api';
+import type { Beneficiary, UserWithOng } from './api';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
 
 type PersonaDemo = Pick<
@@ -10,6 +10,7 @@ type PersonaDemo = Pick<
   | 'motivo_inactividad'
   | 'bautizado'
   | 'cargo_eclesiastico'
+  | 'email'
 >;
 
 /** Personas of the demonstration Iglesia, in every Condición de membresía (#95). */
@@ -17,6 +18,7 @@ const PERSONAS: PersonaDemo[] = [
   {
     nombre: 'Pedro',
     apellido: 'Salazar',
+    email: 'pedro.salazar@iglesia-demo.org',
     sexo: 'Masculino',
     condicion: 'miembro_formal',
     bautizado: true,
@@ -25,6 +27,7 @@ const PERSONAS: PersonaDemo[] = [
   {
     nombre: 'Lucía',
     apellido: 'Fernández',
+    email: 'lucia.fernandez@iglesia-demo.org',
     sexo: 'Femenino',
     condicion: 'miembro_formal',
     bautizado: true,
@@ -91,4 +94,46 @@ export function personasDemoIglesia(): Beneficiary[] {
     motivo_inactividad: null,
     ...p,
   }));
+}
+
+/**
+ * Usuarios of the demonstration Iglesia (#101): the Pastor is linked with his
+ * Persona; the Tesorera shares her email with hers, so «Vincular Usuario»
+ * suggests her; the Secretaría has no Persona.
+ */
+export function usuariosDemoIglesia(): UserWithOng[] {
+  const base = {
+    aprobado: true,
+    ong_id: SIMULATED_IGLESIA.id,
+    created_at: '2026-01-10T12:00:00.000Z',
+  };
+  return [
+    {
+      ...base,
+      id: 'user-demo-pastor',
+      email: 'pedro.salazar@iglesia-demo.org',
+      nombre_completo: 'Pedro Salazar',
+      rol: 'pastor',
+      roles: ['pastor'],
+      persona_id: 'demo-persona-1',
+    },
+    {
+      ...base,
+      id: 'user-demo-tesorera',
+      email: 'lucia.fernandez@iglesia-demo.org',
+      nombre_completo: 'Lucía Fernández',
+      rol: 'tesorero',
+      roles: ['tesorero'],
+      persona_id: null,
+    },
+    {
+      ...base,
+      id: 'user-demo-secretaria',
+      email: 'secretaria@iglesia-demo.org',
+      nombre_completo: 'Secretaría de la Iglesia',
+      rol: 'secretario',
+      roles: ['secretario'],
+      persona_id: null,
+    },
+  ];
 }

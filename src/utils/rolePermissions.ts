@@ -134,6 +134,9 @@ export const EKKLESIA_SIGNER_ROLES = [
 /** Who gives or changes a Persona's Condición de membresía (#95). */
 export const CONDICION_MANAGE_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
 
+/** Link Usuarios with Personas and give access from the directory (#101). */
+export const ACCESS_MANAGE_ROLES = ['admin_iglesia', 'administrador'] as const;
+
 export const MEMBER_FINANCE_VIEW_ROLES = [
   'administrador',
   'admin_iglesia',

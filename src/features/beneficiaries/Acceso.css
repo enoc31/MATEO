@@ -1,0 +1,101 @@
+/* Acceso al sistema (#101) in the Persona's file: the linked Usuario, «Dar
+ * acceso» and «Vincular Usuario». Text colours keep 4.5:1 on white. */
+
+.acceso-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.acceso-panel h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--neutral-dark);
+}
+
+.acceso-panel h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--neutral-dark);
+}
+
+.acceso-panel p {
+  margin: 0;
+}
+
+.acceso-usuario,
+.acceso-confirmar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.acceso-pendiente,
+.acceso-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.acceso-pendiente .app-input,
+.acceso-form .app-input {
+  width: 100%;
+  max-width: 420px;
+  margin-bottom: 0;
+}
+
+.acceso-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acceso-roles li {
+  padding: 0.2rem 0.65rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.acceso-note {
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.acceso-error {
+  font-size: 0.85rem;
+  color: #b91c1c;
+}
+
+.acceso-ok {
+  font-size: 0.85rem;
+  color: #065f46;
+}
+
+.acceso-btn-peligro {
+  border: 1px solid #b91c1c;
+  background: #b91c1c;
+  color: #fff;
+}
+
+.acceso-btn-peligro:hover {
+  background: #991b1b;
+}
