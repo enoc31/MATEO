@@ -10,6 +10,7 @@ import {
   type SugerenciaUsuario,
   type UsuarioVinculado,
 } from '../../services/usuarioPersona';
+import { useRoleLabels } from '../../context/roleLabels';
 import { getRoleLabel } from '../../utils/rolePermissions';
 import './Acceso.css';
 
@@ -35,7 +36,11 @@ interface AvisoCorreo {
   texto: string;
 }
 
-const etiquetaRol = (rol: string) => getRoleLabel(rol, 'ekklesia');
+/** The Iglesia's own name for a Rol de sistema (#90), or the app's when it has none. */
+function useEtiquetaRol(): (rol: string) => string {
+  const { labelFor } = useRoleLabels();
+  return (rol) => labelFor(rol, getRoleLabel(rol, 'ekklesia'));
+}
 
 /**
  * Acceso al sistema in the Persona's file (#101), for the Administrador: the
@@ -44,6 +49,7 @@ const etiquetaRol = (rol: string) => getRoleLabel(rol, 'ekklesia');
  */
 export function AccesoPanel({ persona }: AccesoPanelProps) {
   const { profile } = useAuth();
+  const etiquetaRol = useEtiquetaRol();
   const ongId = profile?.ong_id ?? null;
   const puedeGestionar = puedeGestionarAcceso(profile) && ongId !== null;
 
@@ -332,6 +338,7 @@ function InvitacionPendiente({
   avisoCorreo: string | null;
   onCopiar: (enlace: string) => void;
 }) {
+  const etiquetaRol = useEtiquetaRol();
   const enlace = enlaceDeInvitacion(invitacion.token);
   const campoId = `acceso-enlace-${invitacion.id}`;
   return (

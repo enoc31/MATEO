@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Beneficiary, Invitation, UserWithOng } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
+import { RoleLabelsContext, NO_ROLE_LABELS } from '../../context/roleLabels';
 import { usuarioPersonaApi } from '../../services/usuarioPersona';
 import { AccesoPanel } from './AccesoPanel';
 
@@ -214,6 +215,26 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     expect(await screen.findByRole('form', { name: 'Dar acceso' })).toBeInTheDocument();
     const perfiles = JSON.parse(localStorage.getItem('cnbv_profiles') ?? '{}');
     expect(perfiles['u-luis'].persona_id).toBeNull();
+  });
+
+  it('names each Rol de sistema as the Iglesia calls it', async () => {
+    signIn(['admin_iglesia']);
+    render(
+      <RoleLabelsContext.Provider
+        value={{
+          labels: NO_ROLE_LABELS,
+          loadError: null,
+          labelFor: (rol, porDefecto) => (rol === 'pastor' ? 'Obispo' : (porDefecto ?? rol)),
+          refresh: async () => undefined,
+        }}
+      >
+        <AccesoPanel persona={persona({ id: 'p-beto', email: undefined })} />
+      </RoleLabelsContext.Provider>,
+    );
+
+    expect(await screen.findByRole('list', { name: 'Roles de sistema' })).toHaveTextContent(
+      'Obispo',
+    );
   });
 
   it('says why a link was refused', async () => {
