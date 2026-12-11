@@ -20,7 +20,7 @@ import {
   Banknote,
   Network,
 } from 'lucide-react';
-import { hasAnyRole } from '../utils/rolePermissions';
+import { IGLESIA_SYSTEM_ROLES, hasAnyRole } from '../utils/rolePermissions';
 
 export type OrganizationType = 'ong' | 'ekklesia';
 export type NavigationSectionGroup = 'principal' | 'operacion' | 'gestion';
