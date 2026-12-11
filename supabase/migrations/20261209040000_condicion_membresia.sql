@@ -260,24 +260,25 @@ SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
+  -- The previous data of each Persona without history, side by side, read
+  -- before anything changes: unnest(v_ids, v_estados, v_cargos) gives it back.
   v_ids TEXT[];
+  v_estados TEXT[];
+  v_cargos TEXT[];
 BEGIN
-  SELECT COALESCE(array_agg(b.id), '{}') INTO v_ids
+  SELECT
+    COALESCE(array_agg(b.id ORDER BY b.id), '{}'),
+    COALESCE(array_agg(
+      CASE
+        WHEN b.tipo_donacion[1] IN ('Activo', 'Bautizado', 'En Visita', 'Líder', 'Inactivo')
+          THEN b.tipo_donacion[1]
+      END ORDER BY b.id), '{}'),
+    COALESCE(array_agg(
+      NULLIF(NULLIF(btrim(b.cargo_eclesiastico), ''), 'MIEMBRO GENERAL') ORDER BY b.id), '{}')
+  INTO v_ids, v_estados, v_cargos
   FROM public.beneficiarios b
   WHERE b.ong_id = p_ong_id
     AND NOT EXISTS (SELECT 1 FROM public.condicion_historial h WHERE h.persona_id = b.id);
-
-  CREATE TEMP TABLE _condicion_anterior ON COMMIT DROP AS
-  SELECT
-    b.id,
-    b.ong_id,
-    CASE
-      WHEN b.tipo_donacion[1] IN ('Activo', 'Bautizado', 'En Visita', 'Líder', 'Inactivo')
-        THEN b.tipo_donacion[1]
-    END AS estado,
-    NULLIF(NULLIF(btrim(b.cargo_eclesiastico), ''), 'MIEMBRO GENERAL') AS cargo
-  FROM public.beneficiarios b
-  WHERE b.id = ANY (v_ids);
 
   -- trg_registrar_condicion records the Personas whose Condición changes.
   UPDATE public.beneficiarios b
@@ -291,15 +292,15 @@ BEGIN
       WHEN a.estado = 'Inactivo' THEN 'otro'::public.motivo_inactividad
     END,
     bautizado = CASE WHEN a.estado = 'Bautizado' THEN true ELSE b.bautizado END
-  FROM _condicion_anterior a
+  FROM unnest(v_ids, v_estados, v_cargos) AS a (id, estado, cargo)
   WHERE b.id = a.id;
 
   -- The rest (Visitantes that already were) start their history here.
   INSERT INTO public.condicion_historial (ong_id, persona_id, condicion, motivo_inactividad)
   SELECT b.ong_id, b.id, b.condicion, b.motivo_inactividad
   FROM public.beneficiarios b
-  JOIN _condicion_anterior a ON a.id = b.id
-  WHERE NOT EXISTS (SELECT 1 FROM public.condicion_historial h WHERE h.persona_id = b.id);
+  WHERE b.id = ANY (v_ids)
+    AND NOT EXISTS (SELECT 1 FROM public.condicion_historial h WHERE h.persona_id = b.id);
 
   -- The previous data does not say since when: the history starts when the
   -- Persona was registered, as in Modo Demostración.
@@ -310,11 +311,11 @@ BEGIN
 
   -- One record per thing to review, each with the whole previous data.
   INSERT INTO public.pendientes_revision (ong_id, persona_id, motivo, datos_anteriores)
-  SELECT a.ong_id, a.id, r.motivo,
+  SELECT p_ong_id, a.id, r.motivo,
     jsonb_build_object('estado', a.estado)
       || CASE WHEN a.cargo IS NULL THEN '{}'::jsonb
               ELSE jsonb_build_object('cargo_eclesiastico', a.cargo) END
-  FROM _condicion_anterior a
+  FROM unnest(v_ids, v_estados, v_cargos) AS a (id, estado, cargo)
   CROSS JOIN LATERAL (
     VALUES
       (CASE
@@ -325,8 +326,6 @@ BEGIN
   ) AS r (motivo)
   WHERE r.motivo IS NOT NULL
   ON CONFLICT (persona_id, motivo) DO NOTHING;
-
-  DROP TABLE _condicion_anterior;
 END;
 $$;
 
