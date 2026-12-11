@@ -5,7 +5,7 @@ import { ModuleSubNav } from './ModuleSubNav';
 import { getVisibleNavigationModules } from './menuConfig';
 
 describe('ModuleSubNav', () => {
-  const ekklesiaModules = getVisibleNavigationModules('ekklesia', 'administrador');
+  const ekklesiaModules = getVisibleNavigationModules('ekklesia', ['administrador']);
 
   it('renders horizontal submodule tabs and highlights the active submodule', () => {
     const tesoreria = ekklesiaModules.find((m) => m.id === 'tesoreria')!;

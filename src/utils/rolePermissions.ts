@@ -94,6 +94,14 @@ export const EXPENSE_APPROVE_ROLES = [
   'director',
 ] as const;
 
+/** Roles that register, pay and post Ekklesia expenses directly. */
+export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'super_admin',
+] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -103,6 +111,24 @@ export const MEMBER_MANAGE_ROLES = [
   'director',
   'coordinador',
   'auxiliar_campo',
+] as const;
+
+/** Roles that see the Ekklesia finance screens beyond a Líder de ministerio's own expenses. */
+export const EKKLESIA_FINANCE_VIEW_ROLES = [...FINANCE_VIEW_ROLES, 'super_admin'] as const;
+
+/** Roles that see every requisition; requesting roles only see their own. */
+export const REQUISITION_FULL_VIEW_ROLES = EXPENSE_APPROVE_ROLES;
+
+/** Roles that return the unspent balance of an advance: only the Administrador. */
+export const ADVANCE_RETURN_ROLES = [...ADMIN_ROLES, 'super_admin'] as const;
+
+/** Roles that sign Ekklesia expenses, in the order a signer's role is recorded. */
+export const EKKLESIA_SIGNER_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'super_admin',
 ] as const;
 
 /** Who gives or changes a Persona's Condición de membresía (#95). */
@@ -139,6 +165,25 @@ export function resolveUserRoles<R extends string>(
   return roles;
 }
 
+/**
+ * The roles of a profile as Modo Demostración stores it: its single role plus
+ * the roles kept beside it, if any (#88).
+ */
+export function rolesDelPerfil<R extends string>(perfil: {
+  rol: R;
+  roles?: readonly R[] | null;
+}): R[] {
+  return resolveUserRoles(
+    perfil.rol,
+    perfil.roles?.map((rol) => ({ rol })),
+  );
+}
+
+/** True when the Usuario holds this Rol de sistema, among all of their roles. */
+export function hasRole(holder: RoleHolder | null | undefined, role: string): boolean {
+  return holder?.roles.includes(role) ?? false;
+}
+
 /** True when the Usuario holds at least one of the allowed Roles de sistema. */
 export function hasAnyRole(
   holder: RoleHolder | null | undefined,
@@ -150,6 +195,30 @@ export function hasAnyRole(
     if (held.has(role)) return true;
   }
   return false;
+}
+
+/**
+ * The given Roles de sistema, or the fallback role when none are known. Ekklesia
+ * screens and the simulation treat an actor without roles as a Tesorero.
+ */
+export function rolesOrDefault(
+  roles: readonly string[] | null | undefined,
+  fallback: string,
+): RoleHolder {
+  return { roles: roles?.length ? roles : [fallback] };
+}
+
+/**
+ * A Líder de ministerio with none of the broader roles: they get the Líder's
+ * narrowed view or path (ADR 0005: capabilities add up). By default the broader
+ * roles are those that manage expenses, so a Líder who is also Tesorero registers
+ * and posts expenses as Tesorero. Screens pass the roles that see more there.
+ */
+export function isMinistryLeaderOnly(
+  holder: RoleHolder | null | undefined,
+  broaderRoles: Iterable<string> = EKKLESIA_EXPENSE_MANAGE_ROLES,
+): boolean {
+  return hasRole(holder, 'lider_ministerio') && !hasAnyRole(holder, broaderRoles);
 }
 
 export interface RoleOption {
@@ -224,11 +293,14 @@ export const ONG_ROLE_OPTIONS: RoleOption[] = [
   },
 ];
 
+/** The default label of a role: the organization's own list first, then the other one. */
 export function getRoleLabel(rol: string, tipoOrganizacion?: 'ong' | 'ekklesia'): string {
-  const list = tipoOrganizacion === 'ekklesia' ? EKKLESIA_ROLE_OPTIONS : ONG_ROLE_OPTIONS;
-  const match = list.find((item) => item.value === rol);
+  const [list, other] =
+    tipoOrganizacion === 'ekklesia'
+      ? [EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS]
+      : [ONG_ROLE_OPTIONS, EKKLESIA_ROLE_OPTIONS];
+  const match = list.find((item) => item.value === rol) ?? other.find((item) => item.value === rol);
   if (match) return match.label;
-  if (rol === 'administrador') return 'Administrador General';
   if (rol === 'super_admin') return 'Super Administrador';
   return rol.replace(/_/g, ' ');
 }

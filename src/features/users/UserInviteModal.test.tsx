@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { UserInviteModal } from './UserInviteModal';
 import * as AuthContextModule from '../../context/AuthContext';
 import { requisitionsApi } from '../../services/api';
+import { supabase } from '../../supabaseClient';
 
 vi.mock('../../context/AuthContext', () => ({
   useAuth: vi.fn(),
@@ -46,7 +47,12 @@ describe('UserInviteModal Component', () => {
   });
 
   it('generates invitation link when submitted', async () => {
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({
+      data: { success: true },
+      error: null,
+    });
     ((requisitionsApi as any).createInvitation as any).mockResolvedValue({
+      id: 'inv-1',
       token: 'inv-test-12345',
       email: 'nuevo@ong.org',
       rol: 'coordinador',
@@ -70,6 +76,10 @@ describe('UserInviteModal Component', () => {
       });
       expect(screen.getByText(/¡Invitación Generada Exitosamente!/i)).toBeInTheDocument();
       expect(mockOnSuccess).toHaveBeenCalled();
+    });
+    // The email is built on the server from the invitation alone.
+    expect(supabase.functions.invoke).toHaveBeenCalledWith('notify-invitation', {
+      body: { invitationId: 'inv-1' },
     });
   });
 });

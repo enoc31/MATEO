@@ -6,6 +6,7 @@ import { formatDateForFrontEnd, getCaracasDateParts } from '../../utils/formatte
 import { syncLiveBCVWithHistory } from '../../utils/bcvSync';
 import { useAuth } from '../../context/AuthContext';
 import Papa from 'papaparse';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 export const TasasManager: React.FC = () => {
   const { profile } = useAuth();
@@ -399,7 +400,7 @@ export const TasasManager: React.FC = () => {
       </div>
 
       {/* CARGA HISTÓRICA Y REGISTRO MANUAL */}
-      {['administrador', 'director'].includes(profile?.rol || '') && (
+      {hasAnyRole(profile, ['administrador', 'director']) && (
         <div
           style={{
             display: 'grid',
@@ -663,7 +664,7 @@ export const TasasManager: React.FC = () => {
                   >
                     Fecha Registro
                   </th>
-                  {['administrador', 'director'].includes(profile?.rol || '') && (
+                  {hasAnyRole(profile, ['administrador', 'director']) && (
                     <th
                       style={{
                         padding: '0.75rem 1rem',
@@ -727,7 +728,7 @@ export const TasasManager: React.FC = () => {
                       <td style={{ padding: '0.85rem 1rem', fontSize: '0.8rem', opacity: 0.6 }}>
                         {new Date(t.created_at).toLocaleString()}
                       </td>
-                      {['administrador', 'director'].includes(profile?.rol || '') && (
+                      {hasAnyRole(profile, ['administrador', 'director']) && (
                         <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                           {isEditing ? (
                             <div
