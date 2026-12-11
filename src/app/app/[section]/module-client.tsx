@@ -10,6 +10,7 @@ import { ModuleHub } from '../../../components/ModuleHub';
 import { BudgetWizard } from '../../../features/budgets/BudgetWizard';
 import WorkspaceGuard from '../workspace-guard';
 import type { EkklesiaV2ActorContext } from '../../../services/ekklesiaV2Api';
+import { IGLESIA_SYSTEM_ROLES } from '../../../utils/rolePermissions';
 import type { MigratedSection } from './sections';
 import { hasAnyRole } from '../../../utils/rolePermissions';
 
@@ -282,6 +283,14 @@ const modules: Record<
     component: lazy(() =>
       import('../../../features/beneficiaries/BeneficiaryRegistry').then((m) => ({
         default: m.BeneficiaryRegistry,
+      })),
+    ),
+  },
+  estructura: {
+    roles: IGLESIA_SYSTEM_ROLES,
+    component: lazy(() =>
+      import('../../../features/organigrama/OrganigramaPage').then((m) => ({
+        default: m.OrganigramaPage,
       })),
     ),
   },

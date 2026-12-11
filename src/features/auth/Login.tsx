@@ -3,6 +3,7 @@ import type { UserRole } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../supabaseClient';
 import { isSimulationMode } from '../../services/api';
+import { SIMULATED_IGLESIA, SIMULATED_ONG } from '../../services/simulatedTenants';
 import { Link } from 'react-router-dom';
 import { NativeLink } from '../../components/NativeLink';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
@@ -161,9 +162,11 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
                   ? 'Pedro Páez (Auxiliar de Campo)'
                   : role === 'donante'
                     ? 'Donante Internacional (Alianza)'
-                    : 'Coordinador Ayuda Apure',
+                    : role === 'admin_iglesia'
+                      ? 'Raquel Méndez (Admin Iglesia)'
+                      : 'Coordinador Ayuda Apure',
         rol: role,
-        ong_id: '11111111-1111-1111-1111-111111111111',
+        ong_id: role === 'admin_iglesia' ? SIMULATED_IGLESIA.id : SIMULATED_ONG.id,
         aprobado: true,
         created_at: new Date().toISOString(),
       };
@@ -350,6 +353,14 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
                   style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem', borderRadius: '6px' }}
                 >
                   Admin ONG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSimulatedLogin('admin_iglesia')}
+                  className="btn btn-outline"
+                  style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem', borderRadius: '6px' }}
+                >
+                  Admin Iglesia
                 </button>
                 <button
                   type="button"

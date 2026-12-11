@@ -16,7 +16,7 @@ describe('menuConfig — menú de Mateo Ekklesia', () => {
     expect(menu).toContain('Miembros y Comunidad');
     expect(menu).toContain('Inventario');
     expect(menu).toContain('Calendario');
-    expect(menu).not.toContain('Estructura y Ministerios');
+    expect(menu).toContain('Estructura y Ministerios');
     expect(menu).not.toContain('Presupuesto');
     expect(menu).not.toContain('Tablero General');
   });
@@ -124,6 +124,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
     expect(modules.find((m) => m.id === 'comunidad')?.defaultTo).toBe('/app/miembros');
     expect(modules.find((m) => m.id === 'comunidad')?.submodules.map((s) => s.id)).toEqual([
       'miembros',
+      'estructura',
       'calendar',
     ]);
     expect(modules.find((m) => m.id === 'configuracion')?.defaultTo).toBe('/app/organization');
@@ -172,6 +173,37 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
       'Presupuestos y Proyectos',
       'Catálogo de Partidas',
     ]);
+  });
+});
+
+describe('menuConfig — Estructura y Ministerios (Organigrama)', () => {
+  const IGLESIA_SYSTEM_ROLES = [
+    'administrador',
+    'admin_iglesia',
+    'tesorero',
+    'pastor',
+    'lider_ministerio',
+    'auditor_iglesia',
+    'secretario',
+  ];
+
+  it.each(IGLESIA_SYSTEM_ROLES)('habilita la entrada para %s en una Iglesia', (rol) => {
+    const comunidad = getVisibleNavigationModules('ekklesia', [rol]).find(
+      (m) => m.id === 'comunidad',
+    );
+    const estructura = comunidad?.submodules.find((s) => s.id === 'estructura');
+    expect(estructura?.to).toBe('/app/estructura');
+
+    const app = getMenuItems('ekklesia').find((item) => item.id === 'estructura');
+    expect(app?.roles).toContain(rol);
+    expect(app?.disabled).toBeFalsy();
+  });
+
+  it('no muestra la entrada en una ONG', () => {
+    expect(ids('ong')).not.toContain('estructura');
+    for (const mod of getVisibleNavigationModules('ong', ['administrador'])) {
+      expect(mod.submodules.map((s) => s.id)).not.toContain('estructura');
+    }
   });
 });
 
