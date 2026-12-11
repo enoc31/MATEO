@@ -8,6 +8,13 @@ const corsHeaders = {
     'authorization, x-client-info, apikey, content-type, traceparent, tracestate, baggage, x-supabase-api-version',
 };
 
+function reply(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -26,43 +33,61 @@ serve(async (req) => {
 
     const { token, nombreCompleto, password } = await req.json();
 
-    if (!token || !nombreCompleto || !password) {
-      return new Response(
-        JSON.stringify({ error: 'Faltan datos requeridos: token, nombreCompleto, password' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    if (
+      typeof token !== 'string' ||
+      typeof nombreCompleto !== 'string' ||
+      typeof password !== 'string' ||
+      !token.trim() ||
+      !nombreCompleto.trim() ||
+      !password
+    ) {
+      return reply(400, { error: 'Faltan datos requeridos: token, nombreCompleto, password' });
     }
 
     // 1. Validate the invitation token
     const { data: inv, error: invError } = await supabase
       .from('invitaciones')
-      .select('*, ongs(nombre)')
-      .eq('token', token)
+      .select('id, ong_id, email, rol, expires_at')
+      .eq('token', token.trim())
       .eq('estado', 'pendiente')
-      .single();
+      .maybeSingle();
 
-    if (invError || !inv) {
-      return new Response(
-        JSON.stringify({
-          error: 'La invitación no existe, ya fue utilizada o ha expirado.',
-        }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    if (invError) throw invError;
+    if (!inv) {
+      return reply(404, { error: 'La invitación no existe, ya fue utilizada o ha expirado.' });
     }
-
-    // Check expiration
     if (inv.expires_at && new Date(inv.expires_at) < new Date()) {
-      return new Response(
-        JSON.stringify({ error: 'Esta invitación ha expirado. Solicita una nueva.' }),
-        { status: 410, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+      return reply(410, { error: 'Esta invitación ha expirado. Solicita una nueva.' });
+    }
+    if (inv.rol === 'super_admin') {
+      return reply(403, { error: 'Esta invitación no es válida. Solicita una nueva.' });
     }
 
-    // 2. Create the Auth user with email already confirmed (no email verification required)
+    // 2. Claim it: only one request can move it out of «pendiente».
+    const { data: claimed, error: claimError } = await supabase
+      .from('invitaciones')
+      .update({ estado: 'aceptada' })
+      .eq('id', inv.id)
+      .eq('estado', 'pendiente')
+      .select('id');
+    if (claimError) throw claimError;
+    if (!claimed || claimed.length === 0) {
+      return reply(409, { error: 'Esta invitación ya fue utilizada.' });
+    }
+
+    const release = async () => {
+      const { error } = await supabase
+        .from('invitaciones')
+        .update({ estado: 'pendiente' })
+        .eq('id', inv.id);
+      if (error) console.error('[accept-invitation] No se pudo liberar la invitación:', error);
+    };
+
+    // 3. Create the Auth user with email already confirmed: the invitation is the confirmation.
     const { data: authData, error: createError } = await supabase.auth.admin.createUser({
       email: inv.email,
       password,
-      email_confirm: true, // Skip email confirmation — invitation IS the confirmation
+      email_confirm: true,
       user_metadata: {
         nombre_completo: nombreCompleto.trim(),
         rol: inv.rol,
@@ -72,60 +97,23 @@ serve(async (req) => {
     });
 
     if (createError) {
-      // If user already exists, try to update their password instead
+      await release();
       if (createError.message.includes('already') || createError.code === 'email_exists') {
-        // Find existing user
-        const { data: existingUsers } = await supabase.auth.admin.listUsers();
-        const existingUser = existingUsers?.users?.find(
-          (u: { email?: string }) => u.email === inv.email,
-        );
-
-        if (!existingUser) throw createError;
-
-        // Update password for the existing user
-        await supabase.auth.admin.updateUserById(existingUser.id, {
-          password,
-          email_confirm: true,
-          user_metadata: {
-            nombre_completo: nombreCompleto.trim(),
-            rol: inv.rol,
-            ong_id: inv.ong_id,
-            aprobado: true,
-          },
-        });
-
-        // Upsert profile
-        await supabase.from('usuarios_perfiles').upsert(
-          {
-            id: existingUser.id,
-            email: inv.email,
-            nombre_completo: nombreCompleto.trim(),
-            rol: inv.rol,
-            aprobado: true,
-            ong_id: inv.ong_id,
-          },
-          { onConflict: 'id' },
-        );
-
-        // Mark invitation as accepted
-        await supabase.from('invitaciones').update({ estado: 'aceptada' }).eq('token', token);
-
-        return new Response(JSON.stringify({ success: true, email: inv.email }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        // An invitation never changes an existing account.
+        return reply(409, {
+          error:
+            'Ya existe una cuenta con este correo. Inicia sesión con ella, o pide al Administrador una invitación para otro correo.',
         });
       }
       throw createError;
     }
 
-    const newUserId = authData.user.id;
-
-    // 3. Wait briefly for DB trigger, then upsert profile with correct data
+    // 4. Wait briefly for the DB trigger, then write the profile with the invitation's data.
     await new Promise((resolve) => setTimeout(resolve, 600));
 
-    await supabase.from('usuarios_perfiles').upsert(
+    const { error: profileError } = await supabase.from('usuarios_perfiles').upsert(
       {
-        id: newUserId,
+        id: authData.user.id,
         email: inv.email,
         nombre_completo: nombreCompleto.trim(),
         rol: inv.rol,
@@ -134,20 +122,12 @@ serve(async (req) => {
       },
       { onConflict: 'id' },
     );
+    if (profileError) throw profileError;
 
-    // 4. Mark invitation as accepted
-    await supabase.from('invitaciones').update({ estado: 'aceptada' }).eq('token', token);
-
-    return new Response(JSON.stringify({ success: true, email: inv.email }), {
-      status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return reply(200, { success: true, email: inv.email });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Error interno del servidor';
     console.error('[accept-invitation] Error:', message);
-    return new Response(JSON.stringify({ error: message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return reply(500, { error: 'No se pudo activar la cuenta. Inténtalo de nuevo.' });
   }
 });
