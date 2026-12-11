@@ -3,9 +3,18 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { UserManagement } from './UserManagement';
 import { RoleLabelsProvider } from '../../context/RoleLabelsContext';
 import { api, requisitionsApi } from '../../services/api';
+import { rolesUsuarioApi } from '../../services/rolesUsuarioApi';
 
+// One session object, as AuthContext keeps it between renders.
 const auth = vi.hoisted(() => ({
   activeOng: undefined as undefined | { id: string; nombre: string; tipo_organizacion: string },
+  profile: {
+    id: 'admin-1',
+    email: 'admin@test.com',
+    rol: 'administrador',
+    roles: ['administrador'],
+    ong_id: 'ong-1',
+  },
 }));
 
 vi.mock('../../supabaseConfig', () => ({
@@ -28,16 +37,15 @@ vi.mock('../../services/api', () => ({
   },
 }));
 
+vi.mock('../../services/rolesUsuarioApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/rolesUsuarioApi')>()),
+  rolesUsuarioApi: { cambiar: vi.fn() },
+}));
+
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'admin-1', email: 'admin@test.com' },
-    profile: {
-      id: 'admin-1',
-      email: 'admin@test.com',
-      rol: 'administrador',
-      roles: ['administrador'],
-      ong_id: 'ong-1',
-    },
+    profile: auth.profile,
     activeOng: auth.activeOng,
     isSuperAdmin: false,
   }),
@@ -50,6 +58,7 @@ describe('UserManagement', () => {
       email: 'antonio@asgmultiplex.com',
       nombre_completo: 'Antonio Alvarado',
       rol: 'director',
+      roles: ['director'],
       aprobado: true,
       created_at: '2026-07-27T03:16:00.215Z',
       ong_id: 'ong-1',
@@ -59,6 +68,7 @@ describe('UserManagement', () => {
       email: 'meustache@enbalances.com',
       nombre_completo: 'Maurice Germán Eustache Rondón',
       rol: 'administrador',
+      roles: ['administrador'],
       aprobado: false,
       created_at: '2026-07-04T20:47:26.031Z',
       ong_id: 'ong-1',
@@ -165,6 +175,117 @@ describe('UserManagement', () => {
       expect(api.updateUserProfile).toHaveBeenCalledWith('2bccc06f-5132-4290-bd5d-c94edfc3e37d', {
         aprobado: false,
       });
+    });
+  });
+
+  describe('Roles de sistema in an Iglesia', () => {
+    const ANTONIO = {
+      id: '2bccc06f-5132-4290-bd5d-c94edfc3e37d',
+      email: 'antonio@iglesia.test',
+      nombre_completo: 'Antonio Alvarado',
+      rol: 'tesorero',
+      roles: ['tesorero'],
+      aprobado: true,
+      created_at: '2026-07-27T03:16:00.215Z',
+      ong_id: 'ong-1',
+    };
+    const MAURICE = {
+      id: 'eaef70d8-149c-4e47-b451-22d1f1ccad9b',
+      email: 'maurice@iglesia.test',
+      nombre_completo: 'Maurice Rondón',
+      rol: 'pastor',
+      roles: ['pastor'],
+      aprobado: false,
+      created_at: '2026-07-04T20:47:26.031Z',
+      ong_id: 'ong-1',
+    };
+    const YO = {
+      id: 'admin-1',
+      email: 'admin@test.com',
+      nombre_completo: 'Ana Administradora',
+      rol: 'administrador',
+      roles: ['administrador'],
+      aprobado: true,
+      created_at: '2026-07-01T00:00:00.000Z',
+      ong_id: 'ong-1',
+    };
+
+    beforeEach(() => {
+      auth.activeOng = { id: 'ong-1', nombre: 'Iglesia Central', tipo_organizacion: 'ekklesia' };
+      vi.mocked(api.getUsers).mockResolvedValue([ANTONIO, MAURICE, YO] as never);
+      vi.mocked(rolesUsuarioApi.cambiar).mockResolvedValue(['tesorero', 'pastor']);
+    });
+
+    const abrirRolesDe = async (nombre: string) => {
+      fireEvent.click(await screen.findByRole('button', { name: `Cambiar roles de ${nombre}` }));
+      return screen.getByRole('form', { name: `Roles de ${nombre}` });
+    };
+
+    it('the Administrador gives a Usuario two roles and sees both labels', async () => {
+      render(<UserManagement />);
+      const form = await abrirRolesDe('Antonio Alvarado');
+      expect(within(form).getByRole('checkbox', { name: 'Tesorero' })).toBeChecked();
+
+      vi.mocked(api.getUsers).mockResolvedValue([
+        { ...ANTONIO, roles: ['tesorero', 'pastor'] },
+        MAURICE,
+        YO,
+      ] as never);
+      fireEvent.click(within(form).getByRole('checkbox', { name: 'Pastor / Consejo Directivo' }));
+      fireEvent.click(within(form).getByRole('button', { name: 'Guardar roles' }));
+
+      expect(
+        await screen.findByText('Roles de Antonio Alvarado actualizados.'),
+      ).toBeInTheDocument();
+      expect(rolesUsuarioApi.cambiar).toHaveBeenCalledWith(
+        expect.objectContaining({ id: ANTONIO.id }),
+        ['tesorero', 'pastor'],
+        expect.objectContaining({ id: 'admin-1' }),
+      );
+      const roles = await screen.findByRole('list', { name: 'Roles de Antonio Alvarado' });
+      await waitFor(() =>
+        expect(
+          within(roles)
+            .getAllByRole('listitem')
+            .map((chip) => chip.textContent),
+        ).toEqual(['Tesorero', 'Pastor / Consejo Directivo']),
+      );
+      expect(screen.getByRole('columnheader', { name: 'Roles' })).toBeInTheDocument();
+    });
+
+    it('a refusal of the base shows in the form, which stays open', async () => {
+      vi.mocked(rolesUsuarioApi.cambiar).mockRejectedValue(
+        new Error('Solo el Administrador de la Iglesia cambia los roles de un Usuario.'),
+      );
+      render(<UserManagement />);
+      const form = await abrirRolesDe('Antonio Alvarado');
+
+      fireEvent.click(within(form).getByRole('checkbox', { name: 'Pastor / Consejo Directivo' }));
+      fireEvent.click(within(form).getByRole('button', { name: 'Guardar roles' }));
+
+      expect(await within(form).findByRole('alert')).toHaveTextContent(
+        'Solo el Administrador de la Iglesia cambia los roles de un Usuario.',
+      );
+      expect(within(form).getByRole('button', { name: 'Guardar roles' })).toBeEnabled();
+    });
+
+    it('approving keeps the roles chosen for the Usuario', async () => {
+      render(<UserManagement />);
+      fireEvent.click(await screen.findByRole('button', { name: /Aprobar Acceso/i }));
+
+      await waitFor(() =>
+        expect(api.updateUserProfile).toHaveBeenCalledWith(MAURICE.id, { aprobado: true }),
+      );
+    });
+
+    it('an ONG keeps one role per Usuario', async () => {
+      auth.activeOng = { id: 'ong-1', nombre: 'ONG Central', tipo_organizacion: 'ong' };
+      vi.mocked(api.getUsers).mockResolvedValue(mockUsers as never);
+      render(<UserManagement />);
+
+      expect(await screen.findByText('Antonio Alvarado')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Cambiar roles/ })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0);
     });
   });
 });
