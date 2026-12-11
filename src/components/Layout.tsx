@@ -1,11 +1,13 @@
 import React, { useState, useCallback } from 'react';
 import { LogOut, Menu, Lightbulb, LayoutGrid, Building, Compass, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRoleLabels } from '../context/roleLabels';
 import { api, isSimulationMode } from '../services/api';
 import { InternalControlModal } from './InternalControlModal';
 import { ChurchImplementationGuideModalContent } from '../features/auth/ChurchImplementationGuideModal';
 import { getCaracasDateParts } from '../utils/formatters';
 import { checkAndSyncBCVRate, forceSyncBCVRate } from '../utils/bcvSync';
+import { hasRole } from '../utils/rolePermissions';
 import { useLocation, NavLink, useNavigate } from 'react-router-dom';
 import { getMenuIcon, getVisibleNavigationModules, resolveActiveModule } from './menuConfig';
 import { SidebarNav } from './SidebarNav';
@@ -31,6 +33,7 @@ export const LayoutContent: React.FC<
 > = ({ children, pathname, navigate, nativeLinks = false }) => {
   const NavigationLink = nativeLinks ? NativeNavLink : NavLink;
   const { profile, logout, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(window.innerWidth >= 1024);
   const [isCosoModalOpen, setIsCosoModalOpen] = useState(false);
@@ -148,7 +151,7 @@ export const LayoutContent: React.FC<
     return <>{children}</>;
   }
 
-  const role = profile.rol;
+  const roleNames = profile.roles.map((r) => labelFor(r)).join(' · ');
 
   const handleCloseCosoModal = () => {
     if (profile && profile.id) {
@@ -157,7 +160,7 @@ export const LayoutContent: React.FC<
     setIsCosoModalOpen(false);
   };
 
-  const visibleModules = getVisibleNavigationModules(activeOng?.tipo_organizacion, role);
+  const visibleModules = getVisibleNavigationModules(activeOng?.tipo_organizacion, profile.roles);
   const activeModule = resolveActiveModule(visibleModules, currentPath);
 
   const handleResetSimulation = () => {
@@ -450,15 +453,15 @@ export const LayoutContent: React.FC<
                 )}
                 <span
                   className={`badge ${
-                    role === 'administrador'
+                    hasRole(profile, 'administrador')
                       ? 'badge-danger'
-                      : role === 'auditor'
+                      : hasRole(profile, 'auditor')
                         ? 'badge-success'
                         : 'badge-info'
                   }`}
                   style={{ fontSize: '0.65rem', padding: '0.1rem 0.5rem' }}
                 >
-                  {role.toUpperCase()}
+                  {roleNames.toUpperCase()}
                 </span>
               </div>
             </div>
@@ -557,7 +560,7 @@ export const LayoutContent: React.FC<
                 display: 'inline-block',
               }}
             >
-              {role.toUpperCase()}
+              {roleNames.toUpperCase()}
             </span>
           </div>
         </div>
@@ -584,7 +587,7 @@ export const LayoutContent: React.FC<
         isMobileMenuOpen={isMobileMenuOpen}
         onCloseMobileMenu={() => setIsMobileMenuOpen(false)}
         userName={profile.nombre_completo}
-        userRole={role}
+        userRole={roleNames}
         orgName={activeOng?.nombre}
         orgLogoUrl={activeOng?.logo_url}
         onNavigateHome={() => navigate('/app')}

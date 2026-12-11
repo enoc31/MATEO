@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Hourglass, Megaphone, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RoleLabelsProvider } from './context/RoleLabelsContext';
 import { NotificationProvider } from './components/NotificationProvider';
 import { Login } from './features/auth/Login';
 import { ForgotPassword } from './features/auth/ForgotPassword';
@@ -14,6 +15,7 @@ import { LandingPage } from './features/landing/LandingPage';
 import { supabase } from './supabaseClient';
 import { isSimulationMode } from './services/api';
 import { SkeletonPageLoader } from './components/SkeletonPageLoader';
+import { ADMIN_ROLES, hasAnyRole, hasRole } from './utils/rolePermissions';
 
 // Lazy loaded features
 const Dashboard = lazy(() =>
@@ -245,16 +247,12 @@ const MainAppContent: React.FC = () => {
   if (!profile) return null; // Satisfy TypeScript since PrivateRoute already guards this
 
   // Redirect Super Admins accessing regular App workspace to the SaaS dashboard
-  if (profile.rol === 'super_admin') {
+  if (hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin/dashboard" replace />;
   }
 
   // Si está logueado pero no ha sido aprobado por un administrador
-  if (
-    profile.aprobado === false &&
-    profile.rol !== 'administrador' &&
-    profile.rol !== 'admin_iglesia'
-  ) {
+  if (profile.aprobado === false && !hasAnyRole(profile, ADMIN_ROLES)) {
     return <PendingApproval logout={logout} refreshProfile={refreshProfile} userId={user?.id} />;
   }
 
@@ -266,7 +264,7 @@ const MainAppContent: React.FC = () => {
     element: React.ReactNode;
     allowedRoles: string[];
   }) => {
-    if (allowedRoles.includes(profile.rol)) {
+    if (hasAnyRole(profile, allowedRoles)) {
       return <>{element}</>;
     }
     return <AccessDenied />;
@@ -1087,7 +1085,7 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;
@@ -1102,7 +1100,7 @@ const SaasPrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children })
   if (isPasswordRecovery) {
     return <Navigate to="/update-password" replace />;
   }
-  if (!profile || profile.rol !== 'super_admin') {
+  if (!profile || !hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin" replace />;
   }
   return <>{children}</>;
@@ -1115,7 +1113,7 @@ const SaasPublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;
@@ -1145,136 +1143,140 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <GlobalRecoveryInterceptor />
-        <NotificationProvider>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <PublicRoute>
-                  <LandingPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/login"
-              element={
-                <PublicRoute>
-                  <Login />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <PublicRoute>
-                  <ForgotPassword />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/registro-ong"
-              element={
-                <PublicRoute>
+        <RoleLabelsProvider>
+          <NotificationProvider>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <PublicRoute>
+                    <LandingPage />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/login"
+                element={
+                  <PublicRoute>
+                    <Login />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <PublicRoute>
+                    <ForgotPassword />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/registro-ong"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Registro...
+                        </div>
+                      }
+                    >
+                      <CreateOngWizard />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
+              <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
+              <Route
+                path="/aceptar-invitacion"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Invitación...
+                        </div>
+                      }
+                    >
+                      <AcceptInvitation />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/update-password" element={<UpdatePassword />} />
+              <Route
+                path="/aportar/:ongId"
+                element={
                   <Suspense
                     fallback={
                       <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Registro...
+                        Cargando Portal de Aportes...
                       </div>
                     }
                   >
-                    <CreateOngWizard />
+                    <PublicContributionForm />
                   </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
-            <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
-            <Route
-              path="/aceptar-invitacion"
-              element={
-                <PublicRoute>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Invitación...
-                      </div>
-                    }
-                  >
-                    <AcceptInvitation />
-                  </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/update-password" element={<UpdatePassword />} />
-            <Route
-              path="/aportar/:ongId"
-              element={
-                <Suspense
-                  fallback={
-                    <div style={{ textAlign: 'center', padding: '3rem' }}>
-                      Cargando Portal de Aportes...
+                }
+              />
+              <Route
+                path="/registro"
+                element={
+                  <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
+                    <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+                      <img
+                        src="/mateo_logo.png"
+                        alt="Logo MATEO"
+                        style={{
+                          height: '50px',
+                          width: '50px',
+                          objectFit: 'contain',
+                          borderRadius: '10px',
+                        }}
+                      />
                     </div>
-                  }
-                >
-                  <PublicContributionForm />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/registro"
-              element={
-                <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
-                  <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
-                    <img
-                      src="/mateo_logo.png"
-                      alt="Logo MATEO"
-                      style={{
-                        height: '50px',
-                        width: '50px',
-                        objectFit: 'contain',
-                        borderRadius: '10px',
-                      }}
-                    />
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '2rem' }}>
+                          Cargando Módulo...
+                        </div>
+                      }
+                    >
+                      <BeneficiaryRegistry />
+                    </Suspense>
                   </div>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '2rem' }}>Cargando Módulo...</div>
-                    }
-                  >
-                    <BeneficiaryRegistry />
-                  </Suspense>
-                </div>
-              }
-            />
-            {/* SaaS Admin Portal */}
-            <Route
-              path="/saas-admin"
-              element={
-                <SaasPublicRoute>
-                  <SaasLogin />
-                </SaasPublicRoute>
-              }
-            />
-            <Route
-              path="/saas-admin/*"
-              element={
-                <SaasPrivateRoute>
-                  <SaasMainAppContent />
-                </SaasPrivateRoute>
-              }
-            />
-            {/* Rutas Privadas */}
-            <Route
-              path="/app/*"
-              element={
-                <PrivateRoute>
-                  <MainAppContent />
-                </PrivateRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </NotificationProvider>
+                }
+              />
+              {/* SaaS Admin Portal */}
+              <Route
+                path="/saas-admin"
+                element={
+                  <SaasPublicRoute>
+                    <SaasLogin />
+                  </SaasPublicRoute>
+                }
+              />
+              <Route
+                path="/saas-admin/*"
+                element={
+                  <SaasPrivateRoute>
+                    <SaasMainAppContent />
+                  </SaasPrivateRoute>
+                }
+              />
+              {/* Rutas Privadas */}
+              <Route
+                path="/app/*"
+                element={
+                  <PrivateRoute>
+                    <MainAppContent />
+                  </PrivateRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </NotificationProvider>
+        </RoleLabelsProvider>
       </AuthProvider>
     </BrowserRouter>
   );

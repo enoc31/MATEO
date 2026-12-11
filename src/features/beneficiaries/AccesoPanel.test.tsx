@@ -32,6 +32,7 @@ const perfil = (p: Partial<UserWithOng> & Pick<UserWithOng, 'id'>): UserWithOng 
   email: `${p.id}@iglesia.org`,
   nombre_completo: p.id,
   rol: 'tesorero',
+  roles: [p.rol ?? 'tesorero'],
   aprobado: true,
   ong_id: IGLESIA,
   created_at: '2026-01-01T00:00:00.000Z',

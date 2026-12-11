@@ -114,6 +114,7 @@ export function usuariosDemoIglesia(): UserWithOng[] {
       email: 'pedro.salazar@iglesia-demo.org',
       nombre_completo: 'Pedro Salazar',
       rol: 'pastor',
+      roles: ['pastor'],
       persona_id: 'demo-persona-1',
     },
     {
@@ -122,6 +123,7 @@ export function usuariosDemoIglesia(): UserWithOng[] {
       email: 'lucia.fernandez@iglesia-demo.org',
       nombre_completo: 'Lucía Fernández',
       rol: 'tesorero',
+      roles: ['tesorero'],
       persona_id: null,
     },
     {
@@ -130,6 +132,7 @@ export function usuariosDemoIglesia(): UserWithOng[] {
       email: 'secretaria@iglesia-demo.org',
       nombre_completo: 'Secretaría de la Iglesia',
       rol: 'secretario',
+      roles: ['secretario'],
       persona_id: null,
     },
   ];

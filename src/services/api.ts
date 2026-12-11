@@ -3,6 +3,7 @@ import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
 import type { Condicion, MotivoInactividad } from './condicion';
 import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
+import { resolveUserRoles, rolesDelPerfil } from '../utils/rolePermissions';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { postAuthenticated } from './bffClient';
@@ -213,7 +214,10 @@ export interface UserWithOng {
   id: string;
   email: string;
   nombre_completo: string;
+  /** Single role, kept while the expand–contract to several roles is in progress. */
   rol: UserRole;
+  /** Every Rol de sistema of the Usuario (always includes `rol`). */
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
@@ -223,6 +227,9 @@ export interface UserWithOng {
     nombre: string;
   } | null;
 }
+
+/** A usuarios_perfiles row as an update returns it, before its roles are read. */
+export type PerfilGuardado = Omit<UserWithOng, 'roles'>;
 
 export interface CreateOngParams {
   nombre: string;
@@ -1977,7 +1984,7 @@ export const api = {
     if (!isSimulationMode) {
       let query = supabase
         .from('usuarios_perfiles')
-        .select('*, ongs(id, nombre, logo_url)')
+        .select('*, ongs(id, nombre, logo_url), usuario_roles(rol)')
         .order('nombre_completo');
 
       if (ongId) {
@@ -1986,11 +1993,17 @@ export const api = {
 
       const { data, error } = await query;
       if (error) throw error;
-      return data as UserWithOng[];
+      const rows = (data ?? []) as Array<
+        Omit<UserWithOng, 'roles'> & { usuario_roles?: Array<{ rol: UserRole }> | null }
+      >;
+      return rows.map(({ usuario_roles, ...user }) => ({
+        ...user,
+        roles: resolveUserRoles(user.rol, usuario_roles),
+      }));
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        Omit<UserWithOng, 'roles'> & { roles?: UserRole[] }
       >;
       const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
       return Object.values(profiles)
@@ -1999,6 +2012,7 @@ export const api = {
           const ong = ongs.find((o) => o.id === p.ong_id);
           return {
             ...p,
+            roles: rolesDelPerfil(p),
             ongs: ong
               ? { nombre: ong.nombre }
               : { nombre: 'Convención Nacional Bautista de Venezuela' },
@@ -2010,7 +2024,7 @@ export const api = {
   updateUserProfile: async (
     userId: string,
     updates: { rol?: UserRole; aprobado?: boolean; ong_id?: string },
-  ): Promise<UserWithOng> => {
+  ): Promise<PerfilGuardado> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
         .from('usuarios_perfiles')
@@ -2031,7 +2045,7 @@ export const api = {
         );
       }
 
-      const updatedUser = data[0] as UserWithOng;
+      const updatedUser = data[0] as PerfilGuardado;
 
       // Si se aprobó el usuario, enviar correo de notificación usando la Edge Function
       if (updates.aprobado === true && updatedUser) {
@@ -2049,13 +2063,19 @@ export const api = {
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        PerfilGuardado & { roles?: UserRole[] }
       >;
-      if (!profiles[userId]) throw new Error('User profile not found in simulation');
+      const anterior = profiles[userId];
+      if (!anterior) throw new Error('User profile not found in simulation');
 
+      // A new single role leaves the Usuario with just that role, as in the
+      // database (sync_usuario_roles_from_perfil): Gestión de Usuarios writes
+      // the roles of an Iglesia through rolesUsuarioApi instead.
+      const cambiaRol = updates.rol !== undefined && updates.rol !== anterior.rol;
       const updated = {
-        ...profiles[userId],
+        ...anterior,
         ...updates,
+        roles: cambiaRol ? undefined : anterior.roles,
         updated_at: new Date().toISOString(),
       };
 
@@ -3339,6 +3359,7 @@ export const requisitionsApi = {
         email: inv.email,
         nombre_completo: params.nombreCompleto.trim(),
         rol: inv.rol,
+        roles: [inv.rol],
         aprobado: true,
         ong_id: inv.ong_id,
         created_at: new Date().toISOString(),

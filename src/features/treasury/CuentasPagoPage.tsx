@@ -7,6 +7,11 @@ import {
   type EkklesiaV2ActorContext,
   type PlanCuentaActivoItem,
 } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import type {
   CuentaPagoEkklesia,
   CuentaPagoTipo,
@@ -20,10 +25,10 @@ export const CuentasPagoPage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
   return <CuentasPagoContent navigate={navigate} actor={actor} />;
 };
@@ -33,8 +38,10 @@ export const CuentasPagoContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const ongId = actor?.ongId || 'sim-ekklesia-ong';
-  const role = actor?.role ?? 'tesorero';
-  const canManage = ['administrador', 'admin_iglesia', 'tesorero', 'super_admin'].includes(role);
+  const canManage = hasAnyRole(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_EXPENSE_MANAGE_ROLES,
+  );
 
   const [cuentas, setCuentas] = useState<CuentaPagoEkklesia[]>([]);
   const [planCuentas, setPlanCuentas] = useState<PlanCuentaActivoItem[]>([]);
