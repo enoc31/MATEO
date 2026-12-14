@@ -5,6 +5,17 @@ import {
   ekklesiaBudgetsApi,
   type EkklesiaBudgetsModuleData,
 } from '../../services/ekklesiaBudgetsApi';
+import * as budgetSummaryPdf from '../../utils/budgetSummaryPdf';
+
+vi.mock('../../utils/budgetSummaryPdf', async () => {
+  const actual = await vi.importActual<typeof import('../../utils/budgetSummaryPdf')>(
+    '../../utils/budgetSummaryPdf',
+  );
+  return {
+    ...actual,
+    generateAnnualBudgetSummaryPdf: vi.fn(),
+  };
+});
 
 vi.mock('../../services/ekklesiaBudgetsApi', () => ({
   ekklesiaBudgetsApi: {
@@ -189,6 +200,12 @@ describe('EkklesiaBudgetsPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Ajustes y Traspasos/i }));
     expect(await screen.findByText(/Ajuste tarifario/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Resumen Anual por Mes/i }));
+    expect(await screen.findByText(/TOTAL GENERAL/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ejecutado por mes/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Descargar Resumen PDF/i }));
+    expect(budgetSummaryPdf.generateAnnualBudgetSummaryPdf).toHaveBeenCalledTimes(1);
   });
 
   it('enforces read-only mode for Auditor while keeping Ajustes history visible, and allows Pastor to approve', async () => {

@@ -4,12 +4,14 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   Edit3,
+  FileDown,
   Layers,
   PieChart,
   Plus,
   RefreshCw,
   ShieldAlert,
   Sliders,
+  Table2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -25,6 +27,10 @@ import type {
   ReglaSobregiroDefault,
   ReglaSobregiroPartida,
 } from '../../services/ekklesiaV2Types';
+import {
+  buildAnnualBudgetMatrix,
+  generateAnnualBudgetSummaryPdf,
+} from '../../utils/budgetSummaryPdf';
 import { formatDateForFrontEnd, formatUsd } from '../../utils/formatters';
 import {
   EKKLESIA_EXPENSE_MANAGE_ROLES,
@@ -33,7 +39,8 @@ import {
   rolesOrDefault,
 } from '../../utils/rolePermissions';
 
-type BudgetsTab = 'ejecucion' | 'partidas' | 'reglas' | 'ajustes';
+type BudgetsTab = 'ejecucion' | 'resumen_anual' | 'partidas' | 'reglas' | 'ajustes';
+type MatrixMetric = 'asignado' | 'ejecutado' | 'disponible';
 
 const MONTH_LABELS = [
   'Ene',
@@ -80,13 +87,21 @@ export const EkklesiaBudgetsPage: React.FC = () => {
     [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
 
-  return <EkklesiaBudgetsPageContent actor={actor} />;
+  return (
+    <EkklesiaBudgetsPageContent
+      actor={actor}
+      organizationName={activeOng?.nombre ?? 'Organización Ekklesia'}
+      generatedBy={profile?.nombre_completo || profile?.email || null}
+    />
+  );
 };
 
 export const EkklesiaBudgetsPageContent: React.FC<{
   navigate?: (path: string | number) => void;
   actor?: EkklesiaV2ActorContext;
-}> = ({ navigate, actor }) => {
+  organizationName?: string;
+  generatedBy?: string | null;
+}> = ({ navigate, actor, organizationName = 'Organización Ekklesia', generatedBy = null }) => {
   const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
 
@@ -108,6 +123,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   const [periodoFilter, setPeriodoFilter] = useState<string>(currentMonthKey);
   const [searchTerm, setSearchTerm] = useState('');
   const [inlineAmounts, setInlineAmounts] = useState<Record<string, string>>({});
+  const [matrixMetric, setMatrixMetric] = useState<MatrixMetric>('asignado');
 
   // Modal: Distribuir presupuesto anual
   const [showDistributeModal, setShowDistributeModal] = useState(false);
@@ -294,6 +310,27 @@ export const EkklesiaBudgetsPageContent: React.FC<{
       partidasEnSobregiro,
     };
   }, [masterPartidaRows]);
+
+  const annualMatrix = useMemo(
+    () => buildAnnualBudgetMatrix(data?.partidas ?? [], data?.presupuestos ?? [], selectedYear),
+    [data?.partidas, data?.presupuestos, selectedYear],
+  );
+
+  const handleExportPdf = () => {
+    try {
+      generateAnnualBudgetSummaryPdf({
+        organizationName,
+        summary: annualMatrix,
+        generatedBy,
+      });
+      showMsg(`PDF Resumen_Presupuesto_${selectedYear}.pdf generado correctamente.`);
+    } catch (err) {
+      showMsg(
+        err instanceof Error ? err.message : 'No se pudo generar el PDF del presupuesto.',
+        'error',
+      );
+    }
+  };
 
   const handleSaveInlineMonto = async (partidaId: string, rawVal: string) => {
     const parsed = Number(rawVal);
@@ -544,6 +581,25 @@ export const EkklesiaBudgetsPageContent: React.FC<{
           >
             <RefreshCw size={15} /> Actualizar
           </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || annualMatrix.rows.length === 0}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.5rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid #4f46e5',
+              background: '#ffffff',
+              color: '#4f46e5',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <FileDown size={15} /> Imprimir PDF
+          </button>
           {canManage && (
             <button
               type="button"
@@ -609,6 +665,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
       >
         {[
           { id: 'ejecucion' as const, label: 'Montos Autorizados y Ejecución', icon: PieChart },
+          { id: 'resumen_anual' as const, label: 'Resumen Anual por Mes', icon: Table2 },
           { id: 'partidas' as const, label: 'Partidas y Vínculo Contable', icon: Layers },
           { id: 'reglas' as const, label: 'Reglas y Sobregiro', icon: Sliders },
           ...(canViewAdjustments
@@ -1102,6 +1159,320 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                       })
                     )}
                   </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: RESUMEN ANUAL POR MES (CONSULTA EN PANTALLA + PDF) */}
+          {tab === 'resumen_anual' && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  background: '#ffffff',
+                  padding: '0.85rem 1rem',
+                  borderRadius: 'var(--radius-lg)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div
+                  style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}
+                >
+                  <select
+                    aria-label="Año del resumen mensual"
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(Number(e.target.value))}
+                    style={{
+                      padding: '0.45rem 0.65rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                      <option key={yr} value={yr}>
+                        Año {yr}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div
+                    role="group"
+                    aria-label="Métrica mensual"
+                    style={{ display: 'inline-flex', gap: '0.3rem' }}
+                  >
+                    {(
+                      [
+                        { id: 'asignado', label: 'Asignado por mes' },
+                        { id: 'ejecutado', label: 'Ejecutado por mes' },
+                        { id: 'disponible', label: 'Disponible por mes' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setMatrixMetric(m.id)}
+                        style={{
+                          padding: '0.4rem 0.7rem',
+                          borderRadius: 'var(--radius-sm)',
+                          border:
+                            matrixMetric === m.id
+                              ? '1px solid #4f46e5'
+                              : '1px solid var(--border-color)',
+                          background: matrixMetric === m.id ? '#eef2ff' : '#ffffff',
+                          color: matrixMetric === m.id ? '#3730a3' : '#475569',
+                          fontWeight: matrixMetric === m.id ? 700 : 600,
+                          fontSize: '0.8rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={annualMatrix.rows.length === 0}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.48rem 0.9rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: 'none',
+                    background: '#4f46e5',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FileDown size={15} /> Descargar Resumen PDF ({selectedYear})
+                </button>
+              </div>
+
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  overflowX: 'auto',
+                }}
+              >
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                  <thead>
+                    <tr
+                      style={{
+                        borderBottom: '1px solid var(--border-color)',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <th
+                        style={{
+                          padding: '0.6rem',
+                          textAlign: 'left',
+                          minWidth: '175px',
+                          position: 'sticky',
+                          left: 0,
+                          background: '#f8fafc',
+                          zIndex: 1,
+                        }}
+                      >
+                        Partida
+                      </th>
+                      {MONTH_LABELS.map((m) => (
+                        <th key={m} style={{ padding: '0.55rem 0.45rem', textAlign: 'right' }}>
+                          {m}
+                        </th>
+                      ))}
+                      <th
+                        style={{
+                          padding: '0.6rem 0.55rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        Total Asignado
+                      </th>
+                      <th
+                        style={{
+                          padding: '0.6rem 0.55rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        Ejecutado
+                      </th>
+                      <th
+                        style={{
+                          padding: '0.6rem 0.55rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        Disponible
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {annualMatrix.rows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={16}
+                          style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}
+                        >
+                          No hay partidas presupuestarias activas para mostrar en {selectedYear}.
+                        </td>
+                      </tr>
+                    ) : (
+                      annualMatrix.rows.map((row) => (
+                        <tr key={row.partida.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td
+                            style={{
+                              padding: '0.55rem 0.6rem',
+                              fontWeight: 700,
+                              color: '#0f172a',
+                              position: 'sticky',
+                              left: 0,
+                              background: '#ffffff',
+                            }}
+                          >
+                            {row.partida.codigo} — {row.partida.nombre}
+                          </td>
+                          {row.meses.map((cell) => {
+                            const val = cell[matrixMetric];
+                            const isNeg = matrixMetric === 'disponible' && val < 0;
+                            return (
+                              <td
+                                key={cell.periodo}
+                                className="font-numeric"
+                                style={{
+                                  padding: '0.5rem 0.45rem',
+                                  textAlign: 'right',
+                                  color: isNeg ? '#dc2626' : val === 0 ? '#94a3b8' : '#334155',
+                                  fontWeight: isNeg ? 700 : 500,
+                                }}
+                              >
+                                {val === 0 ? '—' : formatUsd(val)}
+                              </td>
+                            );
+                          })}
+                          <td
+                            className="font-numeric"
+                            style={{
+                              padding: '0.55rem',
+                              textAlign: 'right',
+                              fontWeight: 700,
+                              background: '#f8fafc',
+                            }}
+                          >
+                            {formatUsd(row.totalAsignado)}
+                          </td>
+                          <td
+                            className="font-numeric"
+                            style={{
+                              padding: '0.55rem',
+                              textAlign: 'right',
+                              fontWeight: 700,
+                              color: '#4f46e5',
+                              background: '#f8fafc',
+                            }}
+                          >
+                            {formatUsd(row.totalEjecutado)}
+                          </td>
+                          <td
+                            className="font-numeric"
+                            style={{
+                              padding: '0.55rem',
+                              textAlign: 'right',
+                              fontWeight: 800,
+                              color: row.totalDisponible < 0 ? '#dc2626' : '#047857',
+                              background: row.totalDisponible < 0 ? '#fef2f2' : '#f8fafc',
+                            }}
+                          >
+                            {formatUsd(row.totalDisponible)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {annualMatrix.rows.length > 0 && (
+                    <tfoot>
+                      <tr
+                        style={{
+                          borderTop: '2px solid var(--border-color)',
+                          background: '#f1f5f9',
+                          fontWeight: 800,
+                        }}
+                      >
+                        <td
+                          style={{
+                            padding: '0.65rem 0.6rem',
+                            position: 'sticky',
+                            left: 0,
+                            background: '#f1f5f9',
+                          }}
+                        >
+                          TOTAL GENERAL ({selectedYear})
+                        </td>
+                        {annualMatrix.totalesPorMes.map((t, idx) => {
+                          const val = t[matrixMetric];
+                          return (
+                            <td
+                              key={MONTH_LABELS[idx]}
+                              className="font-numeric"
+                              style={{
+                                padding: '0.6rem 0.45rem',
+                                textAlign: 'right',
+                                color:
+                                  matrixMetric === 'disponible' && val < 0 ? '#dc2626' : '#0f172a',
+                              }}
+                            >
+                              {val === 0 ? '—' : formatUsd(val)}
+                            </td>
+                          );
+                        })}
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem 0.55rem', textAlign: 'right' }}
+                        >
+                          {formatUsd(annualMatrix.granTotal.asignado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{
+                            padding: '0.6rem 0.55rem',
+                            textAlign: 'right',
+                            color: '#4f46e5',
+                          }}
+                        >
+                          {formatUsd(annualMatrix.granTotal.ejecutado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{
+                            padding: '0.6rem 0.55rem',
+                            textAlign: 'right',
+                            color: annualMatrix.granTotal.disponible < 0 ? '#dc2626' : '#047857',
+                          }}
+                        >
+                          {formatUsd(annualMatrix.granTotal.disponible)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </div>
