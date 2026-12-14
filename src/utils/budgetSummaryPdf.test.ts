@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildAnnualBudgetMatrix,
+  buildMultiYearBudgetComparison,
   generateAnnualBudgetSummaryPdf,
+  generateYearComparisonPdf,
   isImputableBudgetNode,
   type BudgetSummaryItemInput,
   type BudgetSummaryPartidaInput,
@@ -146,5 +148,48 @@ describe('budgetSummaryPdf (3-level hierarchy & roll-up)', () => {
     });
     expect(mockAddImage).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledWith('Resumen_Presupuesto_2026.pdf');
+  });
+
+  it('compares two years across 3 levels for both full year and YTD cutoff, and exports comparison PDF', async () => {
+    const multiYearBudgets: BudgetSummaryItemInput[] = [
+      ...presupuestos,
+      {
+        partida_id: 'n3-1',
+        tipo_periodo: 'mensual',
+        periodo: '2025-01',
+        monto_asignado: 250,
+        monto_comprometido: 0,
+        monto_ejecutado: 200,
+      },
+      {
+        partida_id: 'n2-2',
+        tipo_periodo: 'mensual',
+        periodo: '2025-02',
+        monto_asignado: 350,
+        monto_comprometido: 0,
+        monto_ejecutado: 175,
+      },
+    ];
+
+    const compFull = buildMultiYearBudgetComparison(partidas, multiYearBudgets, 2025, 2026, 12);
+    expect(compFull.granTotal.compare.asignado).toBe(600);
+    expect(compFull.granTotal.compare.ejecutado).toBe(375);
+    expect(compFull.granTotal.base.asignado).toBe(900);
+    expect(compFull.granTotal.base.ejecutado).toBe(500);
+    expect(compFull.granTotal.varAsignadoUsd).toBe(300);
+    expect(compFull.granTotal.varAsignadoPct).toBeCloseTo(50, 1);
+
+    // Cutoff at January (month 1) excludes February rows
+    const compJan = buildMultiYearBudgetComparison(partidas, multiYearBudgets, 2025, 2026, 1);
+    expect(compJan.granTotal.compare.asignado).toBe(250);
+    expect(compJan.granTotal.base.asignado).toBe(500);
+
+    mockSave.mockClear();
+    await generateYearComparisonPdf({
+      organizationName: 'Iglesia Central',
+      comparison: compFull,
+      generatedBy: 'Tesorero',
+    });
+    expect(mockSave).toHaveBeenCalledWith('Comparacion_Presupuesto_2025_vs_2026.pdf');
   });
 });
