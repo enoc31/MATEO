@@ -1,0 +1,1893 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
+  Edit3,
+  Layers,
+  PieChart,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Sliders,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import {
+  ekklesiaBudgetsApi,
+  type EkklesiaBudgetsModuleData,
+} from '../../services/ekklesiaBudgetsApi';
+import type { EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import type {
+  AjustePresupuestoTipo,
+  PartidaEkklesia,
+  PresupuestoEstado,
+  ReglaSobregiroDefault,
+  ReglaSobregiroPartida,
+} from '../../services/ekklesiaV2Types';
+import { formatDateForFrontEnd, formatUsd } from '../../utils/formatters';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  hasRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
+
+type BudgetsTab = 'ejecucion' | 'partidas' | 'reglas' | 'ajustes';
+
+const MONTH_LABELS = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+const ESTADO_BADGE: Record<PresupuestoEstado, { label: string; bg: string; color: string }> = {
+  borrador: { label: 'Borrador', bg: '#fffbeb', color: '#b45309' },
+  aprobado: { label: 'Aprobado', bg: '#ecfdf5', color: '#047857' },
+  cerrado: { label: 'Cerrado', bg: '#f1f5f9', color: '#475569' },
+};
+
+const REGLA_LABEL: Record<ReglaSobregiroPartida, string> = {
+  heredar: 'Heredar política global',
+  bloquear: 'Bloquear sobregiro',
+  advertir_con_firma: 'Permitir con justificación + doble firma',
+};
+
+function getSemaphoreColor(pct: number, alertThreshold: number): string {
+  if (pct > 100) return '#dc2626';
+  if (pct >= alertThreshold) return '#d97706';
+  return '#059669';
+}
+
+export const EkklesiaBudgetsPage: React.FC = () => {
+  const { profile, activeOng } = useAuth();
+
+  const actor: EkklesiaV2ActorContext = useMemo(
+    () => ({
+      userId: profile?.id ?? null,
+      roles: profile?.roles ?? ['tesorero'],
+      ongId: activeOng?.id ?? profile?.ong_id ?? null,
+    }),
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
+  );
+
+  return <EkklesiaBudgetsPageContent actor={actor} />;
+};
+
+export const EkklesiaBudgetsPageContent: React.FC<{
+  navigate?: (path: string | number) => void;
+  actor?: EkklesiaV2ActorContext;
+}> = ({ navigate, actor }) => {
+  const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
+  const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
+
+  const canManage = hasAnyRole(actorRoles, EKKLESIA_EXPENSE_MANAGE_ROLES);
+  const canApprove = canManage || hasRole(actorRoles, 'pastor');
+  const canViewAdjustments =
+    canApprove || hasRole(actorRoles, 'auditor') || hasRole(actorRoles, 'auditor_iglesia');
+
+  const [tab, setTab] = useState<BudgetsTab>('ejecucion');
+  const [data, setData] = useState<EkklesiaBudgetsModuleData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const [periodoFilter, setPeriodoFilter] = useState<'todos' | 'anual' | string>('todos');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Modal: Distribuir presupuesto anual
+  const [showDistributeModal, setShowDistributeModal] = useState(false);
+  const [distPartidaId, setDistPartidaId] = useState('');
+  const [distAnio, setDistAnio] = useState(currentYear);
+  const [distMinisterio, setDistMinisterio] = useState('');
+  const [distMontoAnual, setDistMontoAnual] = useState('');
+  const [distCustomMonths, setDistCustomMonths] = useState(false);
+  const [distMontosMes, setDistMontosMes] = useState<string[]>(() => Array(12).fill('0'));
+
+  // Modal: Crear / Editar Partida
+  const [showPartidaModal, setShowPartidaModal] = useState(false);
+  const [editPartidaId, setEditPartidaId] = useState<string | undefined>(undefined);
+  const [parCodigo, setParCodigo] = useState('');
+  const [parNombre, setParNombre] = useState('');
+  const [parDesc, setParDesc] = useState('');
+  const [parCuentaId, setParCuentaId] = useState('');
+  const [parRegla, setParRegla] = useState<ReglaSobregiroPartida>('heredar');
+  const [parUmbral, setParUmbral] = useState('');
+  const [parActiva, setParActiva] = useState(true);
+
+  // Form: Política global de presupuesto
+  const [polRegla, setPolRegla] = useState<ReglaSobregiroDefault>('advertir_con_firma');
+  const [polUmbral, setPolUmbral] = useState('80');
+  const [polDobleFirma, setPolDobleFirma] = useState(true);
+
+  // Modal: Ajuste / Traspaso
+  const [showAjusteModal, setShowAjusteModal] = useState(false);
+  const [ajTipo, setAjTipo] = useState<AjustePresupuestoTipo>('traspaso');
+  const [ajOrigenId, setAjOrigenId] = useState('');
+  const [ajDestinoId, setAjDestinoId] = useState('');
+  const [ajMonto, setAjMonto] = useState('');
+  const [ajMotivo, setAjMotivo] = useState('');
+
+  const showMsg = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    setFeedback({ msg, type });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await ekklesiaBudgetsApi.getModuleData(actorOngId);
+      setData(res);
+      setPolRegla(res.politica_presupuesto.regla_sobregiro_default);
+      setPolUmbral(String(res.politica_presupuesto.umbral_alerta_default_pct));
+      setPolDobleFirma(res.politica_presupuesto.exigir_doble_firma_sobregiro);
+    } catch (err) {
+      showMsg(
+        err instanceof Error ? err.message : 'No se pudo cargar el módulo de presupuestos.',
+        'error',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [actorOngId, showMsg]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const partidaById = useMemo(
+    () => new Map((data?.partidas ?? []).map((p) => [p.id, p])),
+    [data?.partidas],
+  );
+  const cuentaById = useMemo(
+    () => new Map((data?.cuentas_gasto ?? []).map((c) => [c.id, c])),
+    [data?.cuentas_gasto],
+  );
+  const presupuestoById = useMemo(
+    () => new Map((data?.presupuestos ?? []).map((b) => [b.id, b])),
+    [data?.presupuestos],
+  );
+
+  const filteredBudgets = useMemo(() => {
+    const list = data?.presupuestos ?? [];
+    const yrPrefix = String(selectedYear);
+    const term = searchTerm.trim().toLowerCase();
+    return list.filter((b) => {
+      if (!b.periodo.startsWith(yrPrefix)) return false;
+      if (periodoFilter === 'anual' && b.tipo_periodo !== 'anual') return false;
+      if (periodoFilter !== 'todos' && periodoFilter !== 'anual' && b.periodo !== periodoFilter) {
+        return false;
+      }
+      if (!term) return true;
+      const p = partidaById.get(b.partida_id);
+      const text =
+        `${p?.codigo ?? ''} ${p?.nombre ?? ''} ${b.ministerio_o_fondo ?? ''} ${b.periodo}`.toLowerCase();
+      return text.includes(term);
+    });
+  }, [data?.presupuestos, selectedYear, periodoFilter, searchTerm, partidaById]);
+
+  const draftBudgetIds = useMemo(
+    () => filteredBudgets.filter((b) => (b.estado ?? 'borrador') === 'borrador').map((b) => b.id),
+    [filteredBudgets],
+  );
+
+  const kpis = useMemo(() => {
+    const base =
+      periodoFilter === 'todos'
+        ? filteredBudgets.filter((b) => b.tipo_periodo === 'mensual')
+        : filteredBudgets;
+    const rows = base.length > 0 ? base : filteredBudgets;
+    const asignado = rows.reduce((s, r) => s + Number(r.monto_asignado ?? 0), 0);
+    const comprometido = rows.reduce((s, r) => s + Number(r.monto_comprometido ?? 0), 0);
+    const ejecutado = rows.reduce((s, r) => s + Number(r.monto_ejecutado ?? 0), 0);
+    const disponible = asignado - comprometido - ejecutado;
+    return { asignado, comprometido, ejecutado, disponible };
+  }, [filteredBudgets, periodoFilter]);
+
+  const openNewPartida = () => {
+    setEditPartidaId(undefined);
+    setParCodigo('');
+    setParNombre('');
+    setParDesc('');
+    setParCuentaId(data?.cuentas_gasto[0]?.id ?? '');
+    setParRegla('heredar');
+    setParUmbral('');
+    setParActiva(true);
+    setShowPartidaModal(true);
+  };
+
+  const openEditPartida = (p: PartidaEkklesia) => {
+    setEditPartidaId(p.id);
+    setParCodigo(p.codigo);
+    setParNombre(p.nombre);
+    setParDesc(p.descripcion ?? '');
+    setParCuentaId(p.cuenta_gasto_id || data?.cuentas_gasto[0]?.id || '');
+    setParRegla(p.regla_sobregiro ?? 'heredar');
+    setParUmbral(p.umbral_alerta_pct != null ? String(p.umbral_alerta_pct) : '');
+    setParActiva(p.activa);
+    setShowPartidaModal(true);
+  };
+
+  const handleSavePartida = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await ekklesiaBudgetsApi.upsertPartida(actorOngId, {
+        id: editPartidaId,
+        codigo: parCodigo,
+        nombre: parNombre,
+        descripcion: parDesc || null,
+        cuenta_gasto_id: parCuentaId,
+        regla_sobregiro: parRegla,
+        umbral_alerta_pct: parUmbral.trim() ? Number(parUmbral) : null,
+        activa: parActiva,
+      });
+      setShowPartidaModal(false);
+      showMsg('Partida presupuestaria guardada correctamente.');
+      await load();
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : 'Error guardando partida.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openDistribute = () => {
+    setDistPartidaId(data?.partidas.find((p) => p.activa)?.id ?? '');
+    setDistAnio(selectedYear);
+    setDistMinisterio('');
+    setDistMontoAnual('');
+    setDistCustomMonths(false);
+    setDistMontosMes(Array(12).fill('0'));
+    setShowDistributeModal(true);
+  };
+
+  const handleDistribute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const montosMensuales = distCustomMonths
+        ? distMontosMes.map((v) => Math.max(0, Number(v) || 0))
+        : null;
+      const montoAnual = distCustomMonths
+        ? (montosMensuales ?? []).reduce((s, n) => s + n, 0)
+        : Number(distMontoAnual);
+      await ekklesiaBudgetsApi.distribuirPresupuestoAnual(
+        {
+          partida_id: distPartidaId,
+          anio: distAnio,
+          ministerio_o_fondo: distMinisterio,
+          monto_anual: montoAnual,
+          montos_mensuales: montosMensuales,
+        },
+        actorOngId,
+      );
+      setShowDistributeModal(false);
+      showMsg(`Presupuesto anual ${distAnio} distribuido en los 12 meses.`);
+      await load();
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : 'Error distribuyendo presupuesto.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApproveBudgets = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setBusy(true);
+    try {
+      const res = await ekklesiaBudgetsApi.aprobarPresupuestos(ids, actorOngId);
+      showMsg(`Se aprobaron ${res.aprobados} asignación(es) presupuestaria(s).`);
+      await load();
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : 'Error aprobando presupuestos.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSavePolitica = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await ekklesiaBudgetsApi.savePoliticaPresupuesto(actorOngId, {
+        regla_sobregiro_default: polRegla,
+        umbral_alerta_default_pct: Number(polUmbral),
+        exigir_doble_firma_sobregiro: polDobleFirma,
+      });
+      showMsg('Política presupuestaria actualizada.');
+      await load();
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : 'Error guardando política.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegistrarAjuste = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await ekklesiaBudgetsApi.registrarAjuste(
+        {
+          tipo: ajTipo,
+          presupuesto_origen_id: ajTipo === 'ampliacion' ? null : ajOrigenId || null,
+          presupuesto_destino_id: ajTipo === 'reduccion' ? null : ajDestinoId || null,
+          monto_usd: Number(ajMonto),
+          motivo: ajMotivo,
+        },
+        actorOngId,
+      );
+      setShowAjusteModal(false);
+      setAjMonto('');
+      setAjMotivo('');
+      showMsg('Ajuste presupuestario aplicado y registrado en el historial.');
+      await load();
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : 'Error registrando ajuste.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const formatBudgetLabel = (id: string | null) => {
+    if (!id) return '—';
+    const b = presupuestoById.get(id);
+    if (!b) return id.slice(0, 8);
+    const p = partidaById.get(b.partida_id);
+    return `${p?.codigo ?? 'P'} ${p?.nombre ?? ''} (${b.periodo})`;
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: '1.25rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+        }}
+      >
+        <div>
+          <h1
+            style={{
+              fontSize: '1.5rem',
+              fontWeight: 800,
+              color: '#0f172a',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              margin: 0,
+            }}
+          >
+            <PieChart size={24} color="#4f46e5" /> Módulo de Presupuestos
+          </h1>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: '#64748b' }}>
+            Partidas presupuestarias, montos autorizados anuales/mensuales, reglas de sobregiro y
+            vinculación contable (5.x).
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading || busy}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.5rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-color)',
+              background: '#ffffff',
+              color: '#334155',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <RefreshCw size={15} /> Actualizar
+          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={openDistribute}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 0.95rem',
+                borderRadius: 'var(--radius-md)',
+                border: 'none',
+                background: '#4f46e5',
+                color: '#ffffff',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <Plus size={15} /> Distribuir presupuesto anual
+            </button>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          role="alert"
+          style={{
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            background: feedback.type === 'error' ? '#fef2f2' : '#ecfdf5',
+            border: `1px solid ${feedback.type === 'error' ? '#fecaca' : '#a7f3d0'}`,
+            color: feedback.type === 'error' ? '#991b1b' : '#065f46',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          <span>{feedback.msg}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Cerrar aviso"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div
+        role="tablist"
+        aria-label="Secciones de presupuesto"
+        style={{
+          display: 'flex',
+          gap: '0.5rem',
+          borderBottom: '1px solid var(--border-color)',
+          paddingBottom: '0.5rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        {[
+          { id: 'ejecucion' as const, label: 'Montos Autorizados y Ejecución', icon: PieChart },
+          { id: 'partidas' as const, label: 'Partidas y Vínculo Contable', icon: Layers },
+          { id: 'reglas' as const, label: 'Reglas y Sobregiro', icon: Sliders },
+          ...(canViewAdjustments
+            ? [{ id: 'ajustes' as const, label: 'Ajustes y Traspasos', icon: ArrowRightLeft }]
+            : []),
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.id)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.5rem 0.9rem',
+                borderRadius: 'var(--radius-md)',
+                border: active ? '1px solid #4f46e5' : '1px solid transparent',
+                background: active ? '#eef2ff' : 'transparent',
+                color: active ? '#3730a3' : '#475569',
+                fontWeight: active ? 700 : 600,
+                fontSize: '0.86rem',
+                cursor: 'pointer',
+              }}
+            >
+              <Icon size={15} /> {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading ? (
+        <div
+          style={{
+            padding: '2rem',
+            textAlign: 'center',
+            color: '#64748b',
+            background: '#ffffff',
+            borderRadius: 'var(--radius-lg)',
+            border: '1px solid var(--border-color)',
+          }}
+        >
+          Cargando información presupuestaria...
+        </div>
+      ) : (
+        <>
+          {/* TAB 1: EJECUCIÓN Y MONTOS AUTORIZADOS */}
+          {tab === 'ejecucion' && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                  gap: '0.85rem',
+                }}
+              >
+                {[
+                  { label: 'Autorizado', value: kpis.asignado, color: '#0f172a' },
+                  { label: 'Comprometido', value: kpis.comprometido, color: '#b45309' },
+                  { label: 'Ejecutado', value: kpis.ejecutado, color: '#4f46e5' },
+                  {
+                    label: 'Disponible',
+                    value: kpis.disponible,
+                    color: kpis.disponible < 0 ? '#dc2626' : '#059669',
+                  },
+                ].map((k) => (
+                  <div
+                    key={k.label}
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-lg)',
+                      padding: '1rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                      {k.label}
+                    </div>
+                    <div
+                      className="font-numeric"
+                      style={{
+                        fontSize: '1.35rem',
+                        fontWeight: 800,
+                        color: k.color,
+                        marginTop: '0.25rem',
+                      }}
+                    >
+                      {formatUsd(k.value)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  flexWrap: 'wrap',
+                  background: '#ffffff',
+                  padding: '0.85rem 1rem',
+                  borderRadius: 'var(--radius-lg)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="Año presupuestario"
+                    value={selectedYear}
+                    onChange={(e) => {
+                      setSelectedYear(Number(e.target.value));
+                      setPeriodoFilter('todos');
+                    }}
+                    style={{
+                      padding: '0.45rem 0.65rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                      <option key={yr} value={yr}>
+                        Año {yr}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filtrar período"
+                    value={periodoFilter}
+                    onChange={(e) => setPeriodoFilter(e.target.value)}
+                    style={{
+                      padding: '0.45rem 0.65rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <option value="todos">Todos los períodos ({selectedYear})</option>
+                    <option value="anual">Solo bolsas anuales</option>
+                    {MONTH_LABELS.map((m, idx) => {
+                      const key = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
+                      return (
+                        <option key={key} value={key}>
+                          {m} {selectedYear} ({key})
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <input
+                    type="search"
+                    placeholder="Buscar partida o ministerio..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    style={{
+                      padding: '0.45rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                      minWidth: '210px',
+                    }}
+                  />
+                </div>
+
+                {canApprove && draftBudgetIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleApproveBudgets(draftBudgetIds)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: 'none',
+                      background: '#059669',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <CheckCircle2 size={15} /> Aprobar borradores ({draftBudgetIds.length})
+                  </button>
+                )}
+              </div>
+
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  overflowX: 'auto',
+                }}
+              >
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr
+                      style={{
+                        textAlign: 'left',
+                        borderBottom: '1px solid var(--border-color)',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <th style={{ padding: '0.65rem' }}>Partida / Cuenta 5.x</th>
+                      <th style={{ padding: '0.65rem' }}>Período</th>
+                      <th style={{ padding: '0.65rem' }}>Estado</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Autorizado</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Comprometido</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Ejecutado</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Disponible</th>
+                      <th style={{ padding: '0.65rem', minWidth: '140px' }}>Uso</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredBudgets.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={8}
+                          style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}
+                        >
+                          No hay asignaciones presupuestarias registradas para {selectedYear}. Usa{' '}
+                          <strong>Distribuir presupuesto anual</strong> para cargar los montos.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBudgets.map((b) => {
+                        const partida = partidaById.get(b.partida_id);
+                        const cuenta = partida ? cuentaById.get(partida.cuenta_gasto_id) : null;
+                        const estado: PresupuestoEstado = b.estado ?? 'borrador';
+                        const badge = ESTADO_BADGE[estado];
+                        const usado =
+                          Number(b.monto_comprometido ?? 0) + Number(b.monto_ejecutado ?? 0);
+                        const pct = b.monto_asignado > 0 ? (usado / b.monto_asignado) * 100 : 0;
+                        const umbral =
+                          partida?.umbral_alerta_pct ??
+                          data?.politica_presupuesto.umbral_alerta_default_pct ??
+                          80;
+                        const barColor = getSemaphoreColor(pct, umbral);
+                        return (
+                          <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '0.65rem' }}>
+                              <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                                {partida?.codigo ?? 'P'} — {partida?.nombre ?? b.partida_id}
+                              </div>
+                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                                {cuenta ? `${cuenta.codigo} ${cuenta.nombre}` : 'Sin cuenta 5.x'}
+                                {b.ministerio_o_fondo ? ` · ${b.ministerio_o_fondo}` : ''}
+                              </div>
+                            </td>
+                            <td className="font-numeric" style={{ padding: '0.65rem' }}>
+                              {b.periodo}
+                              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                                {b.tipo_periodo === 'anual' ? 'Bolsa anual' : 'Mensual'}
+                              </div>
+                            </td>
+                            <td style={{ padding: '0.65rem' }}>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  padding: '0.18rem 0.5rem',
+                                  borderRadius: '999px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  background: badge.bg,
+                                  color: badge.color,
+                                }}
+                              >
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.65rem', textAlign: 'right' }}
+                            >
+                              {formatUsd(b.monto_asignado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.65rem', textAlign: 'right' }}
+                            >
+                              {formatUsd(b.monto_comprometido)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.65rem', textAlign: 'right' }}
+                            >
+                              {formatUsd(b.monto_ejecutado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.65rem',
+                                textAlign: 'right',
+                                fontWeight: 700,
+                                color: b.saldo_disponible < 0 ? '#dc2626' : '#047857',
+                              }}
+                            >
+                              {formatUsd(b.saldo_disponible)}
+                            </td>
+                            <td style={{ padding: '0.65rem' }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.4rem',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    flex: 1,
+                                    height: '8px',
+                                    background: '#e2e8f0',
+                                    borderRadius: '999px',
+                                    overflow: 'hidden',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: `${Math.min(100, Math.max(0, pct))}%`,
+                                      height: '100%',
+                                      background: barColor,
+                                    }}
+                                  />
+                                </div>
+                                <span
+                                  className="font-numeric"
+                                  style={{ fontSize: '0.76rem', fontWeight: 700, color: barColor }}
+                                >
+                                  {pct.toFixed(0)}%
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: PARTIDAS Y VÍNCULO CONTABLE */}
+          {tab === 'partidas' && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                }}
+              >
+                <p style={{ margin: 0, fontSize: '0.86rem', color: '#475569' }}>
+                  Cada partida define su cuenta contable de gasto por defecto (<code>5.x</code>) y
+                  puede sobrescribir la regla de sobregiro global.
+                </p>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={openNewPartida}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: 'none',
+                      background: '#4f46e5',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Plus size={15} /> Nueva partida
+                  </button>
+                )}
+              </div>
+
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  overflowX: 'auto',
+                }}
+              >
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr
+                      style={{
+                        textAlign: 'left',
+                        borderBottom: '1px solid var(--border-color)',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <th style={{ padding: '0.65rem' }}>Código y Nombre</th>
+                      <th style={{ padding: '0.65rem' }}>Cuenta Contable (5.x)</th>
+                      <th style={{ padding: '0.65rem' }}>Regla Sobregiro</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'center' }}>Umbral Alerta</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'center' }}>Tipos Gasto</th>
+                      <th style={{ padding: '0.65rem' }}>Estado</th>
+                      {canManage && <th style={{ padding: '0.65rem' }}>Acción</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data?.partidas ?? []).map((p) => {
+                      const cuenta = cuentaById.get(p.cuenta_gasto_id);
+                      const tiposCount = (data?.tipos_gasto ?? []).filter(
+                        (t) => t.partida_id === p.id,
+                      ).length;
+                      return (
+                        <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '0.65rem' }}>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                              {p.codigo} — {p.nombre}
+                            </div>
+                            {p.descripcion && (
+                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                                {p.descripcion}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            {cuenta ? (
+                              <span className="font-numeric">
+                                <strong>{cuenta.codigo}</strong> {cuenta.nombre}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#b45309' }}>Sin vincular</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            {REGLA_LABEL[p.regla_sobregiro ?? 'heredar']}
+                          </td>
+                          <td
+                            className="font-numeric"
+                            style={{ padding: '0.65rem', textAlign: 'center' }}
+                          >
+                            {p.umbral_alerta_pct != null
+                              ? `${p.umbral_alerta_pct}%`
+                              : `${data?.politica_presupuesto.umbral_alerta_default_pct ?? 80}% (global)`}
+                          </td>
+                          <td
+                            className="font-numeric"
+                            style={{ padding: '0.65rem', textAlign: 'center' }}
+                          >
+                            {tiposCount}
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <span
+                              style={{
+                                padding: '0.18rem 0.5rem',
+                                borderRadius: '999px',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                background: p.activa ? '#ecfdf5' : '#f1f5f9',
+                                color: p.activa ? '#047857' : '#64748b',
+                              }}
+                            >
+                              {p.activa ? 'Activa' : 'Inactiva'}
+                            </span>
+                          </td>
+                          {canManage && (
+                            <td style={{ padding: '0.65rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => openEditPartida(p)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem',
+                                  padding: '0.3rem 0.65rem',
+                                  borderRadius: 'var(--radius-sm)',
+                                  border: '1px solid var(--border-color)',
+                                  background: '#ffffff',
+                                  color: '#334155',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Edit3 size={13} /> Editar
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: REGLAS Y CONTROL DE SOBREGIRO */}
+          {tab === 'reglas' && (
+            <div style={{ display: 'grid', gap: '1rem', maxWidth: '760px' }}>
+              <form
+                onSubmit={handleSavePolitica}
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '1.25rem',
+                  display: 'grid',
+                  gap: '1rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <ShieldAlert size={18} color="#4f46e5" />
+                  <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+                    Reglas Globales de Control Presupuestario
+                  </h2>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pol-regla"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      marginBottom: '0.3rem',
+                    }}
+                  >
+                    Comportamiento por defecto ante sobregiro
+                  </label>
+                  <select
+                    id="pol-regla"
+                    disabled={!canManage}
+                    value={polRegla}
+                    onChange={(e) => setPolRegla(e.target.value as ReglaSobregiroDefault)}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <option value="advertir_con_firma">
+                      Permitir con justificación escrita + doble firma obligatoria
+                    </option>
+                    <option value="bloquear">
+                      Bloquear sobregiro (exigir ampliación o traspaso previo)
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pol-umbral"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      marginBottom: '0.3rem',
+                    }}
+                  >
+                    Umbral de alerta preventiva (%)
+                  </label>
+                  <input
+                    id="pol-umbral"
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                    disabled={!canManage}
+                    value={polUmbral}
+                    onChange={(e) => setPolUmbral(e.target.value)}
+                    className="font-numeric"
+                    style={{
+                      width: '140px',
+                      padding: '0.5rem 0.7rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  />
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={polDobleFirma}
+                    onChange={(e) => setPolDobleFirma(e.target.checked)}
+                  />
+                  Exigir doble firma (según política de firmas) cuando se autoriza un sobregiro
+                </label>
+
+                {canManage && (
+                  <div>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      style={{
+                        padding: '0.55rem 1.1rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: 'none',
+                        background: '#4f46e5',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Guardar reglas de presupuesto
+                    </button>
+                  </div>
+                )}
+              </form>
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '1rem 1.25rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
+                    Política de Doble Firma vinculada
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '0.2rem' }}>
+                    {data?.politica_firmas
+                      ? `Firmantes: ${data.politica_firmas.combinacion_firmantes.replace('_', ' + ')} · Modo: ${data.politica_firmas.modo_segunda_firma} · Mínimo: ${formatUsd(data.politica_firmas.monto_minimo_usd)}`
+                      : 'Sin política de firmas configurada.'}
+                  </div>
+                </div>
+                {navigate && canManage && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/app/configuracion-gastos')}
+                    style={{
+                      padding: '0.4rem 0.8rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                      background: '#ffffff',
+                      color: '#334155',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Configurar firmas →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: AJUSTES Y TRASPASOS */}
+          {tab === 'ajustes' && canViewAdjustments && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                }}
+              >
+                <p style={{ margin: 0, fontSize: '0.86rem', color: '#475569' }}>
+                  Historial auditable de ampliaciones, reducciones y traspasos entre partidas.
+                </p>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAjusteModal(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: 'none',
+                      background: '#4f46e5',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ArrowRightLeft size={15} /> Registrar ajuste / traspaso
+                  </button>
+                )}
+              </div>
+
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  overflowX: 'auto',
+                }}
+              >
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr
+                      style={{
+                        textAlign: 'left',
+                        borderBottom: '1px solid var(--border-color)',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <th style={{ padding: '0.65rem' }}>Fecha</th>
+                      <th style={{ padding: '0.65rem' }}>Tipo</th>
+                      <th style={{ padding: '0.65rem' }}>Origen</th>
+                      <th style={{ padding: '0.65rem' }}>Destino</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Monto (USD)</th>
+                      <th style={{ padding: '0.65rem' }}>Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data?.ajustes ?? []).length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          style={{ padding: '1.75rem', textAlign: 'center', color: '#64748b' }}
+                        >
+                          Aún no se han registrado ajustes ni traspasos presupuestarios.
+                        </td>
+                      </tr>
+                    ) : (
+                      (data?.ajustes ?? []).map((a) => (
+                        <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td className="font-numeric" style={{ padding: '0.65rem' }}>
+                            {formatDateForFrontEnd(a.created_at)}
+                          </td>
+                          <td
+                            style={{
+                              padding: '0.65rem',
+                              fontWeight: 700,
+                              textTransform: 'capitalize',
+                            }}
+                          >
+                            {a.tipo}
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            {formatBudgetLabel(a.presupuesto_origen_id)}
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            {formatBudgetLabel(a.presupuesto_destino_id)}
+                          </td>
+                          <td
+                            className="font-numeric"
+                            style={{ padding: '0.65rem', textAlign: 'right', fontWeight: 700 }}
+                          >
+                            {formatUsd(a.monto_usd)}
+                          </td>
+                          <td style={{ padding: '0.65rem', color: '#334155' }}>{a.motivo}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* MODAL: CREAR / EDITAR PARTIDA */}
+      {showPartidaModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Partida presupuestaria"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '1rem',
+            zIndex: 50,
+          }}
+        >
+          <form
+            onSubmit={handleSavePartida}
+            style={{
+              background: '#ffffff',
+              borderRadius: 'var(--radius-lg)',
+              padding: '1.25rem',
+              width: '100%',
+              maxWidth: '520px',
+              display: 'grid',
+              gap: '0.85rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>{editPartidaId ? 'Editar partida' : 'Nueva partida'}</h3>
+              <button
+                type="button"
+                onClick={() => setShowPartidaModal(false)}
+                aria-label="Cerrar modal"
+                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '0.75rem' }}>
+              <div>
+                <label htmlFor="par-codigo" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Código *
+                </label>
+                <input
+                  id="par-codigo"
+                  required
+                  value={parCodigo}
+                  onChange={(e) => setParCodigo(e.target.value)}
+                  placeholder="P-06"
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+              <div>
+                <label htmlFor="par-nombre" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Nombre *
+                </label>
+                <input
+                  id="par-nombre"
+                  required
+                  value={parNombre}
+                  onChange={(e) => setParNombre(e.target.value)}
+                  placeholder="Ej. Misiones y Obra Social"
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="par-cuenta" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Cuenta contable de gasto (5.x) *
+              </label>
+              <select
+                id="par-cuenta"
+                required
+                value={parCuentaId}
+                onChange={(e) => setParCuentaId(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <option value="">Seleccionar cuenta 5.x...</option>
+                {(data?.cuentas_gasto ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.codigo} — {c.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '0.75rem' }}>
+              <div>
+                <label htmlFor="par-regla" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Regla de sobregiro
+                </label>
+                <select
+                  id="par-regla"
+                  value={parRegla}
+                  onChange={(e) => setParRegla(e.target.value as ReglaSobregiroPartida)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value="heredar">Heredar política global</option>
+                  <option value="bloquear">Bloquear sobregiro</option>
+                  <option value="advertir_con_firma">
+                    Permitir con justificación + doble firma
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="par-umbral" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Alerta (%)
+                </label>
+                <input
+                  id="par-umbral"
+                  type="number"
+                  min="1"
+                  max="100"
+                  placeholder="Global"
+                  value={parUmbral}
+                  onChange={(e) => setParUmbral(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="par-desc" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Descripción
+              </label>
+              <input
+                id="par-desc"
+                value={parDesc}
+                onChange={(e) => setParDesc(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              />
+            </div>
+
+            <label
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}
+            >
+              <input
+                type="checkbox"
+                checked={parActiva}
+                onChange={(e) => setParActiva(e.target.checked)}
+              />
+              Partida activa
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setShowPartidaModal(false)}
+                style={{
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                  background: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                style={{
+                  padding: '0.45rem 0.95rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  background: '#4f46e5',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Guardar partida
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: DISTRIBUIR PRESUPUESTO ANUAL */}
+      {showDistributeModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Distribuir presupuesto anual"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '1rem',
+            zIndex: 50,
+          }}
+        >
+          <form
+            onSubmit={handleDistribute}
+            style={{
+              background: '#ffffff',
+              borderRadius: 'var(--radius-lg)',
+              padding: '1.25rem',
+              width: '100%',
+              maxWidth: '580px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              display: 'grid',
+              gap: '0.85rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>Distribuir presupuesto anual (12 meses)</h3>
+              <button
+                type="button"
+                onClick={() => setShowDistributeModal(false)}
+                aria-label="Cerrar modal"
+                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="dist-partida" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Partida presupuestaria *
+              </label>
+              <select
+                id="dist-partida"
+                required
+                value={distPartidaId}
+                onChange={(e) => setDistPartidaId(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <option value="">Seleccionar partida...</option>
+                {(data?.partidas ?? [])
+                  .filter((p) => p.activa)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.codigo} — {p.nombre}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '0.75rem' }}>
+              <div>
+                <label htmlFor="dist-anio" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Año *
+                </label>
+                <input
+                  id="dist-anio"
+                  type="number"
+                  min="2020"
+                  max="2100"
+                  required
+                  value={distAnio}
+                  onChange={(e) => setDistAnio(Number(e.target.value))}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+              <div>
+                <label htmlFor="dist-min" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Ministerio o Fondo (opcional)
+                </label>
+                <input
+                  id="dist-min"
+                  value={distMinisterio}
+                  onChange={(e) => setDistMinisterio(e.target.value)}
+                  placeholder="General (vacío)"
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+            </div>
+
+            <label
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}
+            >
+              <input
+                type="checkbox"
+                checked={distCustomMonths}
+                onChange={(e) => setDistCustomMonths(e.target.checked)}
+              />
+              Definir montos personalizados mes a mes (en lugar de prorrateo uniforme)
+            </label>
+
+            {!distCustomMonths ? (
+              <div>
+                <label htmlFor="dist-anual" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Monto total anual (USD) *
+                </label>
+                <input
+                  id="dist-anual"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={distMontoAnual}
+                  onChange={(e) => setDistMontoAnual(e.target.value)}
+                  placeholder="12000.00"
+                  className="font-numeric"
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+            ) : (
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}
+              >
+                {MONTH_LABELS.map((label, idx) => (
+                  <div key={label}>
+                    <label style={{ fontSize: '0.76rem', color: '#475569' }}>{label} (USD)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="font-numeric"
+                      value={distMontosMes[idx]}
+                      onChange={(e) => {
+                        const next = [...distMontosMes];
+                        next[idx] = e.target.value;
+                        setDistMontosMes(next);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '0.35rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setShowDistributeModal(false)}
+                style={{
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                  background: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                style={{
+                  padding: '0.45rem 0.95rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  background: '#4f46e5',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Guardar distribución
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: REGISTRAR AJUSTE O TRASPASO */}
+      {showAjusteModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Registrar ajuste presupuestario"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '1rem',
+            zIndex: 50,
+          }}
+        >
+          <form
+            onSubmit={handleRegistrarAjuste}
+            style={{
+              background: '#ffffff',
+              borderRadius: 'var(--radius-lg)',
+              padding: '1.25rem',
+              width: '100%',
+              maxWidth: '520px',
+              display: 'grid',
+              gap: '0.85rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>Registrar ajuste o traspaso</h3>
+              <button
+                type="button"
+                onClick={() => setShowAjusteModal(false)}
+                aria-label="Cerrar modal"
+                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="aj-tipo" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Tipo de movimiento *
+              </label>
+              <select
+                id="aj-tipo"
+                value={ajTipo}
+                onChange={(e) => setAjTipo(e.target.value as AjustePresupuestoTipo)}
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <option value="traspaso">Traspaso entre partidas</option>
+                <option value="ampliacion">Ampliación presupuestaria</option>
+                <option value="reduccion">Reducción presupuestaria</option>
+              </select>
+            </div>
+
+            {(ajTipo === 'reduccion' || ajTipo === 'traspaso') && (
+              <div>
+                <label htmlFor="aj-origen" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Presupuesto de origen *
+                </label>
+                <select
+                  id="aj-origen"
+                  required
+                  value={ajOrigenId}
+                  onChange={(e) => setAjOrigenId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value="">Seleccionar origen...</option>
+                  {(data?.presupuestos ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {formatBudgetLabel(b.id)} · Disp: {formatUsd(b.saldo_disponible)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(ajTipo === 'ampliacion' || ajTipo === 'traspaso') && (
+              <div>
+                <label htmlFor="aj-destino" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Presupuesto de destino *
+                </label>
+                <select
+                  id="aj-destino"
+                  required
+                  value={ajDestinoId}
+                  onChange={(e) => setAjDestinoId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value="">Seleccionar destino...</option>
+                  {(data?.presupuestos ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {formatBudgetLabel(b.id)} · Asig: {formatUsd(b.monto_asignado)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="aj-monto" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Monto (USD) *
+              </label>
+              <input
+                id="aj-monto"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={ajMonto}
+                onChange={(e) => setAjMonto(e.target.value)}
+                className="font-numeric"
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="aj-motivo" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                Motivo / Justificación *
+              </label>
+              <textarea
+                id="aj-motivo"
+                required
+                rows={2}
+                value={ajMotivo}
+                onChange={(e) => setAjMotivo(e.target.value)}
+                placeholder="Ej. Refuerzo de partida de servicios por incremento tarifario"
+                style={{
+                  width: '100%',
+                  padding: '0.45rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                }}
+              />
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.78rem',
+                color: '#64748b',
+              }}
+            >
+              <AlertTriangle size={14} color="#d97706" /> El ajuste queda registrado de forma
+              permanente en el historial auditable.
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setShowAjusteModal(false)}
+                style={{
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                  background: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                style={{
+                  padding: '0.45rem 0.95rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  background: '#4f46e5',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Aplicar ajuste
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

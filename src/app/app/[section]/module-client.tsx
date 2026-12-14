@@ -94,6 +94,22 @@ const modules: Record<
     roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia', 'auditor'],
     component: Accounting,
   },
+  presupuestos: {
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'auditor',
+      'lider_ministerio',
+    ],
+    component: lazy(() =>
+      import('../../../features/budgets/EkklesiaBudgetsPage').then((m) => ({
+        default: m.EkklesiaBudgetsPageContent,
+      })),
+    ),
+  },
   'audit-detail': {
     roles: [
       'administrador',
