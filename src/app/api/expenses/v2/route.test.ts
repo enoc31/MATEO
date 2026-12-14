@@ -105,7 +105,12 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
       expect.objectContaining({
         p_descripcion: 'Pago electricidad',
         p_pagar_ahora: true,
-        p_referencia_pago: 'TRF-55',
+        p_doc_tipo: 'factura',
+        p_doc_numero: 'FAC-100',
+        p_doc_fecha: '2026-12-05',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+        p_referencia_bancaria: 'TRF-55',
+        p_comprobante_caja: 'TRF-55',
       }),
     );
   });
@@ -126,7 +131,13 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(ok.status).toBe(201);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'solicitar_gasto_lider_v2',
-      expect.objectContaining({ p_ministerio_o_fondo: 'Jóvenes' }),
+      expect.objectContaining({
+        p_ministerio_o_fondo: 'Jóvenes',
+        p_doc_tipo: 'factura',
+        p_doc_numero: 'FAC-100',
+        p_doc_fecha: '2026-12-05',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+      }),
     );
   });
 
@@ -164,7 +175,7 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(signRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'firmar_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1 }),
+      expect.objectContaining({ p_entidad_tipo: 'gasto_directo', p_entidad_id: UUID_1 }),
     );
 
     const corrRes = await CORREGIR_POST(
@@ -186,7 +197,7 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(corrRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'corregir_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1, p_motivo_correccion: 'Cambio de monto' }),
+      expect.objectContaining({ p_orden_pago_id: UUID_1, p_motivo: 'Cambio de monto' }),
     );
 
     const editRes = await EDITAR_POST(
@@ -199,7 +210,11 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(editRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'editar_datos_no_contables_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1, p_descripcion: 'Descripción editada' }),
+      expect.objectContaining({
+        p_orden_pago_id: UUID_1,
+        p_descripcion: 'Descripción editada',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+      }),
     );
   });
 });
