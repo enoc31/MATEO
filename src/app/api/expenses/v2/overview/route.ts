@@ -57,8 +57,8 @@ export async function GET(request: Request): Promise<Response> {
       .order('created_at', { ascending: false }),
     supabase
       .from('tasas_bcv')
-      .select('tasa_ves')
-      .order('fecha_vigencia', { ascending: false })
+      .select('tasa')
+      .order('fecha', { ascending: false })
       .limit(1)
       .maybeSingle(),
   ]);
@@ -131,10 +131,75 @@ export async function GET(request: Request): Promise<Response> {
       };
     });
 
+  let partidasData = (partidasRes.data ?? []) as Array<Record<string, unknown>>;
+  let tiposData = (tiposRes.data ?? []) as Array<Record<string, unknown>>;
+
+  // Auto-seed default catalogs once if a church has not been seeded yet
+  if (partidasData.length === 0 || tiposData.length === 0) {
+    try {
+      await supabase.rpc('seed_plan_cuentas_ekklesia', { p_ong_id: ongId });
+      await supabase.rpc('seed_catalogos_ekklesia_v2', { p_ong_id: ongId });
+      const [seededPartidas, seededTipos] = await Promise.all([
+        supabase.from('partidas_ekklesia').select('*').eq('ong_id', ongId).order('codigo'),
+        supabase.from('tipos_gasto_ekklesia').select('*').eq('ong_id', ongId).order('nombre'),
+      ]);
+      if (!seededPartidas.error && seededPartidas.data) {
+        partidasData = seededPartidas.data as Array<Record<string, unknown>>;
+      }
+      if (!seededTipos.error && seededTipos.data) {
+        tiposData = seededTipos.data as Array<Record<string, unknown>>;
+      }
+    } catch (seedErr) {
+      console.warn('No se pudieron inicializar catálogos Ekklesia v2 automáticamente:', seedErr);
+    }
+  }
+
+  const partidaNombreById = new Map<string, string>();
+  for (const p of partidasData) {
+    if (typeof p.id === 'string' && typeof p.nombre === 'string') {
+      partidaNombreById.set(p.id, p.nombre);
+    }
+  }
+
+  const normalizedTipos = tiposData.map((row) => {
+    const resolvedPartidaId =
+      (typeof row.partida_id === 'string' && row.partida_id) ||
+      (typeof row.partida_default_id === 'string' && row.partida_default_id) ||
+      '';
+    return {
+      ...row,
+      partida_id: resolvedPartidaId,
+      partida_nombre:
+        (typeof row.partida_nombre === 'string' && row.partida_nombre) ||
+        partidaNombreById.get(resolvedPartidaId) ||
+        undefined,
+      activa:
+        typeof row.activa === 'boolean'
+          ? row.activa
+          : typeof row.activo === 'boolean'
+            ? row.activo
+            : true,
+      requiere_autorizacion_especial: Boolean(row.requiere_autorizacion_especial),
+    };
+  });
+
+  const normalizedTerceros = ((tercerosRes.data ?? []) as Array<Record<string, unknown>>).map(
+    (row) => ({
+      ...row,
+      tipo: typeof row.tipo === 'string' && row.tipo ? row.tipo : 'proveedor',
+      rif_o_cedula:
+        (typeof row.rif_o_cedula === 'string' && row.rif_o_cedula) ||
+        (typeof row.rif_cedula === 'string' && row.rif_cedula) ||
+        null,
+      email: typeof row.email === 'string' ? row.email : null,
+      direccion: typeof row.direccion === 'string' ? row.direccion : null,
+    }),
+  );
+
   return Response.json({
-    partidas: partidasRes.data ?? [],
-    tipos_gasto: tiposRes.data ?? [],
-    terceros: tercerosRes.data ?? [],
+    partidas: partidasData,
+    tipos_gasto: normalizedTipos,
+    terceros: normalizedTerceros,
     cuentas_pago: cuentasRes.data ?? [],
     politica_firmas: politicaFirmas,
     presupuestos,
@@ -143,6 +208,6 @@ export async function GET(request: Request): Promise<Response> {
     firmas: firmasRes.data ?? [],
     pagos: pagosRes.data ?? [],
     anticipos: anticiposRes.data ?? [],
-    tasa_bcv_actual: Number((tasaRes.data as { tasa_ves?: number } | null)?.tasa_ves ?? 52.5),
+    tasa_bcv_actual: Number((tasaRes.data as { tasa?: number } | null)?.tasa ?? 52.5),
   });
 }
