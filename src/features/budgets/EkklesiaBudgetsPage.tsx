@@ -101,10 +101,13 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
-  const currentYear = new Date().getFullYear();
+  const nowDate = new Date();
+  const currentYear = nowDate.getFullYear();
+  const currentMonthKey = `${currentYear}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
   const [selectedYear, setSelectedYear] = useState(currentYear);
-  const [periodoFilter, setPeriodoFilter] = useState<'todos' | 'anual' | string>('todos');
+  const [periodoFilter, setPeriodoFilter] = useState<string>(currentMonthKey);
   const [searchTerm, setSearchTerm] = useState('');
+  const [inlineAmounts, setInlineAmounts] = useState<Record<string, string>>({});
 
   // Modal: Distribuir presupuesto anual
   const [showDistributeModal, setShowDistributeModal] = useState(false);
@@ -178,41 +181,164 @@ export const EkklesiaBudgetsPageContent: React.FC<{
     [data?.presupuestos],
   );
 
-  const filteredBudgets = useMemo(() => {
-    const list = data?.presupuestos ?? [];
-    const yrPrefix = String(selectedYear);
-    const term = searchTerm.trim().toLowerCase();
-    return list.filter((b) => {
-      if (!b.periodo.startsWith(yrPrefix)) return false;
-      if (periodoFilter === 'anual' && b.tipo_periodo !== 'anual') return false;
-      if (periodoFilter !== 'todos' && periodoFilter !== 'anual' && b.periodo !== periodoFilter) {
-        return false;
+  const activeTipoPeriodo: 'anual' | 'mensual' = periodoFilter === 'anual' ? 'anual' : 'mensual';
+  const activePeriodoKey = periodoFilter === 'anual' ? String(selectedYear) : periodoFilter;
+
+  const ajustesNetoByBudgetId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of data?.ajustes ?? []) {
+      if (a.estado !== 'aplicado') continue;
+      if ((a.tipo === 'ampliacion' || a.tipo === 'traspaso') && a.presupuesto_destino_id) {
+        map.set(
+          a.presupuesto_destino_id,
+          (map.get(a.presupuesto_destino_id) ?? 0) + Number(a.monto_usd ?? 0),
+        );
       }
-      if (!term) return true;
-      const p = partidaById.get(b.partida_id);
-      const text =
-        `${p?.codigo ?? ''} ${p?.nombre ?? ''} ${b.ministerio_o_fondo ?? ''} ${b.periodo}`.toLowerCase();
-      return text.includes(term);
-    });
-  }, [data?.presupuestos, selectedYear, periodoFilter, searchTerm, partidaById]);
+      if ((a.tipo === 'reduccion' || a.tipo === 'traspaso') && a.presupuesto_origen_id) {
+        map.set(
+          a.presupuesto_origen_id,
+          (map.get(a.presupuesto_origen_id) ?? 0) - Number(a.monto_usd ?? 0),
+        );
+      }
+    }
+    return map;
+  }, [data?.ajustes]);
+
+  const masterPartidaRows = useMemo(() => {
+    const partidas = (data?.partidas ?? []).filter((p) => p.activa);
+    const budgets = data?.presupuestos ?? [];
+    const term = searchTerm.trim().toLowerCase();
+
+    return partidas
+      .map((partida) => {
+        const matchingBudgets = budgets.filter(
+          (b) =>
+            b.partida_id === partida.id &&
+            b.tipo_periodo === activeTipoPeriodo &&
+            b.periodo === activePeriodoKey,
+        );
+        const primary =
+          matchingBudgets.find((b) => !b.ministerio_o_fondo) ?? matchingBudgets[0] ?? null;
+
+        const asignadoVigente = matchingBudgets.reduce(
+          (s, b) => s + Number(b.monto_asignado ?? 0),
+          0,
+        );
+        const comprometido = matchingBudgets.reduce(
+          (s, b) => s + Number(b.monto_comprometido ?? 0),
+          0,
+        );
+        const ejecutado = matchingBudgets.reduce((s, b) => s + Number(b.monto_ejecutado ?? 0), 0);
+        const netoAjustes = matchingBudgets.reduce(
+          (s, b) => s + (ajustesNetoByBudgetId.get(b.id) ?? 0),
+          0,
+        );
+        const asignadoOriginal = Math.max(0, asignadoVigente - netoAjustes);
+        const totalEjecutado = ejecutado + comprometido;
+        const disponible = asignadoVigente - totalEjecutado;
+        const sobregiro = disponible < 0 ? Math.abs(disponible) : 0;
+
+        return {
+          partida,
+          budget: primary,
+          asignadoOriginal,
+          netoAjustes,
+          asignadoVigente,
+          comprometido,
+          ejecutado,
+          totalEjecutado,
+          disponible,
+          sobregiro,
+        };
+      })
+      .filter((row) => {
+        if (!term) return true;
+        const cuenta = cuentaById.get(row.partida.cuenta_gasto_id);
+        const text =
+          `${row.partida.codigo} ${row.partida.nombre} ${cuenta?.codigo ?? ''} ${cuenta?.nombre ?? ''}`.toLowerCase();
+        return text.includes(term);
+      });
+  }, [
+    data?.partidas,
+    data?.presupuestos,
+    activeTipoPeriodo,
+    activePeriodoKey,
+    ajustesNetoByBudgetId,
+    searchTerm,
+    cuentaById,
+  ]);
 
   const draftBudgetIds = useMemo(
-    () => filteredBudgets.filter((b) => (b.estado ?? 'borrador') === 'borrador').map((b) => b.id),
-    [filteredBudgets],
+    () =>
+      masterPartidaRows
+        .filter((r) => r.budget && (r.budget.estado ?? 'borrador') === 'borrador')
+        .map((r) => r.budget!.id),
+    [masterPartidaRows],
   );
 
   const kpis = useMemo(() => {
-    const base =
-      periodoFilter === 'todos'
-        ? filteredBudgets.filter((b) => b.tipo_periodo === 'mensual')
-        : filteredBudgets;
-    const rows = base.length > 0 ? base : filteredBudgets;
-    const asignado = rows.reduce((s, r) => s + Number(r.monto_asignado ?? 0), 0);
-    const comprometido = rows.reduce((s, r) => s + Number(r.monto_comprometido ?? 0), 0);
-    const ejecutado = rows.reduce((s, r) => s + Number(r.monto_ejecutado ?? 0), 0);
-    const disponible = asignado - comprometido - ejecutado;
-    return { asignado, comprometido, ejecutado, disponible };
-  }, [filteredBudgets, periodoFilter]);
+    const asignadoOriginal = masterPartidaRows.reduce((s, r) => s + r.asignadoOriginal, 0);
+    const asignado = masterPartidaRows.reduce((s, r) => s + r.asignadoVigente, 0);
+    const comprometido = masterPartidaRows.reduce((s, r) => s + r.comprometido, 0);
+    const ejecutado = masterPartidaRows.reduce((s, r) => s + r.ejecutado, 0);
+    const disponible = masterPartidaRows.reduce((s, r) => s + r.disponible, 0);
+    const sobregiroTotal = masterPartidaRows.reduce((s, r) => s + r.sobregiro, 0);
+    const partidasEnSobregiro = masterPartidaRows.filter((r) => r.sobregiro > 0).length;
+    return {
+      asignadoOriginal,
+      asignado,
+      comprometido,
+      ejecutado,
+      disponible,
+      sobregiroTotal,
+      partidasEnSobregiro,
+    };
+  }, [masterPartidaRows]);
+
+  const handleSaveInlineMonto = async (partidaId: string, rawVal: string) => {
+    const parsed = Number(rawVal);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      showMsg('Ingrese un monto válido mayor o igual a cero.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      await ekklesiaBudgetsApi.savePartidaPeriodoMonto(actorOngId, {
+        partida_id: partidaId,
+        tipo_periodo: activeTipoPeriodo,
+        periodo: activePeriodoKey,
+        ministerio_o_fondo: '',
+        monto_asignado: parsed,
+      });
+      showMsg(`Monto asignado guardado para ${activePeriodoKey}.`);
+      await load();
+    } catch (err) {
+      showMsg(
+        err instanceof Error ? err.message : 'No se pudo guardar el monto asignado.',
+        'error',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openCoverOverdraftModal = (
+    tipo: 'traspaso' | 'ampliacion',
+    budgetId: string,
+    partidaLabel: string,
+    amount: number,
+  ) => {
+    setAjTipo(tipo);
+    setAjOrigenId('');
+    setAjDestinoId(budgetId);
+    setAjMonto(amount > 0 ? amount.toFixed(2) : '');
+    setAjMotivo(
+      amount > 0
+        ? `Cobertura de sobregiro en ${partidaLabel} (${activePeriodoKey})`
+        : `Ajuste presupuestario en ${partidaLabel} (${activePeriodoKey})`,
+    );
+    setShowAjusteModal(true);
+  };
 
   const openNewPartida = () => {
     setEditPartidaId(undefined);
@@ -694,55 +820,72 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                       }}
                     >
                       <th style={{ padding: '0.65rem' }}>Partida / Cuenta 5.x</th>
-                      <th style={{ padding: '0.65rem' }}>Período</th>
                       <th style={{ padding: '0.65rem' }}>Estado</th>
-                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Autorizado</th>
-                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Comprometido</th>
-                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Ejecutado</th>
-                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Disponible</th>
-                      <th style={{ padding: '0.65rem', minWidth: '140px' }}>Uso</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>Asignado Original</th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>
+                        Ejecutado a la Fecha
+                      </th>
+                      <th style={{ padding: '0.65rem', textAlign: 'right' }}>
+                        Disponible / Sobregiro
+                      </th>
+                      <th style={{ padding: '0.65rem', minWidth: '125px' }}>Uso</th>
+                      {canManage && (
+                        <th style={{ padding: '0.65rem', minWidth: '220px' }}>
+                          Asignar Monto ({activePeriodoKey}) / Cobertura
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredBudgets.length === 0 ? (
+                    {masterPartidaRows.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={8}
+                          colSpan={canManage ? 7 : 6}
                           style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}
                         >
-                          No hay asignaciones presupuestarias registradas para {selectedYear}. Usa{' '}
-                          <strong>Distribuir presupuesto anual</strong> para cargar los montos.
+                          No hay partidas presupuestarias activas. Crea una en la pestaña{' '}
+                          <strong>Partidas y Vínculo Contable</strong>.
                         </td>
                       </tr>
                     ) : (
-                      filteredBudgets.map((b) => {
-                        const partida = partidaById.get(b.partida_id);
-                        const cuenta = partida ? cuentaById.get(partida.cuenta_gasto_id) : null;
-                        const estado: PresupuestoEstado = b.estado ?? 'borrador';
-                        const badge = ESTADO_BADGE[estado];
-                        const usado =
-                          Number(b.monto_comprometido ?? 0) + Number(b.monto_ejecutado ?? 0);
-                        const pct = b.monto_asignado > 0 ? (usado / b.monto_asignado) * 100 : 0;
+                      masterPartidaRows.map((row) => {
+                        const { partida, budget } = row;
+                        const cuenta = cuentaById.get(partida.cuenta_gasto_id);
+                        const estado: PresupuestoEstado | null = budget
+                          ? (budget.estado ?? 'borrador')
+                          : null;
+                        const badge = estado
+                          ? ESTADO_BADGE[estado]
+                          : { label: 'Sin asignar', bg: '#f1f5f9', color: '#64748b' };
+                        const pct =
+                          row.asignadoVigente > 0
+                            ? (row.totalEjecutado / row.asignadoVigente) * 100
+                            : row.totalEjecutado > 0
+                              ? 101
+                              : 0;
                         const umbral =
-                          partida?.umbral_alerta_pct ??
+                          partida.umbral_alerta_pct ??
                           data?.politica_presupuesto.umbral_alerta_default_pct ??
                           80;
                         const barColor = getSemaphoreColor(pct, umbral);
+                        const rowKey = `${partida.id}::${activePeriodoKey}`;
+                        const inputVal =
+                          inlineAmounts[rowKey] ?? (budget ? String(budget.monto_asignado) : '');
+
                         return (
-                          <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <tr
+                            key={partida.id}
+                            style={{
+                              borderBottom: '1px solid #f1f5f9',
+                              background: row.sobregiro > 0 ? '#fef2f2' : undefined,
+                            }}
+                          >
                             <td style={{ padding: '0.65rem' }}>
                               <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                                {partida?.codigo ?? 'P'} — {partida?.nombre ?? b.partida_id}
+                                {partida.codigo} — {partida.nombre}
                               </div>
                               <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
                                 {cuenta ? `${cuenta.codigo} ${cuenta.nombre}` : 'Sin cuenta 5.x'}
-                                {b.ministerio_o_fondo ? ` · ${b.ministerio_o_fondo}` : ''}
-                              </div>
-                            </td>
-                            <td className="font-numeric" style={{ padding: '0.65rem' }}>
-                              {b.periodo}
-                              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                                {b.tipo_periodo === 'anual' ? 'Bolsa anual' : 'Mensual'}
                               </div>
                             </td>
                             <td style={{ padding: '0.65rem' }}>
@@ -764,30 +907,58 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                               className="font-numeric"
                               style={{ padding: '0.65rem', textAlign: 'right' }}
                             >
-                              {formatUsd(b.monto_asignado)}
+                              <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                                {formatUsd(row.asignadoOriginal)}
+                              </div>
+                              {row.netoAjustes !== 0 && (
+                                <div
+                                  style={{
+                                    fontSize: '0.72rem',
+                                    color: row.netoAjustes > 0 ? '#047857' : '#b45309',
+                                  }}
+                                >
+                                  {row.netoAjustes > 0 ? '+' : ''}
+                                  {formatUsd(row.netoAjustes)} ajustes · Vig:{' '}
+                                  {formatUsd(row.asignadoVigente)}
+                                </div>
+                              )}
                             </td>
                             <td
                               className="font-numeric"
                               style={{ padding: '0.65rem', textAlign: 'right' }}
                             >
-                              {formatUsd(b.monto_comprometido)}
+                              <div style={{ fontWeight: 700, color: '#4f46e5' }}>
+                                {formatUsd(row.totalEjecutado)}
+                              </div>
+                              {row.comprometido > 0 && (
+                                <div style={{ fontSize: '0.72rem', color: '#b45309' }}>
+                                  Comprometido: {formatUsd(row.comprometido)}
+                                </div>
+                              )}
                             </td>
                             <td
                               className="font-numeric"
                               style={{ padding: '0.65rem', textAlign: 'right' }}
                             >
-                              {formatUsd(b.monto_ejecutado)}
-                            </td>
-                            <td
-                              className="font-numeric"
-                              style={{
-                                padding: '0.65rem',
-                                textAlign: 'right',
-                                fontWeight: 700,
-                                color: b.saldo_disponible < 0 ? '#dc2626' : '#047857',
-                              }}
-                            >
-                              {formatUsd(b.saldo_disponible)}
+                              {row.sobregiro > 0 ? (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '0.2rem 0.55rem',
+                                    borderRadius: '999px',
+                                    background: '#fee2e2',
+                                    color: '#b91c1c',
+                                    fontWeight: 800,
+                                    fontSize: '0.78rem',
+                                  }}
+                                >
+                                  Sobregiro: -{formatUsd(row.sobregiro)}
+                                </span>
+                              ) : (
+                                <span style={{ fontWeight: 700, color: '#047857' }}>
+                                  {formatUsd(row.disponible)}
+                                </span>
+                              )}
                             </td>
                             <td style={{ padding: '0.65rem' }}>
                               <div
@@ -818,10 +989,114 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                                   className="font-numeric"
                                   style={{ fontSize: '0.76rem', fontWeight: 700, color: barColor }}
                                 >
-                                  {pct.toFixed(0)}%
+                                  {pct > 999 ? '>999%' : `${pct.toFixed(0)}%`}
                                 </span>
                               </div>
                             </td>
+                            {canManage && (
+                              <td style={{ padding: '0.65rem' }}>
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    flexWrap: 'wrap',
+                                  }}
+                                >
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    placeholder="0.00"
+                                    aria-label={`Asignar monto ${partida.nombre}`}
+                                    className="font-numeric"
+                                    value={inputVal}
+                                    onChange={(e) =>
+                                      setInlineAmounts((prev) => ({
+                                        ...prev,
+                                        [rowKey]: e.target.value,
+                                      }))
+                                    }
+                                    style={{
+                                      width: '96px',
+                                      padding: '0.32rem 0.45rem',
+                                      borderRadius: 'var(--radius-sm)',
+                                      border: '1px solid var(--border-color)',
+                                      background: '#ffffff',
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleSaveInlineMonto(partida.id, inputVal)}
+                                    style={{
+                                      padding: '0.32rem 0.6rem',
+                                      borderRadius: 'var(--radius-sm)',
+                                      border: '1px solid #4f46e5',
+                                      background: '#ffffff',
+                                      color: '#4f46e5',
+                                      fontWeight: 700,
+                                      fontSize: '0.78rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Guardar
+                                  </button>
+                                  {budget && row.sobregiro > 0 && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          openCoverOverdraftModal(
+                                            'traspaso',
+                                            budget.id,
+                                            `${partida.codigo} ${partida.nombre}`,
+                                            row.sobregiro,
+                                          )
+                                        }
+                                        style={{
+                                          padding: '0.3rem 0.55rem',
+                                          borderRadius: 'var(--radius-sm)',
+                                          border: 'none',
+                                          background: '#dc2626',
+                                          color: '#ffffff',
+                                          fontWeight: 700,
+                                          fontSize: '0.75rem',
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        Cubrir con traspaso
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          openCoverOverdraftModal(
+                                            'ampliacion',
+                                            budget.id,
+                                            `${partida.codigo} ${partida.nombre}`,
+                                            row.sobregiro,
+                                          )
+                                        }
+                                        style={{
+                                          padding: '0.3rem 0.55rem',
+                                          borderRadius: 'var(--radius-sm)',
+                                          border: '1px solid #dc2626',
+                                          background: '#ffffff',
+                                          color: '#b91c1c',
+                                          fontWeight: 700,
+                                          fontSize: '0.75rem',
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        Ampliar
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            )}
                           </tr>
                         );
                       })

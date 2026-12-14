@@ -254,6 +254,28 @@ export const ekklesiaBudgetsApi = {
     return data as PoliticaPresupuestoEkklesia;
   },
 
+  async savePartidaPeriodoMonto(
+    ongId: string,
+    cmd: {
+      partida_id: string;
+      tipo_periodo: 'mensual' | 'anual';
+      periodo: string;
+      ministerio_o_fondo?: string;
+      monto_asignado: number;
+    },
+  ): Promise<PresupuestoPartidaV2> {
+    if (!Number.isFinite(cmd.monto_asignado) || cmd.monto_asignado < 0) {
+      throw new Error('El monto asignado debe ser un número mayor o igual a cero.');
+    }
+    return ekklesiaV2Api.upsertPresupuestoPartida(ongId, {
+      partida_id: cmd.partida_id,
+      tipo_periodo: cmd.tipo_periodo,
+      periodo: cmd.periodo,
+      ministerio_o_fondo: cmd.ministerio_o_fondo ?? '',
+      monto_asignado: Math.round((cmd.monto_asignado + Number.EPSILON) * 100) / 100,
+    });
+  },
+
   async distribuirPresupuestoAnual(
     cmd: DistribuirPresupuestoAnualCommand,
     ongId?: string | null,

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Settings, ShieldCheck, Tag, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Settings, ShieldCheck, Tag, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import type {
   CombinacionFirmantes,
@@ -9,9 +9,8 @@ import type {
   TerceroTipo,
 } from '../../services/ekklesiaV2Types';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
-import { formatUsd } from '../../utils/formatters';
 
-type ConfigTab = 'tipos' | 'partidas' | 'terceros' | 'firmas';
+type ConfigTab = 'tipos' | 'terceros' | 'firmas';
 
 export const EkklesiaExpensesConfigPage: React.FC = () => {
   const navigate = useNavigate();
@@ -32,7 +31,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const ongId = actor?.ongId || 'sim-ekklesia-ong';
-  const currentPeriod = new Date().toISOString().slice(0, 7);
 
   const [tab, setTab] = useState<ConfigTab>('tipos');
   const [overview, setOverview] = useState<EkklesiaV2Overview | null>(null);
@@ -42,9 +40,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
   // Tipo de gasto form
   const [newTipoNombre, setNewTipoNombre] = useState('');
   const [newTipoPartidaId, setNewTipoPartidaId] = useState('');
-
-  // Presupuesto edit
-  const [budgetEdits, setBudgetEdits] = useState<Record<string, string>>({});
 
   // Tercero form
   const [newTerceroNombre, setNewTerceroNombre] = useState('');
@@ -65,11 +60,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
       if (data.partidas.length > 0) {
         setNewTipoPartidaId((prev) => prev || data.partidas[0].id);
       }
-      const map: Record<string, string> = {};
-      for (const b of data.presupuestos) {
-        map[b.partida_id] = String(b.monto_asignado);
-      }
-      setBudgetEdits(map);
       setCombinacion(data.politica_firmas.combinacion_firmantes);
       setModoFirma(data.politica_firmas.modo_segunda_firma);
       setMontoMinimo(String(data.politica_firmas.monto_minimo_usd));
@@ -95,11 +85,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
         if (data.partidas.length > 0) {
           setNewTipoPartidaId((prev) => prev || data.partidas[0].id);
         }
-        const map: Record<string, string> = {};
-        for (const b of data.presupuestos) {
-          map[b.partida_id] = String(b.monto_asignado);
-        }
-        setBudgetEdits(map);
         setCombinacion(data.politica_firmas.combinacion_firmantes);
         setModoFirma(data.politica_firmas.modo_segunda_firma);
         setMontoMinimo(String(data.politica_firmas.monto_minimo_usd));
@@ -133,24 +118,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
     } catch (err) {
       setFeedback({
         msg: err instanceof Error ? err.message : 'Error guardando tipo de gasto.',
-        type: 'error',
-      });
-    }
-  };
-
-  const handleSaveBudget = async (partidaId: string) => {
-    try {
-      await ekklesiaV2Api.upsertPresupuestoPartida(ongId, {
-        partida_id: partidaId,
-        tipo_periodo: 'mensual',
-        periodo: currentPeriod,
-        monto_asignado: Number(budgetEdits[partidaId] || 0),
-      });
-      setFeedback({ msg: 'Presupuesto de partida actualizado.', type: 'success' });
-      await load();
-    } catch (err) {
-      setFeedback({
-        msg: err instanceof Error ? err.message : 'Error actualizando presupuesto.',
         type: 'error',
       });
     }
@@ -263,7 +230,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
       >
         {[
           { id: 'tipos' as const, label: 'Tipos de gasto', icon: Tag },
-          { id: 'partidas' as const, label: 'Partidas de presupuesto', icon: Wallet },
           { id: 'terceros' as const, label: 'Proveedores y beneficiarios', icon: Users },
           { id: 'firmas' as const, label: 'Política de firmas', icon: ShieldCheck },
         ].map((item) => {
@@ -390,127 +356,6 @@ export const EkklesiaExpensesConfigContent: React.FC<{
                       <td style={{ padding: '0.5rem' }}>{t.nombre}</td>
                       <td style={{ padding: '0.5rem', color: '#475569' }}>
                         {p ? `${p.codigo} ${p.nombre}` : t.partida_nombre}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {tab === 'partidas' && (
-          <div style={{ display: 'grid', gap: '0.9rem' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '0.75rem',
-                padding: '0.75rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                background: '#eef2ff',
-                border: '1px solid #c7d2fe',
-                fontSize: '0.84rem',
-                color: '#3730a3',
-              }}
-            >
-              <span>
-                Para crear partidas, vincular cuentas contables (5.x), distribuir el año en 12
-                meses, configurar reglas de sobregiro y registrar traspasos, usa el módulo dedicado
-                de <strong>Presupuestos</strong>.
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/app/presupuestos')}
-                style={{
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: 'var(--radius-sm)',
-                  border: 'none',
-                  background: '#4f46e5',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Ir a Presupuestos →
-              </button>
-            </div>
-            <p style={{ fontSize: '0.85rem', color: '#64748b' }}>
-              Período activo: <strong className="font-numeric">{currentPeriod}</strong>
-            </p>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
-              <thead>
-                <tr
-                  style={{
-                    textAlign: 'left',
-                    borderBottom: '1px solid var(--border-color)',
-                    color: '#64748b',
-                  }}
-                >
-                  <th style={{ padding: '0.5rem' }}>Partida</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Ejecutado</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Disponible</th>
-                  <th style={{ padding: '0.5rem' }}>Asignado (USD)</th>
-                  <th style={{ padding: '0.5rem' }}>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(overview?.partidas ?? []).map((p) => {
-                  const bud = overview?.presupuestos.find((b) => b.partida_id === p.id);
-                  return (
-                    <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.5rem', fontWeight: 600 }}>
-                        {p.codigo} — {p.nombre}
-                      </td>
-                      <td
-                        className="font-numeric"
-                        style={{ padding: '0.5rem', textAlign: 'right' }}
-                      >
-                        {formatUsd(bud?.monto_ejecutado ?? 0)}
-                      </td>
-                      <td
-                        className="font-numeric"
-                        style={{ padding: '0.5rem', textAlign: 'right' }}
-                      >
-                        {formatUsd(bud?.saldo_disponible ?? 0)}
-                      </td>
-                      <td style={{ padding: '0.5rem' }}>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          aria-label={`Asignado ${p.nombre}`}
-                          className="font-numeric"
-                          value={budgetEdits[p.id] ?? '0'}
-                          onChange={(e) =>
-                            setBudgetEdits((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          style={{
-                            width: '120px',
-                            padding: '0.35rem 0.5rem',
-                            borderRadius: 'var(--radius-sm)',
-                            border: '1px solid var(--border-color)',
-                          }}
-                        />
-                      </td>
-                      <td style={{ padding: '0.5rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveBudget(p.id)}
-                          style={{
-                            padding: '0.35rem 0.7rem',
-                            borderRadius: 'var(--radius-sm)',
-                            border: '1px solid var(--primary)',
-                            background: '#ffffff',
-                            color: 'var(--primary)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Guardar monto
-                        </button>
                       </td>
                     </tr>
                   );
