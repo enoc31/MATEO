@@ -14,6 +14,7 @@ vi.mock('../../utils/budgetSummaryPdf', async () => {
   return {
     ...actual,
     generateAnnualBudgetSummaryPdf: vi.fn(),
+    generateYearComparisonPdf: vi.fn(),
   };
 });
 
@@ -31,7 +32,7 @@ vi.mock('../../services/ekklesiaBudgetsApi', () => ({
 
 const now = new Date();
 const currentYear = now.getFullYear();
-const currentMonthKey = `${currentYear}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+const currentYearStr = String(currentYear);
 
 const mockModuleData: EkklesiaBudgetsModuleData = {
   partidas: [
@@ -63,8 +64,8 @@ const mockModuleData: EkklesiaBudgetsModuleData = {
       id: 'bud-1',
       ong_id: 'ong-1',
       partida_id: 'par-1',
-      tipo_periodo: 'mensual',
-      periodo: currentMonthKey,
+      tipo_periodo: 'anual',
+      periodo: currentYearStr,
       ministerio_o_fondo: '',
       monto_asignado: 1000,
       monto_comprometido: 200,
@@ -76,8 +77,8 @@ const mockModuleData: EkklesiaBudgetsModuleData = {
       id: 'bud-2',
       ong_id: 'ong-1',
       partida_id: 'par-2',
-      tipo_periodo: 'mensual',
-      periodo: currentMonthKey,
+      tipo_periodo: 'anual',
+      periodo: currentYearStr,
       ministerio_o_fondo: '',
       monto_asignado: 400,
       monto_comprometido: 0,
@@ -172,8 +173,8 @@ describe('EkklesiaBudgetsPage', () => {
     await waitFor(() => {
       expect(ekklesiaBudgetsApi.savePartidaPeriodoMonto).toHaveBeenCalledWith('ong-1', {
         partida_id: 'par-1',
-        tipo_periodo: 'mensual',
-        periodo: currentMonthKey,
+        tipo_periodo: 'anual',
+        periodo: currentYearStr,
         ministerio_o_fondo: '',
         monto_asignado: 1250,
       });
@@ -207,6 +208,11 @@ describe('EkklesiaBudgetsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ejecutado por mes/i }));
     fireEvent.click(screen.getByRole('button', { name: /Descargar Resumen PDF/i }));
     expect(budgetSummaryPdf.generateAnnualBudgetSummaryPdf).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Comparación entre Años/i }));
+    expect(await screen.findByText(/Variación Monto Asignado/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Descargar Comparación PDF/i }));
+    expect(budgetSummaryPdf.generateYearComparisonPdf).toHaveBeenCalledTimes(1);
   });
 
   it('enforces read-only mode for Auditor while keeping Ajustes history visible, and allows Pastor to approve', async () => {

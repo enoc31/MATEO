@@ -377,8 +377,16 @@ async function loadLogoForPdf(url: string): Promise<LoadedLogo | null> {
   }
 
   try {
-    const response = await fetch(trimmed, { mode: 'cors' });
-    if (!response.ok) return null;
+    let response: Response;
+    try {
+      response = await fetch(trimmed, { mode: 'cors' });
+      if (!response.ok) throw new Error('Direct logo fetch failed');
+    } catch (directErr) {
+      console.warn('Descarga directa del logo bloqueada por CORS, intentando proxy:', directErr);
+      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(trimmed)}`;
+      response = await fetch(proxyUrl);
+      if (!response.ok) return null;
+    }
     const blob = await response.blob();
 
     if (typeof document === 'undefined' || typeof Image === 'undefined') {
@@ -621,4 +629,319 @@ export async function generateAnnualBudgetSummaryPdf({
   }
 
   doc.save(`Resumen_Presupuesto_${summary.anio}.pdf`);
+}
+
+export interface YearComparisonPeriodMetrics {
+  asignado: number;
+  ejecutado: number;
+  disponible: number;
+  pctEjecucion: number;
+}
+
+export interface YearComparisonRow {
+  partida: BudgetSummaryPartidaInput;
+  nivel: 1 | 2 | 3;
+  padreId: string | null;
+  isLeaf: boolean;
+  hasChildren: boolean;
+  compare: YearComparisonPeriodMetrics;
+  base: YearComparisonPeriodMetrics;
+  varAsignadoUsd: number;
+  varAsignadoPct: number | null;
+  varEjecucionPp: number;
+}
+
+export interface MultiYearBudgetComparison {
+  compareYear: number;
+  baseYear: number;
+  corteMes: number; // 1..12 (12 = año completo)
+  periodoLabel: string;
+  rows: YearComparisonRow[];
+  granTotal: {
+    compare: YearComparisonPeriodMetrics;
+    base: YearComparisonPeriodMetrics;
+    varAsignadoUsd: number;
+    varAsignadoPct: number | null;
+    varEjecucionPp: number;
+  };
+}
+
+function summarizeRowUpToMonth(
+  row: AnnualBudgetMatrixRow | undefined,
+  corteMes: number,
+): YearComparisonPeriodMetrics {
+  if (!row) {
+    return { asignado: 0, ejecutado: 0, disponible: 0, pctEjecucion: 0 };
+  }
+  const hasMonthlyData = row.meses.some((m) => m.asignado > 0 || m.ejecutado > 0);
+  const asignado =
+    corteMes >= 12 || !hasMonthlyData
+      ? row.totalAsignado
+      : row.meses.slice(0, corteMes).reduce((s, m) => s + m.asignado, 0);
+  const ejecutado =
+    corteMes >= 12 || !hasMonthlyData
+      ? row.totalEjecutado
+      : row.meses.slice(0, corteMes).reduce((s, m) => s + m.ejecutado, 0);
+  const disponible = asignado - ejecutado;
+  const pctEjecucion = asignado > 0 ? (ejecutado / asignado) * 100 : ejecutado > 0 ? 100 : 0;
+  return { asignado, ejecutado, disponible, pctEjecucion };
+}
+
+export function buildMultiYearBudgetComparison(
+  partidas: BudgetSummaryPartidaInput[],
+  presupuestos: BudgetSummaryItemInput[],
+  compareYear: number,
+  baseYear: number,
+  corteMes: number = 12,
+): MultiYearBudgetComparison {
+  const safeCorte = Math.min(12, Math.max(1, Math.trunc(corteMes)));
+  const compareMatrix = buildAnnualBudgetMatrix(partidas, presupuestos, compareYear);
+  const baseMatrix = buildAnnualBudgetMatrix(partidas, presupuestos, baseYear);
+
+  const compareById = new Map(compareMatrix.rows.map((r) => [r.partida.id, r]));
+
+  const rows: YearComparisonRow[] = baseMatrix.rows.map((baseRow) => {
+    const compMetrics = summarizeRowUpToMonth(compareById.get(baseRow.partida.id), safeCorte);
+    const baseMetrics = summarizeRowUpToMonth(baseRow, safeCorte);
+    const varAsignadoUsd = baseMetrics.asignado - compMetrics.asignado;
+    const varAsignadoPct =
+      compMetrics.asignado > 0 ? (varAsignadoUsd / compMetrics.asignado) * 100 : null;
+    const varEjecucionPp = baseMetrics.pctEjecucion - compMetrics.pctEjecucion;
+
+    return {
+      partida: baseRow.partida,
+      nivel: baseRow.nivel,
+      padreId: baseRow.padreId,
+      isLeaf: baseRow.isLeaf,
+      hasChildren: baseRow.hasChildren,
+      compare: compMetrics,
+      base: baseMetrics,
+      varAsignadoUsd,
+      varAsignadoPct,
+      varEjecucionPp,
+    };
+  });
+
+  const leafRows = rows.filter((r) => r.isLeaf);
+  const compAsig = leafRows.reduce((s, r) => s + r.compare.asignado, 0);
+  const compEjec = leafRows.reduce((s, r) => s + r.compare.ejecutado, 0);
+  const baseAsig = leafRows.reduce((s, r) => s + r.base.asignado, 0);
+  const baseEjec = leafRows.reduce((s, r) => s + r.base.ejecutado, 0);
+
+  const compTotal: YearComparisonPeriodMetrics = {
+    asignado: compAsig,
+    ejecutado: compEjec,
+    disponible: compAsig - compEjec,
+    pctEjecucion: compAsig > 0 ? (compEjec / compAsig) * 100 : compEjec > 0 ? 100 : 0,
+  };
+  const baseTotal: YearComparisonPeriodMetrics = {
+    asignado: baseAsig,
+    ejecutado: baseEjec,
+    disponible: baseAsig - baseEjec,
+    pctEjecucion: baseAsig > 0 ? (baseEjec / baseAsig) * 100 : baseEjec > 0 ? 100 : 0,
+  };
+  const varAsignadoUsd = baseTotal.asignado - compTotal.asignado;
+  const varAsignadoPct =
+    compTotal.asignado > 0 ? (varAsignadoUsd / compTotal.asignado) * 100 : null;
+  const varEjecucionPp = baseTotal.pctEjecucion - compTotal.pctEjecucion;
+
+  const periodoLabel =
+    safeCorte === 12
+      ? 'Año completo (Ene–Dic)'
+      : `Acumulado Ene–${BUDGET_MONTH_LABELS[safeCorte - 1]}`;
+
+  return {
+    compareYear,
+    baseYear,
+    corteMes: safeCorte,
+    periodoLabel,
+    rows,
+    granTotal: {
+      compare: compTotal,
+      base: baseTotal,
+      varAsignadoUsd,
+      varAsignadoPct,
+      varEjecucionPp,
+    },
+  };
+}
+
+export interface GenerateYearComparisonPdfOptions {
+  organizationName: string;
+  comparison: MultiYearBudgetComparison;
+  generatedBy?: string | null;
+  logoUrl?: string | null;
+}
+
+export async function generateYearComparisonPdf({
+  organizationName,
+  comparison,
+  generatedBy,
+  logoUrl,
+}: GenerateYearComparisonPdfOptions): Promise<void> {
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'pt',
+    format: 'letter',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 28;
+  const generatedAt = new Date().toLocaleDateString('es-VE', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  const loadedLogo = logoUrl ? await loadLogoForPdf(logoUrl) : null;
+
+  doc.setFillColor(30, 41, 59);
+  doc.rect(0, 0, pageWidth, 62, 'F');
+
+  let textX = marginX;
+  if (loadedLogo) {
+    try {
+      const boxSize = 44;
+      const boxY = 9;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(marginX, boxY, boxSize, boxSize, 6, 6, 'F');
+      const pad = 4;
+      const maxDim = boxSize - pad * 2;
+      const ratio =
+        loadedLogo.width > 0 && loadedLogo.height > 0 ? loadedLogo.width / loadedLogo.height : 1;
+      const drawW = ratio >= 1 ? maxDim : maxDim * ratio;
+      const drawH = ratio >= 1 ? maxDim / ratio : maxDim;
+      doc.addImage(
+        loadedLogo.dataUrl,
+        loadedLogo.format,
+        marginX + (boxSize - drawW) / 2,
+        boxY + (boxSize - drawH) / 2,
+        drawW,
+        drawH,
+      );
+      textX = marginX + boxSize + 12;
+    } catch (imgErr) {
+      console.warn('No se pudo insertar el logo en el PDF comparativo:', imgErr);
+    }
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text(
+    `COMPARACIÓN PRESUPUESTARIA ${comparison.compareYear} vs ${comparison.baseYear}`,
+    textX,
+    26,
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(
+    `${organizationName} · ${comparison.periodoLabel} · Emitido el ${generatedAt}${generatedBy ? ` · Por: ${generatedBy}` : ''}`,
+    textX,
+    45,
+  );
+
+  const fmtPct = (v: number) => `${v.toFixed(1)}%`;
+  const fmtSignedPct = (v: number | null) =>
+    v === null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+  const fmtSignedPp = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} pp`;
+
+  const head = [
+    [
+      'Partida / Nivel',
+      `Asig. ${comparison.compareYear}`,
+      `Ejec. ${comparison.compareYear}`,
+      `% Ejec. ${comparison.compareYear}`,
+      `Asig. ${comparison.baseYear}`,
+      `Ejec. ${comparison.baseYear}`,
+      `% Ejec. ${comparison.baseYear}`,
+      'Var. Asig. ($)',
+      'Var. Asig. (%)',
+      'Δ % Ejec.',
+    ],
+  ];
+
+  const body = comparison.rows.map((row) => {
+    const indent = row.nivel === 1 ? '' : row.nivel === 2 ? '  ' : '    · ';
+    return [
+      `${indent}${row.partida.codigo} ${row.partida.nombre}`,
+      formatUsd(row.compare.asignado),
+      formatUsd(row.compare.ejecutado),
+      fmtPct(row.compare.pctEjecucion),
+      formatUsd(row.base.asignado),
+      formatUsd(row.base.ejecutado),
+      fmtPct(row.base.pctEjecucion),
+      `${row.varAsignadoUsd >= 0 ? '+' : ''}${formatUsd(row.varAsignadoUsd)}`,
+      fmtSignedPct(row.varAsignadoPct),
+      fmtSignedPp(row.varEjecucionPp),
+    ];
+  });
+
+  const gt = comparison.granTotal;
+  const foot = [
+    [
+      'TOTAL GENERAL',
+      formatUsd(gt.compare.asignado),
+      formatUsd(gt.compare.ejecutado),
+      fmtPct(gt.compare.pctEjecucion),
+      formatUsd(gt.base.asignado),
+      formatUsd(gt.base.ejecutado),
+      fmtPct(gt.base.pctEjecucion),
+      `${gt.varAsignadoUsd >= 0 ? '+' : ''}${formatUsd(gt.varAsignadoUsd)}`,
+      fmtSignedPct(gt.varAsignadoPct),
+      fmtSignedPp(gt.varEjecucionPp),
+    ],
+  ];
+
+  autoTable(doc, {
+    startY: 78,
+    margin: { left: marginX, right: marginX },
+    head,
+    body,
+    foot,
+    theme: 'grid',
+    styles: { fontSize: 7.5, cellPadding: 4, valign: 'middle', halign: 'right' },
+    headStyles: {
+      fillColor: [79, 70, 229],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      halign: 'center',
+    },
+    footStyles: {
+      fillColor: [30, 41, 59],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    columnStyles: { 0: { halign: 'left', cellWidth: 165 } },
+    didParseCell: (hookData) => {
+      if (hookData.section !== 'body') return;
+      const rowObj = comparison.rows[hookData.row.index];
+      if (!rowObj) return;
+      if (rowObj.nivel === 1) {
+        hookData.cell.styles.fillColor = [224, 231, 255];
+        hookData.cell.styles.textColor = [49, 46, 129];
+        hookData.cell.styles.fontStyle = 'bold';
+      } else if (rowObj.nivel === 2 && rowObj.hasChildren) {
+        hookData.cell.styles.fillColor = [241, 245, 249];
+        hookData.cell.styles.textColor = [15, 23, 42];
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+    },
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i += 1) {
+    doc.setPage(i);
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `MATEO Ekklesia · Comparación ${comparison.compareYear} vs ${comparison.baseYear} · Página ${i} de ${totalPages}`,
+      pageWidth / 2,
+      doc.internal.pageSize.getHeight() - 16,
+      { align: 'center' },
+    );
+  }
+
+  doc.save(`Comparacion_Presupuesto_${comparison.compareYear}_vs_${comparison.baseYear}.pdf`);
 }

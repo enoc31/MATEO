@@ -106,7 +106,7 @@ const modules: Record<
     ],
     component: lazy(() =>
       import('../../../features/budgets/EkklesiaBudgetsPage').then((m) => ({
-        default: m.EkklesiaBudgetsPageContent,
+        default: m.EkklesiaBudgetsPage,
       })),
     ),
   },

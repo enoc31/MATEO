@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Sliders,
   Table2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -34,7 +35,9 @@ import type {
 } from '../../services/ekklesiaV2Types';
 import {
   buildAnnualBudgetMatrix,
+  buildMultiYearBudgetComparison,
   generateAnnualBudgetSummaryPdf,
+  generateYearComparisonPdf,
   getPartidaHierarchyLabel,
   isImputableBudgetNode,
   TIPO_NIVEL1_LABELS,
@@ -47,7 +50,7 @@ import {
   rolesOrDefault,
 } from '../../utils/rolePermissions';
 
-type BudgetsTab = 'ejecucion' | 'resumen_anual' | 'partidas' | 'reglas' | 'ajustes';
+type BudgetsTab = 'ejecucion' | 'resumen_anual' | 'comparacion' | 'partidas' | 'reglas' | 'ajustes';
 type MatrixMetric = 'asignado' | 'ejecutado' | 'disponible';
 
 const MONTH_LABELS = [
@@ -83,7 +86,9 @@ function getSemaphoreColor(pct: number, alertThreshold: number): string {
   return '#059669';
 }
 
-export const EkklesiaBudgetsPage: React.FC = () => {
+export const EkklesiaBudgetsPage: React.FC<{
+  navigate?: (path: string | number) => void;
+}> = ({ navigate }) => {
   const { profile, activeOng } = useAuth();
 
   const actor: EkklesiaV2ActorContext = useMemo(
@@ -97,6 +102,7 @@ export const EkklesiaBudgetsPage: React.FC = () => {
 
   return (
     <EkklesiaBudgetsPageContent
+      navigate={navigate}
       actor={actor}
       organizationName={activeOng?.nombre ?? 'Organización Ekklesia'}
       organizationLogoUrl={activeOng?.logo_url ?? null}
@@ -134,9 +140,14 @@ export const EkklesiaBudgetsPageContent: React.FC<{
 
   const nowDate = new Date();
   const currentYear = nowDate.getFullYear();
-  const currentMonthKey = `${currentYear}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+  const yearOptions = useMemo(
+    () => Array.from({ length: 6 }, (_, i) => currentYear - 3 + i),
+    [currentYear],
+  );
   const [selectedYear, setSelectedYear] = useState(currentYear);
-  const [periodoFilter, setPeriodoFilter] = useState<string>(currentMonthKey);
+  const [compareYear, setCompareYear] = useState(currentYear - 1);
+  const [compareCorteMes, setCompareCorteMes] = useState<number>(12);
+  const [periodoFilter, setPeriodoFilter] = useState<string>('anual');
   const [searchTerm, setSearchTerm] = useState('');
   const [inlineAmounts, setInlineAmounts] = useState<Record<string, string>>({});
   const [matrixMetric, setMatrixMetric] = useState<MatrixMetric>('asignado');
@@ -460,6 +471,40 @@ export const EkklesiaBudgetsPageContent: React.FC<{
     () => buildAnnualBudgetMatrix(data?.partidas ?? [], data?.presupuestos ?? [], selectedYear),
     [data?.partidas, data?.presupuestos, selectedYear],
   );
+
+  const yearComparison = useMemo(
+    () =>
+      buildMultiYearBudgetComparison(
+        data?.partidas ?? [],
+        data?.presupuestos ?? [],
+        compareYear,
+        selectedYear,
+        compareCorteMes,
+      ),
+    [data?.partidas, data?.presupuestos, compareYear, selectedYear, compareCorteMes],
+  );
+
+  const handleExportComparisonPdf = async () => {
+    setBusy(true);
+    try {
+      await generateYearComparisonPdf({
+        organizationName,
+        comparison: yearComparison,
+        generatedBy,
+        logoUrl: organizationLogoUrl,
+      });
+      showMsg(
+        `PDF Comparacion_Presupuesto_${compareYear}_vs_${selectedYear}.pdf generado correctamente.`,
+      );
+    } catch (err) {
+      showMsg(
+        err instanceof Error ? err.message : 'No se pudo generar el PDF comparativo.',
+        'error',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleExportPdf = async () => {
     setBusy(true);
@@ -831,8 +876,9 @@ export const EkklesiaBudgetsPageContent: React.FC<{
         }}
       >
         {[
-          { id: 'ejecucion' as const, label: 'Montos Autorizados y Ejecución', icon: PieChart },
+          { id: 'ejecucion' as const, label: 'Presupuesto Anual y Ejecución', icon: PieChart },
           { id: 'resumen_anual' as const, label: 'Resumen Anual por Mes', icon: Table2 },
+          { id: 'comparacion' as const, label: 'Comparación entre Años', icon: TrendingUp },
           { id: 'partidas' as const, label: 'Partidas y Vínculo Contable', icon: Layers },
           { id: 'reglas' as const, label: 'Reglas y Sobregiro', icon: Sliders },
           ...(canViewAdjustments
@@ -958,7 +1004,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                       fontWeight: 600,
                     }}
                   >
-                    {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                    {yearOptions.map((yr) => (
                       <option key={yr} value={yr}>
                         Año {yr}
                       </option>
@@ -1451,7 +1497,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                       fontWeight: 700,
                     }}
                   >
-                    {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                    {yearOptions.map((yr) => (
                       <option key={yr} value={yr}>
                         Año {yr}
                       </option>
@@ -1770,6 +1816,510 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                           }}
                         >
                           {formatUsd(annualMatrix.granTotal.disponible)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: COMPARACIÓN ENTRE AÑOS */}
+          {tab === 'comparacion' && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  background: '#ffffff',
+                  padding: '0.85rem 1rem',
+                  borderRadius: 'var(--radius-lg)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <div
+                  style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}
+                >
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                    Año base:
+                    <select
+                      aria-label="Año anterior a comparar"
+                      value={compareYear}
+                      onChange={(e) => setCompareYear(Number(e.target.value))}
+                      style={{
+                        marginLeft: '0.35rem',
+                        padding: '0.4rem 0.6rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {yearOptions.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <span style={{ fontWeight: 700, color: '#64748b' }}>vs</span>
+
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                    Año comparado:
+                    <select
+                      aria-label="Año actual a comparar"
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      style={{
+                        marginLeft: '0.35rem',
+                        padding: '0.4rem 0.6rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {yearOptions.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+                    Período:
+                    <select
+                      aria-label="Corte del período comparativo"
+                      value={compareCorteMes}
+                      onChange={(e) => setCompareCorteMes(Number(e.target.value))}
+                      style={{
+                        marginLeft: '0.35rem',
+                        padding: '0.4rem 0.6rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <option value={12}>Año completo (Ene–Dic)</option>
+                      {MONTH_LABELS.slice(0, 11).map((m, idx) => (
+                        <option key={m} value={idx + 1}>
+                          Acumulado Ene–{m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy || yearComparison.rows.length === 0}
+                  onClick={() => void handleExportComparisonPdf()}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.48rem 0.9rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: 'none',
+                    background: '#4f46e5',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FileDown size={15} /> Descargar Comparación PDF
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gap: '0.85rem',
+                }}
+              >
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '0.95rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                    Asignado {compareYear} ({yearComparison.periodoLabel})
+                  </div>
+                  <div
+                    className="font-numeric"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      color: '#334155',
+                      marginTop: '0.2rem',
+                    }}
+                  >
+                    {formatUsd(yearComparison.granTotal.compare.asignado)}
+                  </div>
+                  <div className="font-numeric" style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    Ejecutado: {formatUsd(yearComparison.granTotal.compare.ejecutado)} (
+                    {yearComparison.granTotal.compare.pctEjecucion.toFixed(1)}%)
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '0.95rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                    Asignado {selectedYear} ({yearComparison.periodoLabel})
+                  </div>
+                  <div
+                    className="font-numeric"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      marginTop: '0.2rem',
+                    }}
+                  >
+                    {formatUsd(yearComparison.granTotal.base.asignado)}
+                  </div>
+                  <div className="font-numeric" style={{ fontSize: '0.78rem', color: '#4f46e5' }}>
+                    Ejecutado: {formatUsd(yearComparison.granTotal.base.ejecutado)} (
+                    {yearComparison.granTotal.base.pctEjecucion.toFixed(1)}%)
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '0.95rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                    Variación Monto Asignado
+                  </div>
+                  <div
+                    className="font-numeric"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      color: yearComparison.granTotal.varAsignadoUsd >= 0 ? '#047857' : '#dc2626',
+                      marginTop: '0.2rem',
+                    }}
+                  >
+                    {yearComparison.granTotal.varAsignadoUsd >= 0 ? '+' : ''}
+                    {formatUsd(yearComparison.granTotal.varAsignadoUsd)}
+                  </div>
+                  <div className="font-numeric" style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    {yearComparison.granTotal.varAsignadoPct === null
+                      ? 'Sin base en año anterior'
+                      : `${yearComparison.granTotal.varAsignadoPct >= 0 ? '+' : ''}${yearComparison.granTotal.varAsignadoPct.toFixed(1)}% vs ${compareYear}`}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '0.95rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
+                    Diferencia en % de Ejecución
+                  </div>
+                  <div
+                    className="font-numeric"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      color: '#4f46e5',
+                      marginTop: '0.2rem',
+                    }}
+                  >
+                    {yearComparison.granTotal.varEjecucionPp >= 0 ? '+' : ''}
+                    {yearComparison.granTotal.varEjecucionPp.toFixed(1)} pp
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    Puntos porcentuales ({selectedYear} vs {compareYear})
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  overflowX: 'auto',
+                }}
+              >
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                  <thead>
+                    <tr
+                      style={{
+                        borderBottom: '1px solid var(--border-color)',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <th style={{ padding: '0.6rem', textAlign: 'left', minWidth: '200px' }}>
+                        Partida / Nivel
+                      </th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>Asig. {compareYear}</th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>Ejec. {compareYear}</th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>
+                        % Ejec. {compareYear}
+                      </th>
+                      <th
+                        style={{
+                          padding: '0.6rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        Asig. {selectedYear}
+                      </th>
+                      <th
+                        style={{
+                          padding: '0.6rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        Ejec. {selectedYear}
+                      </th>
+                      <th
+                        style={{
+                          padding: '0.6rem',
+                          textAlign: 'right',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                        }}
+                      >
+                        % Ejec. {selectedYear}
+                      </th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>Var. Asig. ($)</th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>Var. Asig. (%)</th>
+                      <th style={{ padding: '0.6rem', textAlign: 'right' }}>Δ % Ejec.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {yearComparison.rows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={10}
+                          style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}
+                        >
+                          No hay partidas presupuestarias activas para comparar.
+                        </td>
+                      </tr>
+                    ) : (
+                      yearComparison.rows.map((row) => {
+                        if (isHiddenByCollapsedAncestor(row.partida)) return null;
+                        const isCollapsed = collapsedIds.has(row.partida.id);
+                        const rowBg =
+                          row.nivel === 1 ? '#eef2ff' : !row.isLeaf ? '#f8fafc' : '#ffffff';
+                        const indentPx = row.nivel === 1 ? 0 : row.nivel === 2 ? 16 : 34;
+
+                        return (
+                          <tr
+                            key={row.partida.id}
+                            style={{
+                              borderBottom: '1px solid #f1f5f9',
+                              background: rowBg,
+                              fontWeight: !row.isLeaf ? 700 : 500,
+                            }}
+                          >
+                            <td
+                              style={{
+                                padding: '0.55rem 0.6rem',
+                                paddingLeft: `${10 + indentPx}px`,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                {!row.isLeaf && (row.hasChildren || row.nivel === 1) && (
+                                  <button
+                                    type="button"
+                                    aria-label={
+                                      isCollapsed
+                                        ? `Expandir ${row.partida.nombre}`
+                                        : `Colapsar ${row.partida.nombre}`
+                                    }
+                                    onClick={() => toggleCollapse(row.partida.id)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: 0,
+                                      cursor: 'pointer',
+                                      color: '#475569',
+                                      display: 'inline-flex',
+                                    }}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight size={14} />
+                                    ) : (
+                                      <ChevronDown size={14} />
+                                    )}
+                                  </button>
+                                )}
+                                <span style={{ color: row.nivel === 1 ? '#312e81' : '#0f172a' }}>
+                                  {row.partida.codigo} — {row.partida.nombre}
+                                </span>
+                              </div>
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right' }}
+                            >
+                              {formatUsd(row.compare.asignado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right' }}
+                            >
+                              {formatUsd(row.compare.ejecutado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right' }}
+                            >
+                              {row.compare.pctEjecucion.toFixed(1)}%
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right', fontWeight: 700 }}
+                            >
+                              {formatUsd(row.base.asignado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right', color: '#4f46e5' }}
+                            >
+                              {formatUsd(row.base.ejecutado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.55rem',
+                                textAlign: 'right',
+                                fontWeight: 700,
+                                color: row.base.pctEjecucion > 100 ? '#dc2626' : '#0f172a',
+                              }}
+                            >
+                              {row.base.pctEjecucion.toFixed(1)}%
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.55rem',
+                                textAlign: 'right',
+                                color: row.varAsignadoUsd >= 0 ? '#047857' : '#dc2626',
+                              }}
+                            >
+                              {row.varAsignadoUsd >= 0 ? '+' : ''}
+                              {formatUsd(row.varAsignadoUsd)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right' }}
+                            >
+                              {row.varAsignadoPct === null
+                                ? '—'
+                                : `${row.varAsignadoPct >= 0 ? '+' : ''}${row.varAsignadoPct.toFixed(1)}%`}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{ padding: '0.55rem', textAlign: 'right', fontWeight: 700 }}
+                            >
+                              {row.varEjecucionPp >= 0 ? '+' : ''}
+                              {row.varEjecucionPp.toFixed(1)} pp
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {yearComparison.rows.length > 0 && (
+                    <tfoot>
+                      <tr
+                        style={{
+                          borderTop: '2px solid var(--border-color)',
+                          background: '#f1f5f9',
+                          fontWeight: 800,
+                        }}
+                      >
+                        <td style={{ padding: '0.65rem' }}>TOTAL GENERAL</td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {formatUsd(yearComparison.granTotal.compare.asignado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {formatUsd(yearComparison.granTotal.compare.ejecutado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {yearComparison.granTotal.compare.pctEjecucion.toFixed(1)}%
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {formatUsd(yearComparison.granTotal.base.asignado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right', color: '#4f46e5' }}
+                        >
+                          {formatUsd(yearComparison.granTotal.base.ejecutado)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {yearComparison.granTotal.base.pctEjecucion.toFixed(1)}%
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {yearComparison.granTotal.varAsignadoUsd >= 0 ? '+' : ''}
+                          {formatUsd(yearComparison.granTotal.varAsignadoUsd)}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {yearComparison.granTotal.varAsignadoPct === null
+                            ? '—'
+                            : `${yearComparison.granTotal.varAsignadoPct >= 0 ? '+' : ''}${yearComparison.granTotal.varAsignadoPct.toFixed(1)}%`}
+                        </td>
+                        <td
+                          className="font-numeric"
+                          style={{ padding: '0.6rem', textAlign: 'right' }}
+                        >
+                          {yearComparison.granTotal.varEjecucionPp >= 0 ? '+' : ''}
+                          {yearComparison.granTotal.varEjecucionPp.toFixed(1)} pp
                         </td>
                       </tr>
                     </tfoot>
