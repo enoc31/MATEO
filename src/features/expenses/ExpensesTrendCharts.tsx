@@ -268,7 +268,19 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     tickCount={4}
                     tickFormatter={(value) => compactMoney(value)}
                   />
-                  <YAxis type="category" dataKey="label" {...AXIS_STYLE} width={130} interval={0} />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    {...AXIS_STYLE}
+                    width={160}
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = String(v ?? '')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                      return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                    }}
+                  />
                   <Tooltip
                     formatter={(value, _name, item) => {
                       const percentage = item?.payload?.percentage;
@@ -314,7 +326,19 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     tickCount={4}
                     tickFormatter={(value) => compactMoney(value)}
                   />
-                  <YAxis type="category" dataKey="label" {...AXIS_STYLE} width={140} interval={0} />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    {...AXIS_STYLE}
+                    width={160}
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = String(v ?? '')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                      return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                    }}
+                  />
                   <Tooltip
                     formatter={(value, _name, item) => {
                       const percentage = item?.payload?.percentage;

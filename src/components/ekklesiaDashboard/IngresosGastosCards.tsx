@@ -160,19 +160,43 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
     [data.ingresos_por_categoria],
   );
 
-  const expensePartidaChartData = useMemo(
-    () =>
-      data.gastos_por_partida
-        .map((p) => ({
+  function truncateAxisLabel(text: string, maxLen = 22): string {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+  }
+
+  const expensePartidaChartData = useMemo(() => {
+    const withExpenses = data.gastos_por_partida
+      .filter((p) => Number(p.ejecutado_usd ?? 0) > 0)
+      .map((p) => {
+        const fullLabel = `${p.partida_codigo} ${p.partida_nombre}`.trim();
+        return {
           key: p.partida_id,
-          label: `${p.partida_codigo} ${p.partida_nombre}`.trim(),
-          totalUsd: p.ejecutado_usd,
+          label: fullLabel,
+          shortLabel: truncateAxisLabel(fullLabel, 22),
+          totalUsd: Number(p.ejecutado_usd ?? 0),
           percentage: Number(p.porcentaje_ejecucion.toFixed(1)),
           semaforo: p.estado_semaforo,
-        }))
-        .sort((a, b) => b.totalUsd - a.totalUsd),
-    [data.gastos_por_partida],
-  );
+        };
+      })
+      .sort((a, b) => b.totalUsd - a.totalUsd);
+
+    if (withExpenses.length <= 8) return withExpenses;
+    const top = withExpenses.slice(0, 7);
+    const rest = withExpenses.slice(7);
+    const restTotal = rest.reduce((s, r) => s + r.totalUsd, 0);
+    return [
+      ...top,
+      {
+        key: '__otras__',
+        label: `Otras partidas (${rest.length})`,
+        shortLabel: `Otras (${rest.length})`,
+        totalUsd: Number(restTotal.toFixed(2)),
+        percentage: 0,
+        semaforo: 'normal' as const,
+      },
+    ];
+  }, [data.gastos_por_partida]);
 
   return (
     <section aria-label="Indicadores de Ingresos y Gastos" style={{ display: 'grid', gap: '1rem' }}>
@@ -760,7 +784,12 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                 Ejecución presupuestaria del período clasificada por partida.
               </div>
             </div>
-            <div style={chartBoxStyle}>
+            <div
+              style={{
+                ...chartBoxStyle,
+                height: `${Math.max(220, expensePartidaChartData.length * 40 + 44)}px`,
+              }}
+            >
               {expensePartidaChartData.length === 0 ? (
                 <div style={emptyChartStyle}>
                   Sin gastos registrados por partida en este período.
@@ -781,19 +810,23 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                     />
                     <YAxis
                       type="category"
-                      dataKey="label"
+                      dataKey="shortLabel"
                       {...AXIS_STYLE}
-                      width={140}
+                      width={160}
                       interval={0}
                     />
                     <Tooltip
                       formatter={(value, _name, item) => {
                         const percentage = item?.payload?.percentage;
                         const suffix =
-                          typeof percentage === 'number' ? ` (${percentage}% del presupuesto)` : '';
+                          typeof percentage === 'number' && percentage > 0
+                            ? ` (${percentage}% del presupuesto)`
+                            : '';
                         return [`${money(value as number)}${suffix}`, 'Ejecutado'];
                       }}
-                      labelFormatter={(label) => String(label)}
+                      labelFormatter={(_label, payload) =>
+                        String(payload?.[0]?.payload?.label ?? _label)
+                      }
                     />
                     <Bar dataKey="totalUsd" radius={[0, 4, 4, 0]} barSize={18}>
                       {expensePartidaChartData.map((entry) => (
