@@ -57,7 +57,13 @@ export const IngresosGastosDashboardContent: React.FC<{
       ]);
       setData(res);
       setDonations(donList);
-      setExpenses(expList);
+      setExpenses(
+        expList.map((exp) => ({
+          fecha: exp.fecha_gasto,
+          monto_usd: exp.monto_usd,
+          monto: exp.monto,
+        })),
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo cargar el tablero financiero.');
     } finally {
