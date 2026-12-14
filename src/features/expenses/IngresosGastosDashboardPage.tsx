@@ -60,7 +60,6 @@ export const IngresosGastosDashboardContent: React.FC<{
       setExpenses(
         expList.map((exp) => ({
           fecha: exp.fecha_gasto,
-          monto_usd: exp.monto_usd,
           monto: exp.monto,
         })),
       );
