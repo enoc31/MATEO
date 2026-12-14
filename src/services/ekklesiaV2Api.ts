@@ -1327,7 +1327,6 @@ export const ekklesiaV2Api = {
       return created;
     }
 
-    const minNorm = (payload.ministerio_o_fondo ?? '').trim();
     const montoAsignado = roundV2Currency(payload.monto_asignado);
 
     const existingQuery = supabase
