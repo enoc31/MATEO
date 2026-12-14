@@ -1169,11 +1169,13 @@ export const ekklesiaV2Api = {
       return created;
     }
 
+    const rifValue = payload.rif_o_cedula?.trim() || null;
     const row = {
       ong_id: ongId,
       tipo: payload.tipo,
       nombre: payload.nombre.trim(),
-      rif_o_cedula: payload.rif_o_cedula ?? null,
+      rif_o_cedula: rifValue,
+      rif_cedula: rifValue,
       telefono: payload.telefono ?? null,
       email: payload.email ?? null,
       direccion: payload.direccion ?? null,
@@ -1234,14 +1236,33 @@ export const ekklesiaV2Api = {
       return created;
     }
 
+    let cuentaGastoId: string | undefined;
+    if (!payload.id) {
+      const { data: expenseAccount } = await supabase
+        .from('plan_cuentas_ekklesia')
+        .select('id')
+        .eq('ong_id', ongId)
+        .eq('tipo', 'gasto')
+        .order('codigo', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (expenseAccount?.id) {
+        cuentaGastoId = String(expenseAccount.id);
+      }
+    }
+
+    const isActive = payload.activa ?? true;
     const row = {
       ong_id: ongId,
       nombre: payload.nombre.trim(),
       partida_id: payload.partida_id,
+      partida_default_id: payload.partida_id,
+      ...(cuentaGastoId ? { cuenta_gasto_id: cuentaGastoId } : {}),
       codigo: payload.codigo ?? null,
       descripcion: payload.descripcion ?? null,
       requiere_autorizacion_especial: Boolean(payload.requiere_autorizacion_especial),
-      activa: payload.activa ?? true,
+      activa: isActive,
+      activo: isActive,
     };
     const query = payload.id
       ? supabase.from('tipos_gasto_ekklesia').update(row).eq('id', payload.id).eq('ong_id', ongId)
