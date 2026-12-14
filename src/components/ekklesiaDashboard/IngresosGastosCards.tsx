@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownCircle,
@@ -8,15 +8,93 @@ import {
   Gauge,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
 import { formatUsd, formatVes } from '../../utils/formatters';
+import { buildIncomeExpenseMonthlyTrend, type TrendDonationInput } from '../../utils/financeTrends';
 
 export interface IngresosGastosCardsProps {
   data: EkklesiaV2DashboardData;
   periodo: DashboardPeriodo;
   onPeriodoChange: (periodo: DashboardPeriodo) => void;
   onNavigate?: (path: string) => void;
+  donations?: readonly TrendDonationInput[];
+  expenses?: readonly TrendDonationInput[];
 }
+
+type RangeMonths = 6 | 12;
+
+const RANGE_OPTIONS: ReadonlyArray<{ value: RangeMonths; label: string }> = [
+  { value: 6, label: '6 meses' },
+  { value: 12, label: '12 meses' },
+];
+
+const CATEGORY_COLORS = [
+  'var(--primary)',
+  '#059669',
+  '#0ea5e9',
+  '#d97706',
+  '#7c3aed',
+  '#db2777',
+  '#64748b',
+];
+
+const AXIS_STYLE = { stroke: '#64748b', fontSize: 11, tickLine: false } as const;
+
+const chartCardStyle: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.75rem',
+  padding: '1.15rem',
+};
+
+const chartBoxStyle: React.CSSProperties = { width: '100%', height: '260px' };
+
+const breakdownGridStyle: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+  gap: '1rem',
+};
+
+const emptyChartStyle: React.CSSProperties = {
+  display: 'flex',
+  height: '100%',
+  minHeight: '180px',
+  alignItems: 'center',
+  justifyContent: 'center',
+  textAlign: 'center',
+  color: 'var(--neutral-dark)',
+  opacity: 0.65,
+  fontSize: '0.85rem',
+  padding: '0 1rem',
+};
+
+const money = (value: number | string): string => formatUsd(Number(value));
+
+const compactMoney = (value: number | string): string => {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '$0';
+  if (Math.abs(amount) >= 1000) {
+    const thousands = amount / 1000;
+    const text =
+      Math.abs(thousands % 1) < 0.05
+        ? String(Math.round(thousands))
+        : thousands.toFixed(1).replace('.', ',');
+    return `$${text}k`;
+  }
+  return `$${Math.round(amount)}`;
+};
 
 const PERIODO_OPTIONS: ReadonlyArray<{ value: DashboardPeriodo; label: string }> = [
   { value: 'mes_actual', label: 'Mes actual' },
@@ -50,9 +128,51 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
   periodo,
   onPeriodoChange,
   onNavigate,
+  donations = [],
+  expenses = [],
 }) => {
+  const [rangeMonths, setRangeMonths] = useState<RangeMonths>(6);
   const rate = data.tasa_bcv || 1;
   const sem = SEMAFORO_STYLES[data.ejecucion_global.semaforo];
+
+  const monthlySeries = useMemo(
+    () => buildIncomeExpenseMonthlyTrend(donations, expenses, { months: rangeMonths }),
+    [donations, expenses, rangeMonths],
+  );
+  const hasTrendData = donations.length > 0 || expenses.length > 0;
+  const trendIncomesTotal = useMemo(
+    () => monthlySeries.reduce((acc, p) => acc + p.ingresosUsd, 0),
+    [monthlySeries],
+  );
+  const trendExpensesTotal = useMemo(
+    () => monthlySeries.reduce((acc, p) => acc + p.gastosUsd, 0),
+    [monthlySeries],
+  );
+
+  const incomeCategoryChartData = useMemo(
+    () =>
+      data.ingresos_por_categoria.map((cat) => ({
+        key: cat.categoria,
+        label: cat.categoria,
+        totalUsd: cat.monto_usd,
+        percentage: cat.porcentaje,
+      })),
+    [data.ingresos_por_categoria],
+  );
+
+  const expensePartidaChartData = useMemo(
+    () =>
+      data.gastos_por_partida
+        .map((p) => ({
+          key: p.partida_id,
+          label: `${p.partida_codigo} ${p.partida_nombre}`.trim(),
+          totalUsd: p.ejecutado_usd,
+          percentage: Number(p.porcentaje_ejecucion.toFixed(1)),
+          semaforo: p.estado_semaforo,
+        }))
+        .sort((a, b) => b.totalUsd - a.totalUsd),
+    [data.gastos_por_partida],
+  );
 
   return (
     <section aria-label="Indicadores de Ingresos y Gastos" style={{ display: 'grid', gap: '1rem' }}>
@@ -436,6 +556,265 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
             </button>
           )}
         </article>
+      </div>
+
+      {/* Gráficos Recharts — mismo estilo que FinanceTrendCharts */}
+      <div style={{ display: 'grid', gap: '1rem' }} data-testid="ig-trend-charts">
+        {/* Tendencia mensual: Ingresos vs Gastos */}
+        <div className="card" style={chartCardStyle}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
+            <div>
+              <h4 className="card-title" style={{ margin: 0 }}>
+                Tendencia de ingresos vs gastos
+              </h4>
+              <div
+                style={{
+                  fontSize: '0.78rem',
+                  color: '#64748b',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginTop: '0.15rem',
+                }}
+              >
+                <span>
+                  Ingresos ({rangeMonths}m):{' '}
+                  <strong
+                    data-testid="ig-trend-incomes-total"
+                    className="font-numeric"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    {formatUsd(trendIncomesTotal)}
+                  </strong>
+                </span>
+                <span>
+                  Gastos ({rangeMonths}m):{' '}
+                  <strong
+                    data-testid="ig-trend-expenses-total"
+                    className="font-numeric"
+                    style={{ color: '#ef4444' }}
+                  >
+                    {formatUsd(trendExpensesTotal)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+            <div
+              role="group"
+              aria-label="Rango de la tendencia de ingresos y gastos"
+              style={{ display: 'flex', gap: '0.35rem' }}
+            >
+              {RANGE_OPTIONS.map((option) => {
+                const active = option.value === rangeMonths;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setRangeMonths(option.value)}
+                    aria-pressed={active}
+                    data-testid={`ig-trend-range-${option.value}`}
+                    style={{
+                      padding: '0.25rem 0.6rem',
+                      borderRadius: '999px',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: `1px solid ${active ? 'var(--primary)' : '#cbd5e1'}`,
+                      background: active ? 'var(--primary)' : 'transparent',
+                      color: active ? '#fff' : '#475569',
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={chartBoxStyle}>
+            {!hasTrendData ? (
+              <div style={emptyChartStyle}>
+                Aún no hay movimientos de ingresos o gastos registrados para graficar.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={monthlySeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="igIngresosFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="igGastosFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#ef4444" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#ef4444" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis dataKey="label" {...AXIS_STYLE} />
+                  <YAxis
+                    {...AXIS_STYLE}
+                    width={52}
+                    tickCount={4}
+                    tickFormatter={(value) => compactMoney(value)}
+                  />
+                  <Tooltip
+                    formatter={(value, name) => [
+                      money(value as number),
+                      name === 'ingresosUsd' ? 'Ingresos' : 'Gastos',
+                    ]}
+                    labelFormatter={(label) => `Mes: ${label}`}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="ingresosUsd"
+                    name="ingresosUsd"
+                    stroke="var(--primary)"
+                    strokeWidth={2}
+                    fill="url(#igIngresosFill)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="gastosUsd"
+                    name="gastosUsd"
+                    stroke="#ef4444"
+                    strokeWidth={2}
+                    fill="url(#igGastosFill)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Desgloses horizontales: Ingresos por categoría y Gastos por partida */}
+        <div style={breakdownGridStyle}>
+          <div className="card" style={chartCardStyle}>
+            <div>
+              <h4 className="card-title" style={{ margin: 0 }}>
+                Ingresos por categoría
+              </h4>
+              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                Diezmos, ofrendas y demás categorías sobre el total del período.
+              </div>
+            </div>
+            <div style={chartBoxStyle}>
+              {incomeCategoryChartData.length === 0 ? (
+                <div style={emptyChartStyle}>Sin datos de categorías en este período.</div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={incomeCategoryChartData}
+                    layout="vertical"
+                    margin={{ top: 5, right: 20, left: 5, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      {...AXIS_STYLE}
+                      tickCount={4}
+                      tickFormatter={(value) => compactMoney(value)}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="label"
+                      {...AXIS_STYLE}
+                      width={110}
+                      interval={0}
+                    />
+                    <Tooltip
+                      formatter={(value, _name, item) => {
+                        const percentage = item?.payload?.percentage;
+                        const suffix = typeof percentage === 'number' ? ` (${percentage}%)` : '';
+                        return [`${money(value as number)}${suffix}`, 'Ingresos'];
+                      }}
+                      labelFormatter={(label) => String(label)}
+                    />
+                    <Bar dataKey="totalUsd" radius={[0, 4, 4, 0]} barSize={18}>
+                      {incomeCategoryChartData.map((entry, index) => (
+                        <Cell
+                          key={entry.key}
+                          fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="card" style={chartCardStyle}>
+            <div>
+              <h4 className="card-title" style={{ margin: 0 }}>
+                Gastos por partida
+              </h4>
+              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                Ejecución presupuestaria del período clasificada por partida.
+              </div>
+            </div>
+            <div style={chartBoxStyle}>
+              {expensePartidaChartData.length === 0 ? (
+                <div style={emptyChartStyle}>
+                  Sin gastos registrados por partida en este período.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={expensePartidaChartData}
+                    layout="vertical"
+                    margin={{ top: 5, right: 20, left: 5, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      {...AXIS_STYLE}
+                      tickCount={4}
+                      tickFormatter={(value) => compactMoney(value)}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="label"
+                      {...AXIS_STYLE}
+                      width={140}
+                      interval={0}
+                    />
+                    <Tooltip
+                      formatter={(value, _name, item) => {
+                        const percentage = item?.payload?.percentage;
+                        const suffix =
+                          typeof percentage === 'number' ? ` (${percentage}% del presupuesto)` : '';
+                        return [`${money(value as number)}${suffix}`, 'Ejecutado'];
+                      }}
+                      labelFormatter={(label) => String(label)}
+                    />
+                    <Bar dataKey="totalUsd" radius={[0, 4, 4, 0]} barSize={18}>
+                      {expensePartidaChartData.map((entry) => (
+                        <Cell
+                          key={entry.key}
+                          fill={
+                            entry.semaforo === 'sobregiro'
+                              ? '#ef4444'
+                              : entry.semaforo === 'alerta'
+                                ? '#d97706'
+                                : '#059669'
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

@@ -29,6 +29,7 @@ import {
   rolesOrDefault,
 } from '../../utils/rolePermissions';
 import { formatDateForFrontEnd, formatUsd } from '../../utils/formatters';
+import { ExpensesTrendCharts } from './ExpensesTrendCharts';
 
 type HubTab = 'gastos_op' | 'solicitudes' | 'pendientes_firma';
 
@@ -536,6 +537,8 @@ export const ExpensesHubContent: React.FC<{
           <PenTool size={16} /> Pendientes de firma ({opsPendientesFirma.length})
         </button>
       </div>
+
+      {tab === 'gastos_op' && overview && <ExpensesTrendCharts overview={overview} />}
 
       <div
         style={{
