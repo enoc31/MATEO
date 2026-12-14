@@ -1327,22 +1327,48 @@ export const ekklesiaV2Api = {
       return created;
     }
 
-    const { data, error } = await supabase
-      .from('presupuestos_partidas_v2')
-      .upsert(
-        {
+    const minNorm = (payload.ministerio_o_fondo ?? '').trim();
+    const montoAsignado = roundV2Currency(payload.monto_asignado);
+
+    const existingQuery = supabase
+      .from('presupuestos_ekklesia')
+      .select('id, monto_comprometido, monto_ejecutado')
+      .eq('ong_id', ongId)
+      .eq('partida_id', payload.partida_id)
+      .eq('tipo_periodo', payload.tipo_periodo)
+      .eq('periodo', payload.periodo)
+      .eq('ministerio_o_fondo', minNorm)
+      .maybeSingle();
+
+    const { data: existingRow } = await existingQuery;
+    const mutation = existingRow?.id
+      ? supabase
+          .from('presupuestos_ekklesia')
+          .update({ monto_asignado: montoAsignado })
+          .eq('id', existingRow.id)
+          .eq('ong_id', ongId)
+      : supabase.from('presupuestos_ekklesia').insert({
           ong_id: ongId,
           partida_id: payload.partida_id,
           tipo_periodo: payload.tipo_periodo,
           periodo: payload.periodo,
-          monto_asignado: roundV2Currency(payload.monto_asignado),
-        },
-        { onConflict: 'ong_id,partida_id,tipo_periodo,periodo' },
-      )
-      .select('*')
-      .single();
+          ministerio_o_fondo: minNorm,
+          monto_asignado: montoAsignado,
+        });
+
+    const { data, error } = await mutation.select('*').single();
     if (error || !data) throw new Error(error?.message || 'No se pudo actualizar el presupuesto.');
-    return data as PresupuestoPartidaV2;
+    const saved = data as Record<string, unknown>;
+    const asignado = Number(saved.monto_asignado ?? montoAsignado);
+    const comprometido = Number(saved.monto_comprometido ?? 0);
+    const ejecutado = Number(saved.monto_ejecutado ?? 0);
+    return {
+      ...(saved as unknown as PresupuestoPartidaV2),
+      monto_asignado: asignado,
+      monto_comprometido: comprometido,
+      monto_ejecutado: ejecutado,
+      saldo_disponible: roundV2Currency(asignado - comprometido - ejecutado),
+    };
   },
 
   async savePresupuestoPartida(
@@ -1383,8 +1409,8 @@ export const ekklesiaV2Api = {
       .upsert(
         {
           ong_id: ongId,
-          combinacion_firmantes: payload.combinacion_firmantes,
-          modo_segunda_firma: payload.modo_segunda_firma,
+          par_perfiles: payload.combinacion_firmantes,
+          modo: payload.modo_segunda_firma,
           monto_minimo_usd: roundV2Currency(payload.monto_minimo_usd),
           activa: payload.activa,
         },
@@ -1395,7 +1421,23 @@ export const ekklesiaV2Api = {
     if (error || !data) {
       throw new Error(error?.message || 'No se pudo guardar la política de firmas.');
     }
-    return data as PoliticaFirmasEkklesia;
+    const saved = data as {
+      ong_id: string;
+      par_perfiles: PoliticaFirmasEkklesia['combinacion_firmantes'];
+      modo: PoliticaFirmasEkklesia['modo_segunda_firma'];
+      monto_minimo_usd: number;
+      activa: boolean;
+      updated_at?: string;
+    };
+    return {
+      id: saved.ong_id,
+      ong_id: saved.ong_id,
+      combinacion_firmantes: saved.par_perfiles,
+      modo_segunda_firma: saved.modo,
+      monto_minimo_usd: Number(saved.monto_minimo_usd ?? 0),
+      activa: Boolean(saved.activa),
+      updated_at: saved.updated_at,
+    };
   },
 
   async getDashboardData(
@@ -2259,23 +2301,24 @@ export const ekklesiaV2Api = {
     if (!supabaseConfig.isSimulationMode && ongId) {
       const [movRes, arqRes] = await Promise.all([
         supabase
-          .from('movimientos_bancarios')
-          .select('monto_usd, monto')
+          .from('transacciones_bancarias')
+          .select('monto')
           .eq('ong_id', ongId)
           .eq('estado', 'pendiente'),
         supabase
-          .from('arqueos_caja')
+          .from('donaciones')
           .select('fecha')
           .eq('ong_id', ongId)
+          .eq('medio_pago', 'efectivo')
           .order('fecha', { ascending: false })
           .limit(1)
           .maybeSingle(),
       ]);
       if (!movRes.error && movRes.data) {
-        const rows = movRes.data as Array<{ monto_usd?: number | null; monto?: number | null }>;
+        const rows = movRes.data as Array<{ monto?: number | null }>;
         movSinConciliarCant = rows.length;
         movSinConciliarUsd = roundV2Currency(
-          rows.reduce((acc, r) => acc + Math.abs(Number(r.monto_usd ?? r.monto ?? 0)), 0),
+          rows.reduce((acc, r) => acc + Math.abs(Number(r.monto ?? 0)), 0),
         );
       }
       if (!arqRes.error) {

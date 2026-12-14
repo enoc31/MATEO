@@ -57,8 +57,8 @@ export async function GET(request: Request): Promise<Response> {
       .order('created_at', { ascending: false }),
     supabase
       .from('tasas_bcv')
-      .select('tasa_ves')
-      .order('fecha_vigencia', { ascending: false })
+      .select('tasa')
+      .order('fecha', { ascending: false })
       .limit(1)
       .maybeSingle(),
   ]);
@@ -208,6 +208,6 @@ export async function GET(request: Request): Promise<Response> {
     firmas: firmasRes.data ?? [],
     pagos: pagosRes.data ?? [],
     anticipos: anticiposRes.data ?? [],
-    tasa_bcv_actual: Number((tasaRes.data as { tasa_ves?: number } | null)?.tasa_ves ?? 52.5),
+    tasa_bcv_actual: Number((tasaRes.data as { tasa?: number } | null)?.tasa ?? 52.5),
   });
 }
