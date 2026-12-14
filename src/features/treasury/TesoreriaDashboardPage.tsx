@@ -108,73 +108,33 @@ export const TesoreriaDashboardContent: React.FC<{
   }
 
   return (
-    <div style={{ display: 'grid', gap: '1.25rem', maxWidth: '1240px', margin: '0 auto' }}>
-      <header
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a' }}>Tablero de Tesorería</h1>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: '#64748b' }}>
-            Saldos por cuenta, pagos pendientes, anticipos, conciliación y flujo de caja.
-          </p>
+    <div className="td-page">
+      <header className="td-header">
+        <div className="td-header-copy">
+          <h1 className="td-title">Tablero de tesorería</h1>
+          <p className="td-subtitle">Flujo de caja, saldos y operaciones que requieren atención.</p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="td-header-actions">
           <button
             type="button"
+            className="td-action-primary"
             onClick={() => navigate('/app/pagos-pendientes')}
-            style={{
-              padding: '0.5rem 0.9rem',
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              background: 'var(--primary)',
-              color: '#ffffff',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             Pagos pendientes
           </button>
           <button
             type="button"
+            className="td-action-outline"
             onClick={() => navigate('/app/anticipos')}
-            style={{
-              padding: '0.5rem 0.9rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              background: '#ffffff',
-              color: '#0f172a',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             Anticipos
           </button>
           <button
             type="button"
+            className="td-action-outline"
             onClick={() => void load()}
             disabled={loading}
             aria-label="Actualizar tablero"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.5rem 0.8rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              background: '#ffffff',
-              color: '#334155',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             <RefreshCw size={15} />
             Actualizar
