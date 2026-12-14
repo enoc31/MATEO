@@ -21,7 +21,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
-import { formatUsd, formatVes } from '../../utils/formatters';
+import { formatBudgetDisplayName, formatUsd, formatVes } from '../../utils/formatters';
 import { buildIncomeExpenseMonthlyTrend, type TrendDonationInput } from '../../utils/financeTrends';
 
 export interface IngresosGastosCardsProps {
@@ -160,19 +160,44 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
     [data.ingresos_por_categoria],
   );
 
-  const expensePartidaChartData = useMemo(
-    () =>
-      data.gastos_por_partida
-        .map((p) => ({
+  function truncateAxisLabel(text: string, maxLen = 22): string {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+  }
+
+  const expensePartidaChartData = useMemo(() => {
+    const withExpenses = data.gastos_por_partida
+      .filter((p) => Number(p.ejecutado_usd ?? 0) > 0)
+      .map((p) => {
+        const displayName = formatBudgetDisplayName(p.partida_nombre);
+        const fullLabel = `${p.partida_codigo} · ${displayName}`.trim();
+        return {
           key: p.partida_id,
-          label: `${p.partida_codigo} ${p.partida_nombre}`.trim(),
-          totalUsd: p.ejecutado_usd,
+          label: fullLabel,
+          shortLabel: truncateAxisLabel(displayName || fullLabel, 24),
+          totalUsd: Number(p.ejecutado_usd ?? 0),
           percentage: Number(p.porcentaje_ejecucion.toFixed(1)),
           semaforo: p.estado_semaforo,
-        }))
-        .sort((a, b) => b.totalUsd - a.totalUsd),
-    [data.gastos_por_partida],
-  );
+        };
+      })
+      .sort((a, b) => b.totalUsd - a.totalUsd);
+
+    if (withExpenses.length <= 8) return withExpenses;
+    const top = withExpenses.slice(0, 7);
+    const rest = withExpenses.slice(7);
+    const restTotal = rest.reduce((s, r) => s + r.totalUsd, 0);
+    return [
+      ...top,
+      {
+        key: '__otras__',
+        label: `Otras partidas (${rest.length})`,
+        shortLabel: `Otras (${rest.length})`,
+        totalUsd: Number(restTotal.toFixed(2)),
+        percentage: 0,
+        semaforo: 'normal' as const,
+      },
+    ];
+  }, [data.gastos_por_partida]);
 
   return (
     <section aria-label="Indicadores de Ingresos y Gastos" style={{ display: 'grid', gap: '1rem' }}>
@@ -443,15 +468,52 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
             </div>
             <ArrowDownCircle size={22} color="var(--danger)" />
           </div>
-          <ul style={{ listStyle: 'none', display: 'grid', gap: '0.35rem', fontSize: '0.83rem' }}>
-            {data.gastos_por_partida.slice(0, 5).map((g) => (
-              <li key={g.partida_id} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#334155' }}>{g.partida_nombre}</span>
-                <span className="font-numeric" style={{ fontWeight: 600 }}>
-                  {formatUsd(g.ejecutado_usd)}
-                </span>
-              </li>
-            ))}
+          <ul style={{ listStyle: 'none', display: 'grid', gap: '0.4rem', fontSize: '0.83rem' }}>
+            {(() => {
+              const executed = data.gastos_por_partida
+                .filter((g) => Number(g.ejecutado_usd ?? 0) > 0)
+                .sort((a, b) => Number(b.ejecutado_usd ?? 0) - Number(a.ejecutado_usd ?? 0));
+              if (executed.length === 0) {
+                return (
+                  <li style={{ color: '#64748b', fontSize: '0.8rem' }}>
+                    Sin gastos ejecutados en este período.
+                  </li>
+                );
+              }
+              return executed.slice(0, 5).map((g) => {
+                const displayName = formatBudgetDisplayName(g.partida_nombre);
+                return (
+                  <li
+                    key={g.partida_id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <span
+                      title={`${g.partida_codigo} — ${displayName}`}
+                      style={{
+                        color: '#334155',
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {displayName}
+                    </span>
+                    <span
+                      className="font-numeric"
+                      style={{ fontWeight: 600, flexShrink: 0, color: '#0f172a' }}
+                    >
+                      {formatUsd(g.ejecutado_usd)}
+                    </span>
+                  </li>
+                );
+              });
+            })()}
           </ul>
         </article>
 
@@ -760,7 +822,12 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                 Ejecución presupuestaria del período clasificada por partida.
               </div>
             </div>
-            <div style={chartBoxStyle}>
+            <div
+              style={{
+                ...chartBoxStyle,
+                height: `${Math.max(220, expensePartidaChartData.length * 40 + 44)}px`,
+              }}
+            >
               {expensePartidaChartData.length === 0 ? (
                 <div style={emptyChartStyle}>
                   Sin gastos registrados por partida en este período.
@@ -781,19 +848,23 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                     />
                     <YAxis
                       type="category"
-                      dataKey="label"
+                      dataKey="shortLabel"
                       {...AXIS_STYLE}
-                      width={140}
+                      width={160}
                       interval={0}
                     />
                     <Tooltip
                       formatter={(value, _name, item) => {
                         const percentage = item?.payload?.percentage;
                         const suffix =
-                          typeof percentage === 'number' ? ` (${percentage}% del presupuesto)` : '';
+                          typeof percentage === 'number' && percentage > 0
+                            ? ` (${percentage}% del presupuesto)`
+                            : '';
                         return [`${money(value as number)}${suffix}`, 'Ejecutado'];
                       }}
-                      labelFormatter={(label) => String(label)}
+                      labelFormatter={(_label, payload) =>
+                        String(payload?.[0]?.payload?.label ?? _label)
+                      }
                     />
                     <Bar dataKey="totalUsd" radius={[0, 4, 4, 0]} barSize={18}>
                       {expensePartidaChartData.map((entry) => (

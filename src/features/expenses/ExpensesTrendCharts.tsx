@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { EkklesiaV2Overview } from '../../services/ekklesiaV2Types';
-import { formatUsd } from '../../utils/formatters';
+import { formatBudgetDisplayName, formatUsd } from '../../utils/formatters';
 import { buildMonthlyTrend, sumTrendTotal } from '../../utils/financeTrends';
 
 export interface ExpensesTrendChartsProps {
@@ -268,7 +268,17 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     tickCount={4}
                     tickFormatter={(value) => compactMoney(value)}
                   />
-                  <YAxis type="category" dataKey="label" {...AXIS_STYLE} width={130} interval={0} />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    {...AXIS_STYLE}
+                    width={160}
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = formatBudgetDisplayName(String(v ?? ''));
+                      return s.length > 24 ? `${s.slice(0, 23)}…` : s;
+                    }}
+                  />
                   <Tooltip
                     formatter={(value, _name, item) => {
                       const percentage = item?.payload?.percentage;
@@ -314,7 +324,17 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     tickCount={4}
                     tickFormatter={(value) => compactMoney(value)}
                   />
-                  <YAxis type="category" dataKey="label" {...AXIS_STYLE} width={140} interval={0} />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    {...AXIS_STYLE}
+                    width={160}
+                    interval={0}
+                    tickFormatter={(v) => {
+                      const s = formatBudgetDisplayName(String(v ?? ''));
+                      return s.length > 24 ? `${s.slice(0, 23)}…` : s;
+                    }}
+                  />
                   <Tooltip
                     formatter={(value, _name, item) => {
                       const percentage = item?.payload?.percentage;
