@@ -170,13 +170,83 @@ export interface GenerateAnnualBudgetPdfOptions {
   organizationName: string;
   summary: AnnualBudgetMatrixSummary;
   generatedBy?: string | null;
+  logoUrl?: string | null;
 }
 
-export function generateAnnualBudgetSummaryPdf({
+interface LoadedLogo {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+  width: number;
+  height: number;
+}
+
+async function loadLogoForPdf(url: string): Promise<LoadedLogo | null> {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('data:image/')) {
+    const format: 'PNG' | 'JPEG' = trimmed.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    return { dataUrl: trimmed, format, width: 1, height: 1 };
+  }
+
+  try {
+    const response = await fetch(trimmed, { mode: 'cors' });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+
+    if (typeof document === 'undefined' || typeof Image === 'undefined') {
+      return null;
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    return await new Promise<LoadedLogo | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width || 120;
+          canvas.height = img.naturalHeight || img.height || 120;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+          } else {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+            resolve({
+              dataUrl: canvas.toDataURL('image/png'),
+              format: 'PNG',
+              width: canvas.width,
+              height: canvas.height,
+            });
+          }
+        } catch (canvasErr) {
+          console.warn('No se pudo convertir el logo a imagen para el PDF:', canvasErr);
+          resolve(null);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      img.onerror = () => {
+        console.warn('No se pudo decodificar el logo de la organización para el PDF.');
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      img.src = objectUrl;
+    });
+  } catch (err) {
+    console.warn('No se pudo descargar el logo de la organización para el PDF:', err);
+    return null;
+  }
+}
+
+export async function generateAnnualBudgetSummaryPdf({
   organizationName,
   summary,
   generatedBy,
-}: GenerateAnnualBudgetPdfOptions): void {
+  logoUrl,
+}: GenerateAnnualBudgetPdfOptions): Promise<void> {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'pt',
@@ -191,19 +261,45 @@ export function generateAnnualBudgetSummaryPdf({
     day: 'numeric',
   });
 
+  const loadedLogo = logoUrl ? await loadLogoForPdf(logoUrl) : null;
+
   // Header band
   doc.setFillColor(30, 41, 59);
   doc.rect(0, 0, pageWidth, 62, 'F');
+
+  let textX = marginX;
+  if (loadedLogo) {
+    try {
+      const boxSize = 44;
+      const boxY = 9;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(marginX, boxY, boxSize, boxSize, 6, 6, 'F');
+
+      const pad = 4;
+      const maxDim = boxSize - pad * 2;
+      const ratio =
+        loadedLogo.width > 0 && loadedLogo.height > 0 ? loadedLogo.width / loadedLogo.height : 1;
+      const drawW = ratio >= 1 ? maxDim : maxDim * ratio;
+      const drawH = ratio >= 1 ? maxDim / ratio : maxDim;
+      const offsetX = marginX + (boxSize - drawW) / 2;
+      const offsetY = boxY + (boxSize - drawH) / 2;
+      doc.addImage(loadedLogo.dataUrl, loadedLogo.format, offsetX, offsetY, drawW, drawH);
+      textX = marginX + boxSize + 12;
+    } catch (imgErr) {
+      console.warn('No se pudo insertar el logo en el PDF:', imgErr);
+    }
+  }
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text(`RESUMEN PRESUPUESTARIO ANUAL — ${summary.anio}`, marginX, 26);
+  doc.text(`RESUMEN PRESUPUESTARIO ANUAL — ${summary.anio}`, textX, 26);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.text(
     `${organizationName} · Emitido el ${generatedAt}${generatedBy ? ` · Por: ${generatedBy}` : ''}`,
-    marginX,
+    textX,
     45,
   );
 
