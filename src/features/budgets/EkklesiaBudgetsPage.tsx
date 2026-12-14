@@ -86,7 +86,9 @@ function getSemaphoreColor(pct: number, alertThreshold: number): string {
   return '#059669';
 }
 
-export const EkklesiaBudgetsPage: React.FC = () => {
+export const EkklesiaBudgetsPage: React.FC<{
+  navigate?: (path: string | number) => void;
+}> = ({ navigate }) => {
   const { profile, activeOng } = useAuth();
 
   const actor: EkklesiaV2ActorContext = useMemo(
@@ -100,6 +102,7 @@ export const EkklesiaBudgetsPage: React.FC = () => {
 
   return (
     <EkklesiaBudgetsPageContent
+      navigate={navigate}
       actor={actor}
       organizationName={activeOng?.nombre ?? 'Organización Ekklesia'}
       organizationLogoUrl={activeOng?.logo_url ?? null}

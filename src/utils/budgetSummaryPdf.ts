@@ -377,8 +377,16 @@ async function loadLogoForPdf(url: string): Promise<LoadedLogo | null> {
   }
 
   try {
-    const response = await fetch(trimmed, { mode: 'cors' });
-    if (!response.ok) return null;
+    let response: Response;
+    try {
+      response = await fetch(trimmed, { mode: 'cors' });
+      if (!response.ok) throw new Error('Direct logo fetch failed');
+    } catch (directErr) {
+      console.warn('Descarga directa del logo bloqueada por CORS, intentando proxy:', directErr);
+      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(trimmed)}`;
+      response = await fetch(proxyUrl);
+      if (!response.ok) return null;
+    }
     const blob = await response.blob();
 
     if (typeof document === 'undefined' || typeof Image === 'undefined') {
