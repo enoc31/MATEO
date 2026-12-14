@@ -91,6 +91,7 @@ export const EkklesiaBudgetsPage: React.FC = () => {
     <EkklesiaBudgetsPageContent
       actor={actor}
       organizationName={activeOng?.nombre ?? 'Organización Ekklesia'}
+      organizationLogoUrl={activeOng?.logo_url ?? null}
       generatedBy={profile?.nombre_completo || profile?.email || null}
     />
   );
@@ -100,8 +101,15 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   navigate?: (path: string | number) => void;
   actor?: EkklesiaV2ActorContext;
   organizationName?: string;
+  organizationLogoUrl?: string | null;
   generatedBy?: string | null;
-}> = ({ navigate, actor, organizationName = 'Organización Ekklesia', generatedBy = null }) => {
+}> = ({
+  navigate,
+  actor,
+  organizationName = 'Organización Ekklesia',
+  organizationLogoUrl = null,
+  generatedBy = null,
+}) => {
   const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
 
@@ -316,12 +324,14 @@ export const EkklesiaBudgetsPageContent: React.FC<{
     [data?.partidas, data?.presupuestos, selectedYear],
   );
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
+    setBusy(true);
     try {
-      generateAnnualBudgetSummaryPdf({
+      await generateAnnualBudgetSummaryPdf({
         organizationName,
         summary: annualMatrix,
         generatedBy,
+        logoUrl: organizationLogoUrl,
       });
       showMsg(`PDF Resumen_Presupuesto_${selectedYear}.pdf generado correctamente.`);
     } catch (err) {
@@ -329,6 +339,8 @@ export const EkklesiaBudgetsPageContent: React.FC<{
         err instanceof Error ? err.message : 'No se pudo generar el PDF del presupuesto.',
         'error',
       );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -583,7 +595,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
           </button>
           <button
             type="button"
-            onClick={handleExportPdf}
+            onClick={() => void handleExportPdf()}
             disabled={loading || annualMatrix.rows.length === 0}
             style={{
               display: 'inline-flex',
@@ -1239,7 +1251,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
 
                 <button
                   type="button"
-                  onClick={handleExportPdf}
+                  onClick={() => void handleExportPdf()}
                   disabled={annualMatrix.rows.length === 0}
                   style={{
                     display: 'inline-flex',

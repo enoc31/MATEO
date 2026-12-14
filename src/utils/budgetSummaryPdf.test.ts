@@ -7,6 +7,7 @@ import {
 } from './budgetSummaryPdf';
 
 const mockSave = vi.fn();
+const mockAddImage = vi.fn();
 vi.mock('jspdf', () => ({
   default: vi.fn().mockImplementation(function MockJsPdf() {
     return {
@@ -19,6 +20,7 @@ vi.mock('jspdf', () => ({
       setFont: vi.fn(),
       setFontSize: vi.fn(),
       text: vi.fn(),
+      addImage: mockAddImage,
       getNumberOfPages: () => 1,
       setPage: vi.fn(),
       save: mockSave,
@@ -88,13 +90,17 @@ describe('budgetSummaryPdf', () => {
     expect(summary.granTotal.disponible).toBe(340);
   });
 
-  it('generates and saves the landscape PDF summary file', () => {
+  it('generates and saves the landscape PDF summary file with organization logo', async () => {
+    mockSave.mockClear();
+    mockAddImage.mockClear();
     const summary = buildAnnualBudgetMatrix(partidas, presupuestos, 2026);
-    generateAnnualBudgetSummaryPdf({
+    await generateAnnualBudgetSummaryPdf({
       organizationName: 'Iglesia Central',
       summary,
       generatedBy: 'Tesorero',
+      logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk',
     });
+    expect(mockAddImage).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledWith('Resumen_Presupuesto_2026.pdf');
   });
 });
