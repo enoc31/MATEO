@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IngresosGastosCards } from '../../components/ekklesiaDashboard/IngresosGastosCards';
-import { api, type Donation, type Expense } from '../../services/api';
+import { api, type Donation } from '../../services/api';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import type { TrendDonationInput } from '../../utils/financeTrends';
 import {
   EKKLESIA_FINANCE_VIEW_ROLES,
   isMinistryLeaderOnly,
@@ -40,7 +41,7 @@ export const IngresosGastosDashboardContent: React.FC<{
   const [periodo, setPeriodo] = useState<DashboardPeriodo>('mes_actual');
   const [data, setData] = useState<EkklesiaV2DashboardData | null>(null);
   const [donations, setDonations] = useState<Donation[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expenses, setExpenses] = useState<TrendDonationInput[]>([]);
   const [loading, setLoading] = useState(!isLeader);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
