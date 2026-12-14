@@ -9,6 +9,9 @@ export type ReglaSobregiroDefault = 'bloquear' | 'advertir_con_firma';
 export type ReglaSobregiroPartida = 'heredar' | ReglaSobregiroDefault;
 export type PresupuestoEstado = 'borrador' | 'aprobado' | 'cerrado';
 export type AjustePresupuestoTipo = 'ampliacion' | 'reduccion' | 'traspaso';
+export type PartidaNivel = 1 | 2 | 3;
+export type TipoNivel1Presupuesto =
+  'ministerio' | 'departamento' | 'org_auxiliar' | 'fondo_especial';
 
 export type SolicitudGastoEstado =
   'solicitada' | 'pendiente_firmas' | 'con_op_emitida' | 'pagada' | 'rechazada';
@@ -22,7 +25,12 @@ export interface PartidaEkklesia {
   codigo: string;
   nombre: string;
   descripcion: string | null;
-  cuenta_gasto_id: string;
+  cuenta_gasto_id: string | null;
+  nivel?: PartidaNivel;
+  padre_id?: string | null;
+  tipo_nivel1?: TipoNivel1Presupuesto | null;
+  unidad_id?: string | null;
+  orden?: number;
   regla_sobregiro?: ReglaSobregiroPartida;
   umbral_alerta_pct?: number | null;
   activa: boolean;

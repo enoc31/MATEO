@@ -7,6 +7,10 @@ export interface BudgetSummaryPartidaInput {
   codigo: string;
   nombre: string;
   activa: boolean;
+  nivel?: 1 | 2 | 3;
+  padre_id?: string | null;
+  tipo_nivel1?: string | null;
+  orden?: number;
 }
 
 export interface BudgetSummaryItemInput {
@@ -33,6 +37,13 @@ export const BUDGET_MONTH_LABELS = [
   'Dic',
 ] as const;
 
+export const TIPO_NIVEL1_LABELS: Record<string, string> = {
+  ministerio: 'Ministerio',
+  departamento: 'Departamento',
+  org_auxiliar: 'Org. Auxiliar',
+  fondo_especial: 'Fondo Especial',
+};
+
 export interface MonthlyCellSummary {
   mes: number;
   periodo: string;
@@ -44,6 +55,10 @@ export interface MonthlyCellSummary {
 
 export interface AnnualBudgetMatrixRow {
   partida: BudgetSummaryPartidaInput;
+  nivel: 1 | 2 | 3;
+  padreId: string | null;
+  isLeaf: boolean;
+  hasChildren: boolean;
   meses: MonthlyCellSummary[];
   totalAsignado: number;
   totalEjecutado: number;
@@ -68,95 +83,267 @@ export interface AnnualBudgetMatrixSummary {
   };
 }
 
+/** Returns true when a partida is an imputable leaf (Nivel 3, or Nivel 2 without active Nivel 3 children). */
+export function isImputableBudgetNode<T extends BudgetSummaryPartidaInput>(
+  partida: T,
+  allPartidas: T[],
+): boolean {
+  const nivel = partida.nivel ?? 2;
+  if (nivel === 1) return false;
+  if (nivel === 3) return true;
+  return !allPartidas.some((p) => p.activa && (p.nivel ?? 2) === 3 && p.padre_id === partida.id);
+}
+
+/** Returns full hierarchical display path e.g. "Operación General › Servicios › Electricidad". */
+export function getPartidaHierarchyLabel<T extends BudgetSummaryPartidaInput>(
+  partida: T,
+  byId: Map<string, T>,
+): string {
+  const parts: string[] = [`${partida.codigo} ${partida.nombre}`];
+  let curr = partida;
+  let guard = 0;
+  while (curr.padre_id && guard < 4) {
+    const parent = byId.get(curr.padre_id);
+    if (!parent) break;
+    parts.unshift(parent.nombre);
+    curr = parent;
+    guard += 1;
+  }
+  return parts.join(' › ');
+}
+
+function sortPartidas<T extends BudgetSummaryPartidaInput>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const ordDiff = Number(a.orden ?? 0) - Number(b.orden ?? 0);
+    if (ordDiff !== 0) return ordDiff;
+    return a.codigo.localeCompare(b.codigo);
+  });
+}
+
+function emptyMonths(anioStr: string): MonthlyCellSummary[] {
+  return Array.from({ length: 12 }, (_, idx) => ({
+    mes: idx + 1,
+    periodo: `${anioStr}-${String(idx + 1).padStart(2, '0')}`,
+    asignado: 0,
+    ejecutado: 0,
+    comprometido: 0,
+    disponible: 0,
+  }));
+}
+
+function sumMonths(children: AnnualBudgetMatrixRow[], anioStr: string): MonthlyCellSummary[] {
+  const acc = emptyMonths(anioStr);
+  for (const child of children) {
+    for (let i = 0; i < 12; i += 1) {
+      acc[i].asignado += child.meses[i].asignado;
+      acc[i].ejecutado += child.meses[i].ejecutado;
+      acc[i].comprometido += child.meses[i].comprometido;
+      acc[i].disponible = acc[i].asignado - acc[i].ejecutado;
+    }
+  }
+  return acc;
+}
+
+function buildLeafRow(
+  partida: BudgetSummaryPartidaInput,
+  presupuestos: BudgetSummaryItemInput[],
+  anioStr: string,
+): AnnualBudgetMatrixRow {
+  const meses: MonthlyCellSummary[] = Array.from({ length: 12 }, (_, idx) => {
+    const mes = idx + 1;
+    const periodo = `${anioStr}-${String(mes).padStart(2, '0')}`;
+    const matching = presupuestos.filter(
+      (b) => b.partida_id === partida.id && b.tipo_periodo === 'mensual' && b.periodo === periodo,
+    );
+    const asignado = matching.reduce((s, b) => s + Number(b.monto_asignado ?? 0), 0);
+    const comprometido = matching.reduce((s, b) => s + Number(b.monto_comprometido ?? 0), 0);
+    const ejecutado = matching.reduce((s, b) => s + Number(b.monto_ejecutado ?? 0), 0);
+    const totalUsado = ejecutado + comprometido;
+    return {
+      mes,
+      periodo,
+      asignado,
+      ejecutado: totalUsado,
+      comprometido,
+      disponible: asignado - totalUsado,
+    };
+  });
+
+  const sumMensualAsignado = meses.reduce((s, m) => s + m.asignado, 0);
+  const sumMensualEjecutado = meses.reduce((s, m) => s + m.ejecutado, 0);
+  const sumMensualComprometido = meses.reduce((s, m) => s + m.comprometido, 0);
+
+  const annualRows = presupuestos.filter(
+    (b) => b.partida_id === partida.id && b.tipo_periodo === 'anual' && b.periodo === anioStr,
+  );
+  const totalAsignado =
+    sumMensualAsignado > 0
+      ? sumMensualAsignado
+      : annualRows.reduce((s, b) => s + Number(b.monto_asignado ?? 0), 0);
+  const totalEjecutado =
+    sumMensualEjecutado > 0
+      ? sumMensualEjecutado
+      : annualRows.reduce(
+          (s, b) => s + Number(b.monto_ejecutado ?? 0) + Number(b.monto_comprometido ?? 0),
+          0,
+        );
+  const totalComprometido =
+    sumMensualComprometido > 0
+      ? sumMensualComprometido
+      : annualRows.reduce((s, b) => s + Number(b.monto_comprometido ?? 0), 0);
+  const totalDisponible = totalAsignado - totalEjecutado;
+  const pctUso =
+    totalAsignado > 0 ? (totalEjecutado / totalAsignado) * 100 : totalEjecutado > 0 ? 101 : 0;
+
+  return {
+    partida,
+    nivel: partida.nivel ?? 2,
+    padreId: partida.padre_id ?? null,
+    isLeaf: true,
+    hasChildren: false,
+    meses,
+    totalAsignado,
+    totalEjecutado,
+    totalComprometido,
+    totalDisponible,
+    pctUso,
+  };
+}
+
+function buildParentRollupRow(
+  partida: BudgetSummaryPartidaInput,
+  nivel: 1 | 2,
+  children: AnnualBudgetMatrixRow[],
+  anioStr: string,
+): AnnualBudgetMatrixRow {
+  const meses = sumMonths(children, anioStr);
+  const totalAsignado = children.reduce((s, c) => s + c.totalAsignado, 0);
+  const totalEjecutado = children.reduce((s, c) => s + c.totalEjecutado, 0);
+  const totalComprometido = children.reduce((s, c) => s + c.totalComprometido, 0);
+  const totalDisponible = totalAsignado - totalEjecutado;
+  const pctUso =
+    totalAsignado > 0 ? (totalEjecutado / totalAsignado) * 100 : totalEjecutado > 0 ? 101 : 0;
+
+  return {
+    partida,
+    nivel,
+    padreId: partida.padre_id ?? null,
+    isLeaf: false,
+    hasChildren: children.length > 0,
+    meses,
+    totalAsignado,
+    totalEjecutado,
+    totalComprometido,
+    totalDisponible,
+    pctUso,
+  };
+}
+
 export function buildAnnualBudgetMatrix(
   partidas: BudgetSummaryPartidaInput[],
   presupuestos: BudgetSummaryItemInput[],
   anio: number,
 ): AnnualBudgetMatrixSummary {
-  const activePartidas = partidas.filter((p) => p.activa);
+  const active = partidas.filter((p) => p.activa);
   const anioStr = String(anio);
 
-  const totalesPorMes = Array.from({ length: 12 }, () => ({
-    asignado: 0,
-    ejecutado: 0,
-    disponible: 0,
-  }));
+  const level1Nodes = sortPartidas(active.filter((p) => (p.nivel ?? 2) === 1));
+  const level2Nodes = sortPartidas(active.filter((p) => (p.nivel ?? 2) === 2));
+  const level3Nodes = sortPartidas(active.filter((p) => (p.nivel ?? 2) === 3));
 
-  const rows: AnnualBudgetMatrixRow[] = activePartidas.map((partida) => {
-    const meses: MonthlyCellSummary[] = Array.from({ length: 12 }, (_, idx) => {
-      const mes = idx + 1;
-      const periodo = `${anioStr}-${String(mes).padStart(2, '0')}`;
-      const matching = presupuestos.filter(
-        (b) => b.partida_id === partida.id && b.tipo_periodo === 'mensual' && b.periodo === periodo,
-      );
-      const asignado = matching.reduce((s, b) => s + Number(b.monto_asignado ?? 0), 0);
-      const comprometido = matching.reduce((s, b) => s + Number(b.monto_comprometido ?? 0), 0);
-      const ejecutado = matching.reduce((s, b) => s + Number(b.monto_ejecutado ?? 0), 0);
-      const totalUsado = ejecutado + comprometido;
-      const disponible = asignado - totalUsado;
+  const orderedRows: AnnualBudgetMatrixRow[] = [];
+  const leafRows: AnnualBudgetMatrixRow[] = [];
+  const visitedL2 = new Set<string>();
 
-      totalesPorMes[idx].asignado += asignado;
-      totalesPorMes[idx].ejecutado += totalUsado;
-      totalesPorMes[idx].disponible += disponible;
-
-      return {
-        mes,
-        periodo,
-        asignado,
-        ejecutado: totalUsado,
-        comprometido,
-        disponible,
-      };
+  const appendLevel2Branch = (l2: BudgetSummaryPartidaInput): AnnualBudgetMatrixRow => {
+    visitedL2.add(l2.id);
+    const l3Children = level3Nodes.filter((p) => p.padre_id === l2.id);
+    if (l3Children.length === 0) {
+      const leaf = buildLeafRow(l2, presupuestos, anioStr);
+      leafRows.push(leaf);
+      return leaf;
+    }
+    const builtL3 = l3Children.map((l3) => {
+      const leaf = buildLeafRow(l3, presupuestos, anioStr);
+      leafRows.push(leaf);
+      return leaf;
     });
+    return buildParentRollupRow(l2, 2, builtL3, anioStr);
+  };
 
-    const sumMensualAsignado = meses.reduce((s, m) => s + m.asignado, 0);
-    const sumMensualEjecutado = meses.reduce((s, m) => s + m.ejecutado, 0);
-    const sumMensualComprometido = meses.reduce((s, m) => s + m.comprometido, 0);
+  for (const l1 of level1Nodes) {
+    const l2ForThisL1 = level2Nodes.filter((p) => p.padre_id === l1.id);
+    const l2Built: { row: AnnualBudgetMatrixRow; l3Rows: AnnualBudgetMatrixRow[] }[] = [];
 
-    // Fallback to annual bag if there are no monthly assignments yet
-    const annualRows = presupuestos.filter(
-      (b) => b.partida_id === partida.id && b.tipo_periodo === 'anual' && b.periodo === anioStr,
+    for (const l2 of l2ForThisL1) {
+      visitedL2.add(l2.id);
+      const l3Children = level3Nodes.filter((p) => p.padre_id === l2.id);
+      if (l3Children.length === 0) {
+        const leaf = buildLeafRow(l2, presupuestos, anioStr);
+        leafRows.push(leaf);
+        l2Built.push({ row: leaf, l3Rows: [] });
+      } else {
+        const builtL3 = l3Children.map((l3) => {
+          const leaf = buildLeafRow(l3, presupuestos, anioStr);
+          leafRows.push(leaf);
+          return leaf;
+        });
+        l2Built.push({
+          row: buildParentRollupRow(l2, 2, builtL3, anioStr),
+          l3Rows: builtL3,
+        });
+      }
+    }
+
+    const l1Row = buildParentRollupRow(
+      l1,
+      1,
+      l2Built.map((b) => b.row),
+      anioStr,
     );
-    const totalAsignado =
-      sumMensualAsignado > 0
-        ? sumMensualAsignado
-        : annualRows.reduce((s, b) => s + Number(b.monto_asignado ?? 0), 0);
-    const totalEjecutado =
-      sumMensualEjecutado > 0
-        ? sumMensualEjecutado
-        : annualRows.reduce(
-            (s, b) => s + Number(b.monto_ejecutado ?? 0) + Number(b.monto_comprometido ?? 0),
-            0,
-          );
-    const totalComprometido =
-      sumMensualComprometido > 0
-        ? sumMensualComprometido
-        : annualRows.reduce((s, b) => s + Number(b.monto_comprometido ?? 0), 0);
-    const totalDisponible = totalAsignado - totalEjecutado;
-    const pctUso =
-      totalAsignado > 0 ? (totalEjecutado / totalAsignado) * 100 : totalEjecutado > 0 ? 101 : 0;
+    orderedRows.push(l1Row);
+    for (const item of l2Built) {
+      orderedRows.push(item.row);
+      for (const l3Row of item.l3Rows) {
+        orderedRows.push(l3Row);
+      }
+    }
+  }
 
+  // Fallback for legacy flat Nivel 2 rows without a Nivel 1 parent
+  for (const l2 of level2Nodes) {
+    if (visitedL2.has(l2.id)) continue;
+    const l3Children = level3Nodes.filter((p) => p.padre_id === l2.id);
+    const l2Row = appendLevel2Branch(l2);
+    orderedRows.push(l2Row);
+    if (l3Children.length > 0) {
+      for (const l3 of l3Children) {
+        const match = leafRows.find((r) => r.partida.id === l3.id);
+        if (match) orderedRows.push(match);
+      }
+    }
+  }
+
+  const totalesPorMes = Array.from({ length: 12 }, (_, idx) => {
+    const asignado = leafRows.reduce((s, r) => s + r.meses[idx].asignado, 0);
+    const ejecutado = leafRows.reduce((s, r) => s + r.meses[idx].ejecutado, 0);
     return {
-      partida,
-      meses,
-      totalAsignado,
-      totalEjecutado,
-      totalComprometido,
-      totalDisponible,
-      pctUso,
+      asignado,
+      ejecutado,
+      disponible: asignado - ejecutado,
     };
   });
 
   const granTotal = {
-    asignado: rows.reduce((s, r) => s + r.totalAsignado, 0),
-    ejecutado: rows.reduce((s, r) => s + r.totalEjecutado, 0),
-    comprometido: rows.reduce((s, r) => s + r.totalComprometido, 0),
-    disponible: rows.reduce((s, r) => s + r.totalDisponible, 0),
+    asignado: leafRows.reduce((s, r) => s + r.totalAsignado, 0),
+    ejecutado: leafRows.reduce((s, r) => s + r.totalEjecutado, 0),
+    comprometido: leafRows.reduce((s, r) => s + r.totalComprometido, 0),
+    disponible: leafRows.reduce((s, r) => s + r.totalDisponible, 0),
   };
 
   return {
     anio,
-    rows,
+    rows: orderedRows,
     totalesPorMes,
     granTotal,
   };
@@ -335,16 +522,26 @@ export async function generateAnnualBudgetSummaryPdf({
     doc.text(card.value, x + 10, kpiY + 30);
   });
 
-  // Main Monthly Matrix Table
-  const head = [['Partida', ...BUDGET_MONTH_LABELS, 'Total Asig.', 'Ejecutado', 'Disponible']];
+  // Main Monthly Matrix Table (3-level hierarchy with subtotals)
+  const head = [
+    ['Partida / Nivel', ...BUDGET_MONTH_LABELS, 'Total Asig.', 'Ejecutado', 'Disponible'],
+  ];
 
-  const body = summary.rows.map((row) => [
-    `${row.partida.codigo} ${row.partida.nombre}`,
-    ...row.meses.map((m) => formatCompactUsd(m.asignado)),
-    formatUsd(row.totalAsignado),
-    formatUsd(row.totalEjecutado),
-    formatUsd(row.totalDisponible),
-  ]);
+  const body = summary.rows.map((row) => {
+    const indent = row.nivel === 1 ? '' : row.nivel === 2 ? '  ' : '    · ';
+    const tipoTag =
+      row.nivel === 1 && row.partida.tipo_nivel1
+        ? ` [${TIPO_NIVEL1_LABELS[row.partida.tipo_nivel1] ?? row.partida.tipo_nivel1}]`
+        : '';
+    const label = `${indent}${row.partida.codigo} ${row.partida.nombre}${tipoTag}`;
+    return [
+      label,
+      ...row.meses.map((m) => formatCompactUsd(m.asignado)),
+      formatUsd(row.totalAsignado),
+      formatUsd(row.totalEjecutado),
+      formatUsd(row.totalDisponible),
+    ];
+  });
 
   const foot = [
     [
@@ -364,7 +561,7 @@ export async function generateAnnualBudgetSummaryPdf({
     foot,
     theme: 'grid',
     styles: {
-      fontSize: 7,
+      fontSize: 6.8,
       cellPadding: 3,
       valign: 'middle',
       halign: 'right',
@@ -376,20 +573,33 @@ export async function generateAnnualBudgetSummaryPdf({
       halign: 'center',
     },
     footStyles: {
-      fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
+      fillColor: [30, 41, 59],
+      textColor: [255, 255, 255],
       fontStyle: 'bold',
     },
     columnStyles: {
-      0: { halign: 'left', cellWidth: 112 },
+      0: { halign: 'left', cellWidth: 126 },
     },
     didParseCell: (hookData) => {
-      if (hookData.section === 'body' && hookData.column.index === 15) {
-        const rowObj = summary.rows[hookData.row.index];
-        if (rowObj && rowObj.totalDisponible < 0) {
+      if (hookData.section !== 'body') return;
+      const rowObj = summary.rows[hookData.row.index];
+      if (!rowObj) return;
+
+      if (rowObj.nivel === 1) {
+        hookData.cell.styles.fillColor = [224, 231, 255];
+        hookData.cell.styles.textColor = [49, 46, 129];
+        hookData.cell.styles.fontStyle = 'bold';
+      } else if (rowObj.nivel === 2 && rowObj.hasChildren) {
+        hookData.cell.styles.fillColor = [241, 245, 249];
+        hookData.cell.styles.textColor = [15, 23, 42];
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+
+      if (hookData.column.index === 15) {
+        if (rowObj.totalDisponible < 0) {
           hookData.cell.styles.textColor = [185, 28, 28];
           hookData.cell.styles.fontStyle = 'bold';
-        } else {
+        } else if (rowObj.isLeaf) {
           hookData.cell.styles.textColor = [4, 120, 87];
         }
       }

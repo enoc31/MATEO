@@ -9,6 +9,7 @@ import type { PlanCuentaEkklesia } from './ekklesiaAccountingTypes';
 import type {
   AjustePresupuestoTipo,
   PartidaEkklesia,
+  PartidaNivel,
   PoliticaFirmasEkklesia,
   PoliticaPresupuestoEkklesia,
   PresupuestoAjusteEkklesia,
@@ -16,14 +17,25 @@ import type {
   ReglaSobregiroDefault,
   ReglaSobregiroPartida,
   TipoGastoEkklesia,
+  TipoNivel1Presupuesto,
 } from './ekklesiaV2Types';
+
+export interface OrganigramaUnidadOption {
+  id: string;
+  nombre: string;
+}
 
 export interface UpsertPartidaBudgetCommand {
   id?: string;
   codigo: string;
   nombre: string;
   descripcion: string | null;
-  cuenta_gasto_id: string;
+  nivel: PartidaNivel;
+  padre_id: string | null;
+  tipo_nivel1?: TipoNivel1Presupuesto | null;
+  unidad_id?: string | null;
+  orden?: number;
+  cuenta_gasto_id: string | null;
   regla_sobregiro: ReglaSobregiroPartida;
   umbral_alerta_pct: number | null;
   activa: boolean;
@@ -56,6 +68,7 @@ export interface EkklesiaBudgetsModuleData {
   presupuestos: PresupuestoPartidaV2[];
   tipos_gasto: TipoGastoEkklesia[];
   cuentas_gasto: PlanCuentaEkklesia[];
+  unidades: OrganigramaUnidadOption[];
   politica_presupuesto: PoliticaPresupuestoEkklesia;
   politica_firmas: PoliticaFirmasEkklesia | null;
   ajustes: PresupuestoAjusteEkklesia[];
@@ -100,13 +113,14 @@ export const ekklesiaBudgetsApi = {
         presupuestos: overview.presupuestos,
         tipos_gasto: overview.tipos_gasto,
         cuentas_gasto: cuentasGasto,
+        unidades: [],
         politica_presupuesto: DEFAULT_POLITICA(resolvedOngId),
         politica_firmas: overview.politica_firmas,
         ajustes: [],
       };
     }
 
-    const [polRes, ajustesRes] = await Promise.all([
+    const [polRes, ajustesRes, unidadesRes] = await Promise.all([
       supabase.from('politica_presupuesto_ekklesia').select('*').eq('ong_id', ongId).maybeSingle(),
       supabase
         .from('presupuesto_ajustes_ekklesia')
@@ -114,6 +128,13 @@ export const ekklesiaBudgetsApi = {
         .eq('ong_id', ongId)
         .order('created_at', { ascending: false })
         .limit(100),
+      supabase
+        .from('unidades')
+        .select('id, nombre')
+        .eq('ong_id', ongId)
+        .is('archivada_at', null)
+        .not('unidad_superior_id', 'is', null)
+        .order('nombre', { ascending: true }),
     ]);
 
     let politica = DEFAULT_POLITICA(ongId);
@@ -153,11 +174,20 @@ export const ekklesiaBudgetsApi = {
       throw new Error(ajustesRes.error.message || 'No se pudo cargar el historial de ajustes.');
     }
 
+    const unidades: OrganigramaUnidadOption[] =
+      !unidadesRes.error && Array.isArray(unidadesRes.data)
+        ? (unidadesRes.data as Array<{ id: string; nombre: string }>).map((u) => ({
+            id: String(u.id),
+            nombre: String(u.nombre),
+          }))
+        : [];
+
     return {
       partidas: overview.partidas,
       presupuestos: overview.presupuestos,
       tipos_gasto: overview.tipos_gasto,
       cuentas_gasto: cuentasGasto,
+      unidades,
       politica_presupuesto: politica,
       politica_firmas: overview.politica_firmas,
       ajustes,
@@ -166,10 +196,13 @@ export const ekklesiaBudgetsApi = {
 
   async upsertPartida(ongId: string, cmd: UpsertPartidaBudgetCommand): Promise<PartidaEkklesia> {
     if (!cmd.codigo.trim() || !cmd.nombre.trim()) {
-      throw new Error('El código y el nombre de la partida son obligatorios.');
+      throw new Error('El código y el nombre son obligatorios.');
     }
-    if (!cmd.cuenta_gasto_id) {
-      throw new Error('Debe seleccionar una cuenta contable de gasto (5.x).');
+    if (cmd.nivel === 2 && !cmd.cuenta_gasto_id) {
+      throw new Error('Debe seleccionar una cuenta contable de gasto (5.x) para la partida.');
+    }
+    if (cmd.nivel === 3 && !cmd.padre_id) {
+      throw new Error('Una sub-partida (Nivel 3) debe pertenecer a una partida de Nivel 2.');
     }
     if (!isSupabaseConfigured) {
       return {
@@ -178,7 +211,12 @@ export const ekklesiaBudgetsApi = {
         codigo: cmd.codigo.trim().toUpperCase(),
         nombre: cmd.nombre.trim(),
         descripcion: cmd.descripcion?.trim() || null,
-        cuenta_gasto_id: cmd.cuenta_gasto_id,
+        nivel: cmd.nivel,
+        padre_id: cmd.nivel === 1 ? null : cmd.padre_id,
+        tipo_nivel1: cmd.nivel === 1 ? (cmd.tipo_nivel1 ?? 'departamento') : null,
+        unidad_id: cmd.nivel === 1 ? (cmd.unidad_id ?? null) : null,
+        orden: cmd.orden ?? 0,
+        cuenta_gasto_id: cmd.nivel === 1 ? null : cmd.cuenta_gasto_id,
         regla_sobregiro: cmd.regla_sobregiro,
         umbral_alerta_pct: cmd.umbral_alerta_pct,
         activa: cmd.activa,
@@ -190,7 +228,12 @@ export const ekklesiaBudgetsApi = {
       codigo: cmd.codigo.trim().toUpperCase(),
       nombre: cmd.nombre.trim(),
       descripcion: cmd.descripcion?.trim() || null,
-      cuenta_gasto_id: cmd.cuenta_gasto_id,
+      nivel: cmd.nivel,
+      padre_id: cmd.nivel === 1 ? null : cmd.padre_id,
+      tipo_nivel1: cmd.nivel === 1 ? (cmd.tipo_nivel1 ?? 'departamento') : null,
+      unidad_id: cmd.nivel === 1 ? (cmd.unidad_id ?? null) : null,
+      orden: cmd.orden ?? 0,
+      cuenta_gasto_id: cmd.nivel === 1 ? null : cmd.cuenta_gasto_id,
       regla_sobregiro: cmd.regla_sobregiro,
       umbral_alerta_pct: cmd.umbral_alerta_pct,
       activa: cmd.activa,

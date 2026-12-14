@@ -26,6 +26,7 @@ import {
   rolesOrDefault,
 } from '../../utils/rolePermissions';
 import { formatUsd, formatVes } from '../../utils/formatters';
+import { getPartidaHierarchyLabel, isImputableBudgetNode } from '../../utils/budgetSummaryPdf';
 
 interface CorrectionLocationState {
   corregirGastoId?: string;
@@ -548,11 +549,17 @@ export const EkklesiaRegisterExpenseContent: React.FC<{
                 border: '1px solid var(--border-color)',
               }}
             >
-              {(overview?.partidas ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.codigo} — {p.nombre}
-                </option>
-              ))}
+              {(() => {
+                const all = (overview?.partidas ?? []).filter((p) => p.activa);
+                const byId = new Map(all.map((p) => [p.id, p]));
+                return all
+                  .filter((p) => isImputableBudgetNode(p, all))
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {getPartidaHierarchyLabel(p, byId)}
+                    </option>
+                  ));
+              })()}
             </select>
           </div>
         </div>

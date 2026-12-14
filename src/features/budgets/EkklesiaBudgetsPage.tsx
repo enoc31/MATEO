@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Edit3,
   FileDown,
   Layers,
@@ -23,13 +25,19 @@ import type { EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
 import type {
   AjustePresupuestoTipo,
   PartidaEkklesia,
+  PartidaNivel,
   PresupuestoEstado,
+  PresupuestoPartidaV2,
   ReglaSobregiroDefault,
   ReglaSobregiroPartida,
+  TipoNivel1Presupuesto,
 } from '../../services/ekklesiaV2Types';
 import {
   buildAnnualBudgetMatrix,
   generateAnnualBudgetSummaryPdf,
+  getPartidaHierarchyLabel,
+  isImputableBudgetNode,
+  TIPO_NIVEL1_LABELS,
 } from '../../utils/budgetSummaryPdf';
 import { formatDateForFrontEnd, formatUsd } from '../../utils/formatters';
 import {
@@ -132,6 +140,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   const [searchTerm, setSearchTerm] = useState('');
   const [inlineAmounts, setInlineAmounts] = useState<Record<string, string>>({});
   const [matrixMetric, setMatrixMetric] = useState<MatrixMetric>('asignado');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
   // Modal: Distribuir presupuesto anual
   const [showDistributeModal, setShowDistributeModal] = useState(false);
@@ -142,9 +151,13 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   const [distCustomMonths, setDistCustomMonths] = useState(false);
   const [distMontosMes, setDistMontosMes] = useState<string[]>(() => Array(12).fill('0'));
 
-  // Modal: Crear / Editar Partida
+  // Modal: Crear / Editar Partida (Niveles 1, 2, 3)
   const [showPartidaModal, setShowPartidaModal] = useState(false);
   const [editPartidaId, setEditPartidaId] = useState<string | undefined>(undefined);
+  const [parNivel, setParNivel] = useState<PartidaNivel>(2);
+  const [parPadreId, setParPadreId] = useState<string>('');
+  const [parTipoNivel1, setParTipoNivel1] = useState<TipoNivel1Presupuesto>('ministerio');
+  const [parUnidadId, setParUnidadId] = useState<string>('');
   const [parCodigo, setParCodigo] = useState('');
   const [parNombre, setParNombre] = useState('');
   const [parDesc, setParDesc] = useState('');
@@ -228,60 +241,183 @@ export const EkklesiaBudgetsPageContent: React.FC<{
     return map;
   }, [data?.ajustes]);
 
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const isHiddenByCollapsedAncestor = useCallback(
+    (partida: { padre_id?: string | null }) => {
+      let parentId = partida.padre_id ?? null;
+      let guard = 0;
+      while (parentId && guard < 4) {
+        if (collapsedIds.has(parentId)) return true;
+        parentId = partidaById.get(parentId)?.padre_id ?? null;
+        guard += 1;
+      }
+      return false;
+    },
+    [collapsedIds, partidaById],
+  );
+
+  const leafPartidas = useMemo(() => {
+    const all = (data?.partidas ?? []).filter((p) => p.activa);
+    return all.filter((p) => isImputableBudgetNode(p, all));
+  }, [data?.partidas]);
+
   const masterPartidaRows = useMemo(() => {
-    const partidas = (data?.partidas ?? []).filter((p) => p.activa);
+    const active = (data?.partidas ?? []).filter((p) => p.activa);
     const budgets = data?.presupuestos ?? [];
     const term = searchTerm.trim().toLowerCase();
 
-    return partidas
-      .map((partida) => {
-        const matchingBudgets = budgets.filter(
-          (b) =>
-            b.partida_id === partida.id &&
-            b.tipo_periodo === activeTipoPeriodo &&
-            b.periodo === activePeriodoKey,
-        );
-        const primary =
-          matchingBudgets.find((b) => !b.ministerio_o_fondo) ?? matchingBudgets[0] ?? null;
-
-        const asignadoVigente = matchingBudgets.reduce(
-          (s, b) => s + Number(b.monto_asignado ?? 0),
-          0,
-        );
-        const comprometido = matchingBudgets.reduce(
-          (s, b) => s + Number(b.monto_comprometido ?? 0),
-          0,
-        );
-        const ejecutado = matchingBudgets.reduce((s, b) => s + Number(b.monto_ejecutado ?? 0), 0);
-        const netoAjustes = matchingBudgets.reduce(
-          (s, b) => s + (ajustesNetoByBudgetId.get(b.id) ?? 0),
-          0,
-        );
-        const asignadoOriginal = Math.max(0, asignadoVigente - netoAjustes);
-        const totalEjecutado = ejecutado + comprometido;
-        const disponible = asignadoVigente - totalEjecutado;
-        const sobregiro = disponible < 0 ? Math.abs(disponible) : 0;
-
-        return {
-          partida,
-          budget: primary,
-          asignadoOriginal,
-          netoAjustes,
-          asignadoVigente,
-          comprometido,
-          ejecutado,
-          totalEjecutado,
-          disponible,
-          sobregiro,
-        };
-      })
-      .filter((row) => {
-        if (!term) return true;
-        const cuenta = cuentaById.get(row.partida.cuenta_gasto_id);
-        const text =
-          `${row.partida.codigo} ${row.partida.nombre} ${cuenta?.codigo ?? ''} ${cuenta?.nombre ?? ''}`.toLowerCase();
-        return text.includes(term);
+    const sortNodes = (list: PartidaEkklesia[]) =>
+      [...list].sort((a, b) => {
+        const diff = Number(a.orden ?? 0) - Number(b.orden ?? 0);
+        return diff !== 0 ? diff : a.codigo.localeCompare(b.codigo);
       });
+
+    interface MasterRow {
+      partida: PartidaEkklesia;
+      nivel: PartidaNivel;
+      isLeaf: boolean;
+      hasChildren: boolean;
+      budget: PresupuestoPartidaV2 | null;
+      asignadoOriginal: number;
+      netoAjustes: number;
+      asignadoVigente: number;
+      comprometido: number;
+      ejecutado: number;
+      totalEjecutado: number;
+      disponible: number;
+      sobregiro: number;
+    }
+
+    const buildLeafMetric = (partida: PartidaEkklesia): MasterRow => {
+      const matchingBudgets = budgets.filter(
+        (b) =>
+          b.partida_id === partida.id &&
+          b.tipo_periodo === activeTipoPeriodo &&
+          b.periodo === activePeriodoKey,
+      );
+      const primary: PresupuestoPartidaV2 | null =
+        matchingBudgets.find((b) => !b.ministerio_o_fondo) ?? matchingBudgets[0] ?? null;
+      const asignadoVigente = matchingBudgets.reduce(
+        (s, b) => s + Number(b.monto_asignado ?? 0),
+        0,
+      );
+      const comprometido = matchingBudgets.reduce(
+        (s, b) => s + Number(b.monto_comprometido ?? 0),
+        0,
+      );
+      const ejecutado = matchingBudgets.reduce((s, b) => s + Number(b.monto_ejecutado ?? 0), 0);
+      const netoAjustes = matchingBudgets.reduce(
+        (s, b) => s + (ajustesNetoByBudgetId.get(b.id) ?? 0),
+        0,
+      );
+      const asignadoOriginal = Math.max(0, asignadoVigente - netoAjustes);
+      const totalEjecutado = ejecutado + comprometido;
+      const disponible = asignadoVigente - totalEjecutado;
+      const sobregiro = disponible < 0 ? Math.abs(disponible) : 0;
+
+      return {
+        partida,
+        nivel: (partida.nivel ?? 2) as PartidaNivel,
+        isLeaf: true,
+        hasChildren: false,
+        budget: primary,
+        asignadoOriginal,
+        netoAjustes,
+        asignadoVigente,
+        comprometido,
+        ejecutado,
+        totalEjecutado,
+        disponible,
+        sobregiro,
+      };
+    };
+
+    const buildParentMetric = (
+      partida: PartidaEkklesia,
+      nivel: 1 | 2,
+      children: MasterRow[],
+    ): MasterRow => {
+      const asignadoOriginal = children.reduce((s, c) => s + c.asignadoOriginal, 0);
+      const netoAjustes = children.reduce((s, c) => s + c.netoAjustes, 0);
+      const asignadoVigente = children.reduce((s, c) => s + c.asignadoVigente, 0);
+      const comprometido = children.reduce((s, c) => s + c.comprometido, 0);
+      const ejecutado = children.reduce((s, c) => s + c.ejecutado, 0);
+      const totalEjecutado = ejecutado + comprometido;
+      const disponible = asignadoVigente - totalEjecutado;
+      const sobregiro = disponible < 0 ? Math.abs(disponible) : 0;
+
+      return {
+        partida,
+        nivel,
+        isLeaf: false,
+        hasChildren: children.length > 0,
+        budget: null,
+        asignadoOriginal,
+        netoAjustes,
+        asignadoVigente,
+        comprometido,
+        ejecutado,
+        totalEjecutado,
+        disponible,
+        sobregiro,
+      };
+    };
+
+    const l1Nodes = sortNodes(active.filter((p) => (p.nivel ?? 2) === 1));
+    const l2Nodes = sortNodes(active.filter((p) => (p.nivel ?? 2) === 2));
+    const l3Nodes = sortNodes(active.filter((p) => (p.nivel ?? 2) === 3));
+
+    const ordered: MasterRow[] = [];
+    const visitedL2 = new Set<string>();
+
+    const buildL2Branch = (l2: PartidaEkklesia): { row: MasterRow; l3Rows: MasterRow[] } => {
+      visitedL2.add(l2.id);
+      const childrenL3 = l3Nodes.filter((p) => p.padre_id === l2.id);
+      if (childrenL3.length === 0) {
+        return { row: buildLeafMetric(l2), l3Rows: [] };
+      }
+      const l3Rows = childrenL3.map((l3) => buildLeafMetric(l3));
+      return { row: buildParentMetric(l2, 2, l3Rows), l3Rows };
+    };
+
+    for (const l1 of l1Nodes) {
+      const l2Branches = l2Nodes.filter((p) => p.padre_id === l1.id).map(buildL2Branch);
+      const l1Row = buildParentMetric(
+        l1,
+        1,
+        l2Branches.map((b) => b.row),
+      );
+      ordered.push(l1Row);
+      for (const br of l2Branches) {
+        ordered.push(br.row);
+        ordered.push(...br.l3Rows);
+      }
+    }
+
+    for (const l2 of l2Nodes) {
+      if (visitedL2.has(l2.id)) continue;
+      const br = buildL2Branch(l2);
+      ordered.push(br.row);
+      ordered.push(...br.l3Rows);
+    }
+
+    if (!term) return ordered;
+    return ordered.filter((row) => {
+      const cuenta = row.partida.cuenta_gasto_id
+        ? cuentaById.get(row.partida.cuenta_gasto_id)
+        : null;
+      const text =
+        `${row.partida.codigo} ${row.partida.nombre} ${cuenta?.codigo ?? ''} ${cuenta?.nombre ?? ''}`.toLowerCase();
+      return text.includes(term);
+    });
   }, [
     data?.partidas,
     data?.presupuestos,
@@ -295,19 +431,20 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   const draftBudgetIds = useMemo(
     () =>
       masterPartidaRows
-        .filter((r) => r.budget && (r.budget.estado ?? 'borrador') === 'borrador')
+        .filter((r) => r.isLeaf && r.budget && (r.budget.estado ?? 'borrador') === 'borrador')
         .map((r) => r.budget!.id),
     [masterPartidaRows],
   );
 
   const kpis = useMemo(() => {
-    const asignadoOriginal = masterPartidaRows.reduce((s, r) => s + r.asignadoOriginal, 0);
-    const asignado = masterPartidaRows.reduce((s, r) => s + r.asignadoVigente, 0);
-    const comprometido = masterPartidaRows.reduce((s, r) => s + r.comprometido, 0);
-    const ejecutado = masterPartidaRows.reduce((s, r) => s + r.ejecutado, 0);
-    const disponible = masterPartidaRows.reduce((s, r) => s + r.disponible, 0);
-    const sobregiroTotal = masterPartidaRows.reduce((s, r) => s + r.sobregiro, 0);
-    const partidasEnSobregiro = masterPartidaRows.filter((r) => r.sobregiro > 0).length;
+    const leaves = masterPartidaRows.filter((r) => r.isLeaf);
+    const asignadoOriginal = leaves.reduce((s, r) => s + r.asignadoOriginal, 0);
+    const asignado = leaves.reduce((s, r) => s + r.asignadoVigente, 0);
+    const comprometido = leaves.reduce((s, r) => s + r.comprometido, 0);
+    const ejecutado = leaves.reduce((s, r) => s + r.ejecutado, 0);
+    const disponible = leaves.reduce((s, r) => s + r.disponible, 0);
+    const sobregiroTotal = leaves.reduce((s, r) => s + r.sobregiro, 0);
+    const partidasEnSobregiro = leaves.filter((r) => r.sobregiro > 0).length;
     return {
       asignadoOriginal,
       asignado,
@@ -389,12 +526,21 @@ export const EkklesiaBudgetsPageContent: React.FC<{
     setShowAjusteModal(true);
   };
 
-  const openNewPartida = () => {
+  const openNewPartida = (nivel: PartidaNivel = 2, padreId: string = '') => {
+    const parent = padreId ? partidaById.get(padreId) : undefined;
+    const defaultL1 =
+      (data?.partidas ?? []).find((p) => (p.nivel ?? 2) === 1 && p.activa)?.id ?? '';
     setEditPartidaId(undefined);
+    setParNivel(nivel);
+    setParPadreId(nivel === 1 ? '' : padreId || (nivel === 2 ? defaultL1 : ''));
+    setParTipoNivel1('ministerio');
+    setParUnidadId('');
     setParCodigo('');
     setParNombre('');
     setParDesc('');
-    setParCuentaId(data?.cuentas_gasto[0]?.id ?? '');
+    setParCuentaId(
+      nivel === 1 ? '' : (parent?.cuenta_gasto_id ?? data?.cuentas_gasto[0]?.id ?? ''),
+    );
     setParRegla('heredar');
     setParUmbral('');
     setParActiva(true);
@@ -402,11 +548,16 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   };
 
   const openEditPartida = (p: PartidaEkklesia) => {
+    const nivel = (p.nivel ?? 2) as PartidaNivel;
     setEditPartidaId(p.id);
+    setParNivel(nivel);
+    setParPadreId(p.padre_id ?? '');
+    setParTipoNivel1(p.tipo_nivel1 ?? 'departamento');
+    setParUnidadId(p.unidad_id ?? '');
     setParCodigo(p.codigo);
     setParNombre(p.nombre);
     setParDesc(p.descripcion ?? '');
-    setParCuentaId(p.cuenta_gasto_id || data?.cuentas_gasto[0]?.id || '');
+    setParCuentaId(p.cuenta_gasto_id || (nivel === 1 ? '' : data?.cuentas_gasto[0]?.id || ''));
     setParRegla(p.regla_sobregiro ?? 'heredar');
     setParUmbral(p.umbral_alerta_pct != null ? String(p.umbral_alerta_pct) : '');
     setParActiva(p.activa);
@@ -422,13 +573,17 @@ export const EkklesiaBudgetsPageContent: React.FC<{
         codigo: parCodigo,
         nombre: parNombre,
         descripcion: parDesc || null,
-        cuenta_gasto_id: parCuentaId,
+        nivel: parNivel,
+        padre_id: parNivel === 1 ? null : parPadreId || null,
+        tipo_nivel1: parNivel === 1 ? parTipoNivel1 : null,
+        unidad_id: parNivel === 1 ? parUnidadId || null : null,
+        cuenta_gasto_id: parNivel === 1 ? null : parCuentaId || null,
         regla_sobregiro: parRegla,
         umbral_alerta_pct: parUmbral.trim() ? Number(parUmbral) : null,
         activa: parActiva,
       });
       setShowPartidaModal(false);
-      showMsg('Partida presupuestaria guardada correctamente.');
+      showMsg('Estructura presupuestaria guardada correctamente.');
       await load();
     } catch (err) {
       showMsg(err instanceof Error ? err.message : 'Error guardando partida.', 'error');
@@ -438,7 +593,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
   };
 
   const openDistribute = () => {
-    setDistPartidaId(data?.partidas.find((p) => p.activa)?.id ?? '');
+    setDistPartidaId(leafPartidas[0]?.id ?? '');
     setDistAnio(selectedYear);
     setDistMinisterio('');
     setDistMontoAnual('');
@@ -918,14 +1073,24 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                       </tr>
                     ) : (
                       masterPartidaRows.map((row) => {
-                        const { partida, budget } = row;
-                        const cuenta = cuentaById.get(partida.cuenta_gasto_id);
+                        const { partida, budget, nivel, isLeaf, hasChildren } = row;
+                        if (isHiddenByCollapsedAncestor(partida)) return null;
+                        const isCollapsed = collapsedIds.has(partida.id);
+                        const cuenta = partida.cuenta_gasto_id
+                          ? cuentaById.get(partida.cuenta_gasto_id)
+                          : null;
                         const estado: PresupuestoEstado | null = budget
                           ? (budget.estado ?? 'borrador')
                           : null;
-                        const badge = estado
-                          ? ESTADO_BADGE[estado]
-                          : { label: 'Sin asignar', bg: '#f1f5f9', color: '#64748b' };
+                        const badge = !isLeaf
+                          ? {
+                              label: nivel === 1 ? 'Subtotal N1' : 'Subtotal N2',
+                              bg: nivel === 1 ? '#e0e7ff' : '#e2e8f0',
+                              color: nivel === 1 ? '#312e81' : '#334155',
+                            }
+                          : estado
+                            ? ESTADO_BADGE[estado]
+                            : { label: 'Sin asignar', bg: '#f1f5f9', color: '#64748b' };
                         const pct =
                           row.asignadoVigente > 0
                             ? (row.totalEjecutado / row.asignadoVigente) * 100
@@ -940,21 +1105,87 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                         const rowKey = `${partida.id}::${activePeriodoKey}`;
                         const inputVal =
                           inlineAmounts[rowKey] ?? (budget ? String(budget.monto_asignado) : '');
+                        const rowBg =
+                          nivel === 1
+                            ? '#eef2ff'
+                            : !isLeaf
+                              ? '#f8fafc'
+                              : row.sobregiro > 0
+                                ? '#fef2f2'
+                                : undefined;
+                        const indentPx = nivel === 1 ? 0 : nivel === 2 ? 18 : 38;
 
                         return (
                           <tr
                             key={partida.id}
                             style={{
                               borderBottom: '1px solid #f1f5f9',
-                              background: row.sobregiro > 0 ? '#fef2f2' : undefined,
+                              background: rowBg,
                             }}
                           >
-                            <td style={{ padding: '0.65rem' }}>
-                              <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                                {partida.codigo} — {partida.nombre}
-                              </div>
-                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                                {cuenta ? `${cuenta.codigo} ${cuenta.nombre}` : 'Sin cuenta 5.x'}
+                            <td style={{ padding: '0.65rem', paddingLeft: `${10 + indentPx}px` }}>
+                              <div
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                              >
+                                {!isLeaf && (hasChildren || nivel === 1) && (
+                                  <button
+                                    type="button"
+                                    aria-label={
+                                      isCollapsed
+                                        ? `Expandir ${partida.nombre}`
+                                        : `Colapsar ${partida.nombre}`
+                                    }
+                                    onClick={() => toggleCollapse(partida.id)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: 0,
+                                      cursor: 'pointer',
+                                      color: '#475569',
+                                      display: 'inline-flex',
+                                    }}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight size={15} />
+                                    ) : (
+                                      <ChevronDown size={15} />
+                                    )}
+                                  </button>
+                                )}
+                                <div>
+                                  <div
+                                    style={{
+                                      fontWeight: nivel === 1 ? 800 : !isLeaf ? 700 : 600,
+                                      color: nivel === 1 ? '#312e81' : '#0f172a',
+                                    }}
+                                  >
+                                    {partida.codigo} — {partida.nombre}
+                                    {nivel === 1 && partida.tipo_nivel1 && (
+                                      <span
+                                        style={{
+                                          marginLeft: '0.45rem',
+                                          fontSize: '0.7rem',
+                                          fontWeight: 700,
+                                          padding: '0.1rem 0.45rem',
+                                          borderRadius: '999px',
+                                          background: '#ffffff',
+                                          color: '#4338ca',
+                                          border: '1px solid #c7d2fe',
+                                        }}
+                                      >
+                                        {TIPO_NIVEL1_LABELS[partida.tipo_nivel1] ??
+                                          partida.tipo_nivel1}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {nivel > 1 && (
+                                    <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                                      {cuenta
+                                        ? `${cuenta.codigo} ${cuenta.nombre}`
+                                        : 'Sin cuenta 5.x'}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </td>
                             <td style={{ padding: '0.65rem' }}>
@@ -1064,106 +1295,120 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                             </td>
                             {canManage && (
                               <td style={{ padding: '0.65rem' }}>
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.35rem',
-                                    flexWrap: 'wrap',
-                                  }}
-                                >
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="0.00"
-                                    aria-label={`Asignar monto ${partida.nombre}`}
-                                    className="font-numeric"
-                                    value={inputVal}
-                                    onChange={(e) =>
-                                      setInlineAmounts((prev) => ({
-                                        ...prev,
-                                        [rowKey]: e.target.value,
-                                      }))
-                                    }
+                                {!isLeaf ? (
+                                  <span
                                     style={{
-                                      width: '96px',
-                                      padding: '0.32rem 0.45rem',
-                                      borderRadius: 'var(--radius-sm)',
-                                      border: '1px solid var(--border-color)',
-                                      background: '#ffffff',
-                                    }}
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => void handleSaveInlineMonto(partida.id, inputVal)}
-                                    style={{
-                                      padding: '0.32rem 0.6rem',
-                                      borderRadius: 'var(--radius-sm)',
-                                      border: '1px solid #4f46e5',
-                                      background: '#ffffff',
-                                      color: '#4f46e5',
-                                      fontWeight: 700,
-                                      fontSize: '0.78rem',
-                                      cursor: 'pointer',
+                                      fontSize: '0.76rem',
+                                      color: '#64748b',
+                                      fontStyle: 'italic',
                                     }}
                                   >
-                                    Guardar
-                                  </button>
-                                  {budget && row.sobregiro > 0 && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          openCoverOverdraftModal(
-                                            'traspaso',
-                                            budget.id,
-                                            `${partida.codigo} ${partida.nombre}`,
-                                            row.sobregiro,
-                                          )
-                                        }
-                                        style={{
-                                          padding: '0.3rem 0.55rem',
-                                          borderRadius: 'var(--radius-sm)',
-                                          border: 'none',
-                                          background: '#dc2626',
-                                          color: '#ffffff',
-                                          fontWeight: 700,
-                                          fontSize: '0.75rem',
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        Cubrir con traspaso
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          openCoverOverdraftModal(
-                                            'ampliacion',
-                                            budget.id,
-                                            `${partida.codigo} ${partida.nombre}`,
-                                            row.sobregiro,
-                                          )
-                                        }
-                                        style={{
-                                          padding: '0.3rem 0.55rem',
-                                          borderRadius: 'var(--radius-sm)',
-                                          border: '1px solid #dc2626',
-                                          background: '#ffffff',
-                                          color: '#b91c1c',
-                                          fontWeight: 700,
-                                          fontSize: '0.75rem',
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        Ampliar
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
+                                    Subtotal automático
+                                  </span>
+                                ) : (
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.35rem',
+                                      flexWrap: 'wrap',
+                                    }}
+                                  >
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      placeholder="0.00"
+                                      aria-label={`Asignar monto ${partida.nombre}`}
+                                      className="font-numeric"
+                                      value={inputVal}
+                                      onChange={(e) =>
+                                        setInlineAmounts((prev) => ({
+                                          ...prev,
+                                          [rowKey]: e.target.value,
+                                        }))
+                                      }
+                                      style={{
+                                        width: '96px',
+                                        padding: '0.32rem 0.45rem',
+                                        borderRadius: 'var(--radius-sm)',
+                                        border: '1px solid var(--border-color)',
+                                        background: '#ffffff',
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void handleSaveInlineMonto(partida.id, inputVal)
+                                      }
+                                      style={{
+                                        padding: '0.32rem 0.6rem',
+                                        borderRadius: 'var(--radius-sm)',
+                                        border: '1px solid #4f46e5',
+                                        background: '#ffffff',
+                                        color: '#4f46e5',
+                                        fontWeight: 700,
+                                        fontSize: '0.78rem',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Guardar
+                                    </button>
+                                    {budget && row.sobregiro > 0 && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            openCoverOverdraftModal(
+                                              'traspaso',
+                                              budget.id,
+                                              `${partida.codigo} ${partida.nombre}`,
+                                              row.sobregiro,
+                                            )
+                                          }
+                                          style={{
+                                            padding: '0.3rem 0.55rem',
+                                            borderRadius: 'var(--radius-sm)',
+                                            border: 'none',
+                                            background: '#dc2626',
+                                            color: '#ffffff',
+                                            fontWeight: 700,
+                                            fontSize: '0.75rem',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          Cubrir con traspaso
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            openCoverOverdraftModal(
+                                              'ampliacion',
+                                              budget.id,
+                                              `${partida.codigo} ${partida.nombre}`,
+                                              row.sobregiro,
+                                            )
+                                          }
+                                          style={{
+                                            padding: '0.3rem 0.55rem',
+                                            borderRadius: 'var(--radius-sm)',
+                                            border: '1px solid #dc2626',
+                                            background: '#ffffff',
+                                            color: '#b91c1c',
+                                            fontWeight: 700,
+                                            fontSize: '0.75rem',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          Ampliar
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                             )}
                           </tr>
@@ -1349,75 +1594,119 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                         </td>
                       </tr>
                     ) : (
-                      annualMatrix.rows.map((row) => (
-                        <tr key={row.partida.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td
+                      annualMatrix.rows.map((row) => {
+                        if (isHiddenByCollapsedAncestor(row.partida)) return null;
+                        const isCollapsed = collapsedIds.has(row.partida.id);
+                        const rowBg =
+                          row.nivel === 1 ? '#eef2ff' : !row.isLeaf ? '#f8fafc' : '#ffffff';
+                        const indentPx = row.nivel === 1 ? 0 : row.nivel === 2 ? 14 : 30;
+                        return (
+                          <tr
+                            key={row.partida.id}
                             style={{
-                              padding: '0.55rem 0.6rem',
-                              fontWeight: 700,
-                              color: '#0f172a',
-                              position: 'sticky',
-                              left: 0,
-                              background: '#ffffff',
+                              borderBottom: '1px solid #f1f5f9',
+                              background: rowBg,
+                              fontWeight: !row.isLeaf ? 700 : 500,
                             }}
                           >
-                            {row.partida.codigo} — {row.partida.nombre}
-                          </td>
-                          {row.meses.map((cell) => {
-                            const val = cell[matrixMetric];
-                            const isNeg = matrixMetric === 'disponible' && val < 0;
-                            return (
-                              <td
-                                key={cell.periodo}
-                                className="font-numeric"
-                                style={{
-                                  padding: '0.5rem 0.45rem',
-                                  textAlign: 'right',
-                                  color: isNeg ? '#dc2626' : val === 0 ? '#94a3b8' : '#334155',
-                                  fontWeight: isNeg ? 700 : 500,
-                                }}
-                              >
-                                {val === 0 ? '—' : formatUsd(val)}
-                              </td>
-                            );
-                          })}
-                          <td
-                            className="font-numeric"
-                            style={{
-                              padding: '0.55rem',
-                              textAlign: 'right',
-                              fontWeight: 700,
-                              background: '#f8fafc',
-                            }}
-                          >
-                            {formatUsd(row.totalAsignado)}
-                          </td>
-                          <td
-                            className="font-numeric"
-                            style={{
-                              padding: '0.55rem',
-                              textAlign: 'right',
-                              fontWeight: 700,
-                              color: '#4f46e5',
-                              background: '#f8fafc',
-                            }}
-                          >
-                            {formatUsd(row.totalEjecutado)}
-                          </td>
-                          <td
-                            className="font-numeric"
-                            style={{
-                              padding: '0.55rem',
-                              textAlign: 'right',
-                              fontWeight: 800,
-                              color: row.totalDisponible < 0 ? '#dc2626' : '#047857',
-                              background: row.totalDisponible < 0 ? '#fef2f2' : '#f8fafc',
-                            }}
-                          >
-                            {formatUsd(row.totalDisponible)}
-                          </td>
-                        </tr>
-                      ))
+                            <td
+                              style={{
+                                padding: '0.55rem 0.6rem',
+                                paddingLeft: `${10 + indentPx}px`,
+                                fontWeight: row.nivel === 1 ? 800 : !row.isLeaf ? 700 : 600,
+                                color: row.nivel === 1 ? '#312e81' : '#0f172a',
+                                position: 'sticky',
+                                left: 0,
+                                background: rowBg,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                {!row.isLeaf && (row.hasChildren || row.nivel === 1) && (
+                                  <button
+                                    type="button"
+                                    aria-label={
+                                      isCollapsed
+                                        ? `Expandir ${row.partida.nombre}`
+                                        : `Colapsar ${row.partida.nombre}`
+                                    }
+                                    onClick={() => toggleCollapse(row.partida.id)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: 0,
+                                      cursor: 'pointer',
+                                      color: '#475569',
+                                      display: 'inline-flex',
+                                    }}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight size={14} />
+                                    ) : (
+                                      <ChevronDown size={14} />
+                                    )}
+                                  </button>
+                                )}
+                                <span>
+                                  {row.partida.codigo} — {row.partida.nombre}
+                                </span>
+                              </div>
+                            </td>
+                            {row.meses.map((cell) => {
+                              const val = cell[matrixMetric];
+                              const isNeg = matrixMetric === 'disponible' && val < 0;
+                              return (
+                                <td
+                                  key={cell.periodo}
+                                  className="font-numeric"
+                                  style={{
+                                    padding: '0.5rem 0.45rem',
+                                    textAlign: 'right',
+                                    color: isNeg ? '#dc2626' : val === 0 ? '#94a3b8' : '#334155',
+                                    fontWeight: isNeg ? 700 : 500,
+                                  }}
+                                >
+                                  {val === 0 ? '—' : formatUsd(val)}
+                                </td>
+                              );
+                            })}
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.55rem',
+                                textAlign: 'right',
+                                fontWeight: 700,
+                                background: '#f8fafc',
+                              }}
+                            >
+                              {formatUsd(row.totalAsignado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.55rem',
+                                textAlign: 'right',
+                                fontWeight: 700,
+                                color: '#4f46e5',
+                                background: '#f8fafc',
+                              }}
+                            >
+                              {formatUsd(row.totalEjecutado)}
+                            </td>
+                            <td
+                              className="font-numeric"
+                              style={{
+                                padding: '0.55rem',
+                                textAlign: 'right',
+                                fontWeight: 800,
+                                color: row.totalDisponible < 0 ? '#dc2626' : '#047857',
+                                background: row.totalDisponible < 0 ? '#fef2f2' : '#f8fafc',
+                              }}
+                            >
+                              {formatUsd(row.totalDisponible)}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                   {annualMatrix.rows.length > 0 && (
@@ -1503,29 +1792,51 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                 }}
               >
                 <p style={{ margin: 0, fontSize: '0.86rem', color: '#475569' }}>
-                  Cada partida define su cuenta contable de gasto por defecto (<code>5.x</code>) y
-                  puede sobrescribir la regla de sobregiro global.
+                  Estructura de hasta <strong>3 niveles</strong>: Nivel 1 (Ministerios,
+                  Departamentos, Org. Auxiliares o Fondos Especiales) → Nivel 2 (Partidas con cuenta{' '}
+                  <code>5.x</code>) → Nivel 3 (Sub-partidas que heredan o especializan la cuenta).
                 </p>
                 {canManage && (
-                  <button
-                    type="button"
-                    onClick={openNewPartida}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.45rem 0.85rem',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      background: '#4f46e5',
-                      color: '#ffffff',
-                      fontWeight: 700,
-                      fontSize: '0.84rem',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Plus size={15} /> Nueva partida
-                  </button>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => openNewPartida(1)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid #4f46e5',
+                        background: '#ffffff',
+                        color: '#4f46e5',
+                        fontWeight: 700,
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Plus size={15} /> Nuevo Nivel 1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openNewPartida(2)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: 'none',
+                        background: '#4f46e5',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Plus size={15} /> Nueva partida (N2)
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1557,16 +1868,84 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                     </tr>
                   </thead>
                   <tbody>
-                    {(data?.partidas ?? []).map((p) => {
-                      const cuenta = cuentaById.get(p.cuenta_gasto_id);
+                    {(() => {
+                      const all = data?.partidas ?? [];
+                      const sortP = (list: PartidaEkklesia[]) =>
+                        [...list].sort((a, b) => {
+                          const d = Number(a.orden ?? 0) - Number(b.orden ?? 0);
+                          return d !== 0 ? d : a.codigo.localeCompare(b.codigo);
+                        });
+                      const ordered: PartidaEkklesia[] = [];
+                      const seen = new Set<string>();
+                      for (const l1 of sortP(all.filter((x) => (x.nivel ?? 2) === 1))) {
+                        ordered.push(l1);
+                        seen.add(l1.id);
+                        for (const l2 of sortP(
+                          all.filter((x) => (x.nivel ?? 2) === 2 && x.padre_id === l1.id),
+                        )) {
+                          ordered.push(l2);
+                          seen.add(l2.id);
+                          for (const l3 of sortP(
+                            all.filter((x) => (x.nivel ?? 2) === 3 && x.padre_id === l2.id),
+                          )) {
+                            ordered.push(l3);
+                            seen.add(l3.id);
+                          }
+                        }
+                      }
+                      for (const rest of sortP(all.filter((x) => !seen.has(x.id)))) {
+                        ordered.push(rest);
+                      }
+                      return ordered;
+                    })().map((p) => {
+                      const nivel = (p.nivel ?? 2) as PartidaNivel;
+                      const cuenta = p.cuenta_gasto_id ? cuentaById.get(p.cuenta_gasto_id) : null;
                       const tiposCount = (data?.tipos_gasto ?? []).filter(
                         (t) => t.partida_id === p.id,
                       ).length;
+                      const indentPx = nivel === 1 ? 0 : nivel === 2 ? 18 : 36;
                       return (
-                        <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '0.65rem' }}>
-                            <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                        <tr
+                          key={p.id}
+                          style={{
+                            borderBottom: '1px solid #f1f5f9',
+                            background: nivel === 1 ? '#eef2ff' : undefined,
+                          }}
+                        >
+                          <td style={{ padding: '0.65rem', paddingLeft: `${10 + indentPx}px` }}>
+                            <div
+                              style={{
+                                fontWeight: nivel === 1 ? 800 : 700,
+                                color: nivel === 1 ? '#312e81' : '#0f172a',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  padding: '0.1rem 0.35rem',
+                                  borderRadius: '4px',
+                                  marginRight: '0.4rem',
+                                  background:
+                                    nivel === 1 ? '#4338ca' : nivel === 2 ? '#e2e8f0' : '#f1f5f9',
+                                  color: nivel === 1 ? '#ffffff' : '#334155',
+                                }}
+                              >
+                                N{nivel}
+                              </span>
                               {p.codigo} — {p.nombre}
+                              {nivel === 1 && p.tipo_nivel1 && (
+                                <span
+                                  style={{
+                                    marginLeft: '0.4rem',
+                                    fontSize: '0.72rem',
+                                    color: '#4338ca',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  ({TIPO_NIVEL1_LABELS[p.tipo_nivel1] ?? p.tipo_nivel1})
+                                </span>
+                              )}
                             </div>
                             {p.descripcion && (
                               <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
@@ -1575,7 +1954,11 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                             )}
                           </td>
                           <td style={{ padding: '0.65rem' }}>
-                            {cuenta ? (
+                            {nivel === 1 ? (
+                              <span style={{ color: '#64748b', fontStyle: 'italic' }}>
+                                Agrupador (Nivel 1)
+                              </span>
+                            ) : cuenta ? (
                               <span className="font-numeric">
                                 <strong>{cuenta.codigo}</strong> {cuenta.nombre}
                               </span>
@@ -1584,21 +1967,23 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                             )}
                           </td>
                           <td style={{ padding: '0.65rem' }}>
-                            {REGLA_LABEL[p.regla_sobregiro ?? 'heredar']}
+                            {nivel === 1 ? '—' : REGLA_LABEL[p.regla_sobregiro ?? 'heredar']}
                           </td>
                           <td
                             className="font-numeric"
                             style={{ padding: '0.65rem', textAlign: 'center' }}
                           >
-                            {p.umbral_alerta_pct != null
-                              ? `${p.umbral_alerta_pct}%`
-                              : `${data?.politica_presupuesto.umbral_alerta_default_pct ?? 80}% (global)`}
+                            {nivel === 1
+                              ? '—'
+                              : p.umbral_alerta_pct != null
+                                ? `${p.umbral_alerta_pct}%`
+                                : `${data?.politica_presupuesto.umbral_alerta_default_pct ?? 80}% (global)`}
                           </td>
                           <td
                             className="font-numeric"
                             style={{ padding: '0.65rem', textAlign: 'center' }}
                           >
-                            {tiposCount}
+                            {nivel === 1 ? '—' : tiposCount}
                           </td>
                           <td style={{ padding: '0.65rem' }}>
                             <span
@@ -1616,24 +2001,63 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                           </td>
                           {canManage && (
                             <td style={{ padding: '0.65rem' }}>
-                              <button
-                                type="button"
-                                onClick={() => openEditPartida(p)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '0.3rem',
-                                  padding: '0.3rem 0.65rem',
-                                  borderRadius: 'var(--radius-sm)',
-                                  border: '1px solid var(--border-color)',
-                                  background: '#ffffff',
-                                  color: '#334155',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Edit3 size={13} /> Editar
-                              </button>
+                              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditPartida(p)}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.3rem',
+                                    padding: '0.3rem 0.6rem',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border-color)',
+                                    background: '#ffffff',
+                                    color: '#334155',
+                                    fontWeight: 600,
+                                    fontSize: '0.78rem',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <Edit3 size={13} /> Editar
+                                </button>
+                                {nivel === 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNewPartida(2, p.id)}
+                                    style={{
+                                      padding: '0.3rem 0.55rem',
+                                      borderRadius: 'var(--radius-sm)',
+                                      border: '1px solid #4f46e5',
+                                      background: '#ffffff',
+                                      color: '#4f46e5',
+                                      fontWeight: 700,
+                                      fontSize: '0.76rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    + Partida (N2)
+                                  </button>
+                                )}
+                                {nivel === 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNewPartida(3, p.id)}
+                                    style={{
+                                      padding: '0.3rem 0.55rem',
+                                      borderRadius: 'var(--radius-sm)',
+                                      border: '1px solid #4f46e5',
+                                      background: '#ffffff',
+                                      color: '#4f46e5',
+                                      fontWeight: 700,
+                                      fontSize: '0.76rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    + Sub-partida (N3)
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -1965,6 +2389,128 @@ export const EkklesiaBudgetsPageContent: React.FC<{
               </button>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div>
+                <label htmlFor="par-nivel" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Nivel jerárquico *
+                </label>
+                <select
+                  id="par-nivel"
+                  value={parNivel}
+                  onChange={(e) => {
+                    const nextNivel = Number(e.target.value) as PartidaNivel;
+                    setParNivel(nextNivel);
+                    if (nextNivel === 1) {
+                      setParPadreId('');
+                      setParCuentaId('');
+                    } else {
+                      const firstParent = (data?.partidas ?? []).find(
+                        (x) => (x.nivel ?? 2) === nextNivel - 1 && x.activa,
+                      );
+                      setParPadreId(firstParent?.id ?? '');
+                      if (nextNivel === 3 && firstParent?.cuenta_gasto_id) {
+                        setParCuentaId(firstParent.cuenta_gasto_id);
+                      }
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value={1}>Nivel 1 — Ministerio / Depto / Fondo</option>
+                  <option value={2}>Nivel 2 — Partida presupuestaria</option>
+                  <option value={3}>Nivel 3 — Sub-partida</option>
+                </select>
+              </div>
+
+              {parNivel === 1 ? (
+                <div>
+                  <label htmlFor="par-tipo-n1" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                    Tipo de Nivel 1 *
+                  </label>
+                  <select
+                    id="par-tipo-n1"
+                    value={parTipoNivel1}
+                    onChange={(e) => setParTipoNivel1(e.target.value as TipoNivel1Presupuesto)}
+                    style={{
+                      width: '100%',
+                      padding: '0.45rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <option value="ministerio">Ministerio</option>
+                    <option value="departamento">Departamento</option>
+                    <option value="org_auxiliar">Organización Auxiliar</option>
+                    <option value="fondo_especial">Fondo Especial</option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="par-padre" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                    {parNivel === 2 ? 'Agrupador Nivel 1 *' : 'Partida padre (Nivel 2) *'}
+                  </label>
+                  <select
+                    id="par-padre"
+                    required
+                    value={parPadreId}
+                    onChange={(e) => {
+                      const nextPid = e.target.value;
+                      setParPadreId(nextPid);
+                      if (parNivel === 3) {
+                        const parent = partidaById.get(nextPid);
+                        if (parent?.cuenta_gasto_id) setParCuentaId(parent.cuenta_gasto_id);
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.45rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <option value="">Seleccionar padre...</option>
+                    {(data?.partidas ?? [])
+                      .filter((x) => (x.nivel ?? 2) === parNivel - 1 && x.id !== editPartidaId)
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.codigo} — {x.nombre}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {parNivel === 1 && (data?.unidades?.length ?? 0) > 0 && (
+              <div>
+                <label htmlFor="par-unidad" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Vincular con Unidad del Organigrama (opcional)
+                </label>
+                <select
+                  id="par-unidad"
+                  value={parUnidadId}
+                  onChange={(e) => setParUnidadId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value="">Sin vínculo con Organigrama (ej. Fondo Especial)</option>
+                  {(data?.unidades ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '0.75rem' }}>
               <div>
                 <label htmlFor="par-codigo" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
@@ -1975,7 +2521,7 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                   required
                   value={parCodigo}
                   onChange={(e) => setParCodigo(e.target.value)}
-                  placeholder="P-06"
+                  placeholder={parNivel === 1 ? 'N1-02' : parNivel === 2 ? 'P-06' : 'P-06.1'}
                   style={{
                     width: '100%',
                     padding: '0.45rem',
@@ -2004,30 +2550,37 @@ export const EkklesiaBudgetsPageContent: React.FC<{
               </div>
             </div>
 
-            <div>
-              <label htmlFor="par-cuenta" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                Cuenta contable de gasto (5.x) *
-              </label>
-              <select
-                id="par-cuenta"
-                required
-                value={parCuentaId}
-                onChange={(e) => setParCuentaId(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.45rem',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <option value="">Seleccionar cuenta 5.x...</option>
-                {(data?.cuentas_gasto ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.codigo} — {c.nombre}
+            {parNivel > 1 && (
+              <div>
+                <label htmlFor="par-cuenta" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Cuenta contable de gasto (5.x){' '}
+                  {parNivel === 2 ? '*' : '(hereda de N2 si se deja vacía)'}
+                </label>
+                <select
+                  id="par-cuenta"
+                  required={parNivel === 2}
+                  value={parCuentaId}
+                  onChange={(e) => setParCuentaId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <option value="">
+                    {parNivel === 3
+                      ? 'Heredar cuenta 5.x de la Partida padre'
+                      : 'Seleccionar cuenta 5.x...'}
                   </option>
-                ))}
-              </select>
-            </div>
+                  {(data?.cuentas_gasto ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} — {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '0.75rem' }}>
               <div>
@@ -2194,14 +2747,12 @@ export const EkklesiaBudgetsPageContent: React.FC<{
                   border: '1px solid var(--border-color)',
                 }}
               >
-                <option value="">Seleccionar partida...</option>
-                {(data?.partidas ?? [])
-                  .filter((p) => p.activa)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.codigo} — {p.nombre}
-                    </option>
-                  ))}
+                <option value="">Seleccionar partida imputable...</option>
+                {leafPartidas.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {getPartidaHierarchyLabel(p, partidaById)}
+                  </option>
+                ))}
               </select>
             </div>
 

@@ -111,6 +111,7 @@ const mockModuleData: EkklesiaBudgetsModuleData = {
       activa: true,
     },
   ],
+  unidades: [{ id: 'u-org-1', nombre: 'Ministerio de Alabanza' }],
   politica_presupuesto: {
     ong_id: 'ong-1',
     regla_sobregiro_default: 'advertir_con_firma',
