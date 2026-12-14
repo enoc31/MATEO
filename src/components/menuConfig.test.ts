@@ -101,6 +101,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
     expect(moduleLabels).toEqual([
       'Tesorería',
       'Ingresos y Gastos',
+      'Presupuestos',
       'Contabilidad',
       'Comunidad',
       'Inventario',
@@ -117,6 +118,7 @@ describe('menuConfig — módulos y submódulos (barra lateral + barra horizonta
       'Efectivo',
     ]);
     expect(modules.find((m) => m.id === 'ingresos-gastos')?.defaultTo).toBe('/app/ingresos-gastos');
+    expect(modules.find((m) => m.id === 'presupuestos')?.defaultTo).toBe('/app/presupuestos');
     expect(modules.find((m) => m.id === 'accounting')?.defaultTo).toBe('/app/accounting');
     expect(modules.find((m) => m.id === 'accounting')?.submodules.map((s) => s.id)).toEqual([
       'accounting-hub',

@@ -309,15 +309,52 @@ export const AccountingHubContent: React.FC<{
             />
           )}
           {activeTab === 'presupuesto' && (
-            <EkklesiaBudgetsTab
-              presupuestos={presupuestos}
-              presupuestosV2={presupuestosV2}
-              partidas={partidas}
-              cuentas={cuentas}
-              canManage={canManage}
-              onSaveBudget={handleSaveBudget}
-              onSavePartidaBudget={handleSavePartidaBudget}
-            />
+            <div style={{ display: 'grid', gap: '0.85rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: '#eef2ff',
+                  border: '1px solid #c7d2fe',
+                  fontSize: '0.84rem',
+                  color: '#3730a3',
+                }}
+              >
+                <span>
+                  Gestiona partidas, cuentas contables (5.x), distribución anual/mensual, reglas de
+                  sobregiro y traspasos desde el nuevo <strong>Módulo de Presupuestos</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/presupuestos')}
+                  style={{
+                    padding: '0.4rem 0.8rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: 'none',
+                    background: '#4f46e5',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Ir a Presupuestos →
+                </button>
+              </div>
+              <EkklesiaBudgetsTab
+                presupuestos={presupuestos}
+                presupuestosV2={presupuestosV2}
+                partidas={partidas}
+                cuentas={cuentas}
+                canManage={canManage}
+                onSaveBudget={handleSaveBudget}
+                onSavePartidaBudget={handleSavePartidaBudget}
+              />
+            </div>
           )}
         </>
       )}

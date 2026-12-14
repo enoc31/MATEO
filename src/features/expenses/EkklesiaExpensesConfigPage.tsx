@@ -401,6 +401,42 @@ export const EkklesiaExpensesConfigContent: React.FC<{
 
         {tab === 'partidas' && (
           <div style={{ display: 'grid', gap: '0.9rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                padding: '0.75rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                background: '#eef2ff',
+                border: '1px solid #c7d2fe',
+                fontSize: '0.84rem',
+                color: '#3730a3',
+              }}
+            >
+              <span>
+                Para crear partidas, vincular cuentas contables (5.x), distribuir el año en 12
+                meses, configurar reglas de sobregiro y registrar traspasos, usa el módulo dedicado
+                de <strong>Presupuestos</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/app/presupuestos')}
+                style={{
+                  padding: '0.4rem 0.8rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  background: '#4f46e5',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Ir a Presupuestos →
+              </button>
+            </div>
             <p style={{ fontSize: '0.85rem', color: '#64748b' }}>
               Período activo: <strong className="font-numeric">{currentPeriod}</strong>
             </p>

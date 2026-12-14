@@ -169,6 +169,11 @@ const AnticiposPage = lazy(() =>
     default: module.AnticiposPage,
   })),
 );
+const EkklesiaBudgetsPage = lazy(() =>
+  import('./features/budgets/EkklesiaBudgetsPage').then((module) => ({
+    default: module.EkklesiaBudgetsPage,
+  })),
+);
 const CuentasPagoPage = lazy(() =>
   import('./features/treasury/CuentasPagoPage').then((module) => ({
     default: module.CuentasPagoPage,
@@ -621,6 +626,23 @@ const MainAppContent: React.FC = () => {
             <ProtectedRoute
               allowedRoles={['administrador', 'admin_iglesia', 'tesorero']}
               element={<EkklesiaExpensesConfigPage />}
+            />
+          }
+        />
+        <Route
+          path="presupuestos"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'auditor',
+                'lider_ministerio',
+              ]}
+              element={<EkklesiaBudgetsPage />}
             />
           }
         />
