@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { EkklesiaV2Overview } from '../../services/ekklesiaV2Types';
-import { formatUsd } from '../../utils/formatters';
+import { formatBudgetDisplayName, formatUsd } from '../../utils/formatters';
 import { buildMonthlyTrend, sumTrendTotal } from '../../utils/financeTrends';
 
 export interface ExpensesTrendChartsProps {
@@ -275,10 +275,8 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     width={160}
                     interval={0}
                     tickFormatter={(v) => {
-                      const s = String(v ?? '')
-                        .replace(/\s+/g, ' ')
-                        .trim();
-                      return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                      const s = formatBudgetDisplayName(String(v ?? ''));
+                      return s.length > 24 ? `${s.slice(0, 23)}…` : s;
                     }}
                   />
                   <Tooltip
@@ -333,10 +331,8 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                     width={160}
                     interval={0}
                     tickFormatter={(v) => {
-                      const s = String(v ?? '')
-                        .replace(/\s+/g, ' ')
-                        .trim();
-                      return s.length > 22 ? `${s.slice(0, 21)}…` : s;
+                      const s = formatBudgetDisplayName(String(v ?? ''));
+                      return s.length > 24 ? `${s.slice(0, 23)}…` : s;
                     }}
                   />
                   <Tooltip

@@ -21,7 +21,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
-import { formatUsd, formatVes } from '../../utils/formatters';
+import { formatBudgetDisplayName, formatUsd, formatVes } from '../../utils/formatters';
 import { buildIncomeExpenseMonthlyTrend, type TrendDonationInput } from '../../utils/financeTrends';
 
 export interface IngresosGastosCardsProps {
@@ -169,11 +169,12 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
     const withExpenses = data.gastos_por_partida
       .filter((p) => Number(p.ejecutado_usd ?? 0) > 0)
       .map((p) => {
-        const fullLabel = `${p.partida_codigo} ${p.partida_nombre}`.trim();
+        const displayName = formatBudgetDisplayName(p.partida_nombre);
+        const fullLabel = `${p.partida_codigo} · ${displayName}`.trim();
         return {
           key: p.partida_id,
           label: fullLabel,
-          shortLabel: truncateAxisLabel(fullLabel, 22),
+          shortLabel: truncateAxisLabel(displayName || fullLabel, 24),
           totalUsd: Number(p.ejecutado_usd ?? 0),
           percentage: Number(p.porcentaje_ejecucion.toFixed(1)),
           semaforo: p.estado_semaforo,
@@ -467,15 +468,52 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
             </div>
             <ArrowDownCircle size={22} color="var(--danger)" />
           </div>
-          <ul style={{ listStyle: 'none', display: 'grid', gap: '0.35rem', fontSize: '0.83rem' }}>
-            {data.gastos_por_partida.slice(0, 5).map((g) => (
-              <li key={g.partida_id} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#334155' }}>{g.partida_nombre}</span>
-                <span className="font-numeric" style={{ fontWeight: 600 }}>
-                  {formatUsd(g.ejecutado_usd)}
-                </span>
-              </li>
-            ))}
+          <ul style={{ listStyle: 'none', display: 'grid', gap: '0.4rem', fontSize: '0.83rem' }}>
+            {(() => {
+              const executed = data.gastos_por_partida
+                .filter((g) => Number(g.ejecutado_usd ?? 0) > 0)
+                .sort((a, b) => Number(b.ejecutado_usd ?? 0) - Number(a.ejecutado_usd ?? 0));
+              if (executed.length === 0) {
+                return (
+                  <li style={{ color: '#64748b', fontSize: '0.8rem' }}>
+                    Sin gastos ejecutados en este período.
+                  </li>
+                );
+              }
+              return executed.slice(0, 5).map((g) => {
+                const displayName = formatBudgetDisplayName(g.partida_nombre);
+                return (
+                  <li
+                    key={g.partida_id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <span
+                      title={`${g.partida_codigo} — ${displayName}`}
+                      style={{
+                        color: '#334155',
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {displayName}
+                    </span>
+                    <span
+                      className="font-numeric"
+                      style={{ fontWeight: 600, flexShrink: 0, color: '#0f172a' }}
+                    >
+                      {formatUsd(g.ejecutado_usd)}
+                    </span>
+                  </li>
+                );
+              });
+            })()}
           </ul>
         </article>
 
