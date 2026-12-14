@@ -80,6 +80,47 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(mocks.from).not.toHaveBeenCalledWith('firmas_gasto_ekklesia');
   });
 
+  it('GET /overview computes saldo_pendiente_usd and enriches tercero_nombre on ordenes_pago', async () => {
+    mocks.from.mockImplementation((table: string) => {
+      const rows =
+        table === 'terceros_ekklesia'
+          ? [{ id: UUID_1, nombre: 'Corpoelec', tipo: 'proveedor', activo: true }]
+          : table === 'ordenes_pago_ekklesia'
+            ? [
+                {
+                  id: UUID_2,
+                  numero_op: 'OP-2026-00002',
+                  tercero_id: UUID_1,
+                  descripcion: 'Pago de luz',
+                  monto_usd: 5.32,
+                  monto_pagado_usd: 0,
+                  estado: 'emitida',
+                },
+              ]
+            : [];
+      const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      const limit = vi.fn().mockReturnValue({ maybeSingle });
+      const orderOnly = vi.fn().mockReturnValue({ limit, data: rows, error: null });
+      const eqOrder = vi.fn().mockResolvedValue({ data: rows, error: null });
+      const eq = vi.fn().mockReturnValue({
+        order: eqOrder,
+        maybeSingle,
+        then: (resolve: (v: { data: unknown[]; error: null }) => void) =>
+          resolve({ data: rows, error: null }),
+      });
+      return { select: vi.fn().mockReturnValue({ eq, order: orderOnly }) };
+    });
+
+    const res = await OVERVIEW_GET(new Request('http://localhost/api/expenses/v2/overview'));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ordenes_pago: Array<{ saldo_pendiente_usd: number; tercero_nombre: string | null }>;
+    };
+    expect(body.ordenes_pago).toHaveLength(1);
+    expect(body.ordenes_pago[0].saldo_pendiente_usd).toBe(5.32);
+    expect(body.ordenes_pago[0].tercero_nombre).toBe('Corpoelec');
+  });
+
   it('POST /direct validates payload and calls registrar_gasto_directo_v2', async () => {
     const bad = await DIRECT_POST(jsonReq('http://localhost/api/expenses/v2/direct', {}));
     expect(bad.status).toBe(400);
