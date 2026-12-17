@@ -94,6 +94,9 @@ export const EXPENSE_APPROVE_ROLES = [
   'director',
 ] as const;
 
+/** Who changes the Unidades of the Organigrama: sub-Unidades, names and Tipos (#93). */
+export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
+
 /** Roles that register, pay and post Ekklesia expenses directly. */
 export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
   'administrador',

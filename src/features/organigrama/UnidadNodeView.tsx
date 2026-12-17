@@ -27,7 +27,7 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
         className="org-box-main"
         aria-label={unidadLabel(u.nombre, tipo, u.archivada)}
         aria-pressed={u.id === ui.focusUnit}
-        onClick={() => ui.focus(u.id)}
+        onClick={() => ui.abrir(u.id)}
       >
         <span className="org-box-type">{tipoMeta(tipo, u.archivada)}</span>
         <span className="org-box-name">{u.nombre}</span>

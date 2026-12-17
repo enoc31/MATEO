@@ -20,6 +20,7 @@ import type { Organizacion } from '../../services/organizacion';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { boundsOf, layoutOrg, type OrgLayout, type UnidadNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
+import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
 type Flow = ReactFlowInstance<UnidadNode, Edge>;
@@ -86,11 +87,18 @@ function ZoomLabel() {
 }
 
 /** The Organigrama, variant D: the navigator on the left and the chart on the right. */
-export const OrganigramaView: React.FC<{ org: Organizacion }> = ({ org }) => {
+interface OrganigramaViewProps {
+  org: Organizacion;
+  /** The structure commands, for the Administrador and the Secretario; null for the rest. */
+  editor: EditorOrganigrama | null;
+}
+
+export const OrganigramaView: React.FC<OrganigramaViewProps> = ({ org, editor }) => {
   const rf = useReactFlow<UnidadNode, Edge>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([org.raiz.id]));
   const [showArchived, setShowArchived] = useState(false);
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
+  const [detalle, setDetalle] = useState<string | null>(null);
   const [flowReady, setFlowReady] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const framedOnEntry = useRef(false);
@@ -116,8 +124,14 @@ export const OrganigramaView: React.FC<{ org: Organizacion }> = ({ org }) => {
     });
 
   // Positions are computed, not measured, so the next layout can be framed at once.
-  const selectUnit = (id: string) => {
+  /** Focuses the box of a Unidad and opens its detail. */
+  const abrirDetalle = (id: string) => {
     setFocusUnit(id);
+    setDetalle(id);
+  };
+
+  const selectUnit = (id: string) => {
+    abrirDetalle(id);
     const next = new Set(expanded);
     for (const ancestro of org.ruta(id).slice(0, -1)) next.add(ancestro.id);
     setExpanded(next);
@@ -133,7 +147,16 @@ export const OrganigramaView: React.FC<{ org: Organizacion }> = ({ org }) => {
     expanded,
     showArchived,
     toggle,
-    focus: setFocusUnit,
+    abrir: abrirDetalle,
+  };
+
+  // A new sub-Unidad shows up at once: its Unidad superior opens in the chart.
+  const editorQueExpande: EditorOrganigrama | null = editor && {
+    ...editor,
+    agregarSubunidad: async (nueva) => {
+      await editor.agregarSubunidad(nueva);
+      setExpanded((prev) => new Set(prev).add(nueva.padreId));
+    },
   };
 
   const minimapColor = (n: UnidadNode) =>
@@ -249,6 +272,16 @@ export const OrganigramaView: React.FC<{ org: Organizacion }> = ({ org }) => {
           </div>
         </section>
       </div>
+      {detalle && (
+        <UnidadDetalle
+          org={org}
+          unidadId={detalle}
+          editor={editorQueExpande}
+          mostrarArchivadas={showArchived}
+          onClose={() => setDetalle(null)}
+          onOpen={selectUnit}
+        />
+      )}
     </div>
   );
 };

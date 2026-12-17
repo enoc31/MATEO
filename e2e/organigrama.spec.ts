@@ -110,13 +110,39 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
       expect(after.x - before.x).toBeCloseTo(160, 0);
       expect(after.y - before.y).toBeCloseTo(60, 0);
       await expect(jovenes).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     });
 
-    test('un clic en una caja solo la enfoca', async ({ page }) => {
+    test('un clic en una caja la enfoca y abre el detalle de su Unidad', async ({ page }) => {
       await box(page, 'Comité de Finanzas').click();
 
       await expect(box(page, 'Comité de Finanzas')).toHaveAttribute('aria-pressed', 'true');
+      const detalle = page.getByRole('dialog', { name: 'Comité de Finanzas' });
+      await expect(detalle).toBeVisible();
+      await expect(detalle.getByRole('navigation', { name: 'Ruta desde la raíz' })).toContainText(
+        'Iglesia',
+      );
+
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
+    });
+
+    test('el Administrador agrega una sub-Unidad y aparece en el organigrama', async ({ page }) => {
+      const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
+      await nav.getByRole('button', { name: 'Ministerio de Alabanza, Ministerio' }).click();
+      const detalle = page.getByRole('dialog', { name: 'Ministerio de Alabanza' });
+      await detalle.getByRole('button', { name: 'Agregar sub-Unidad' }).click();
+      await detalle.getByLabel('Nombre').fill('Danza');
+      await detalle.getByRole('button', { name: 'Agregar sub-Unidad' }).click();
+
+      await expect(detalle.getByRole('status')).toHaveText('Sub-Unidad «Danza» agregada.');
+      await detalle.getByRole('button', { name: 'Cerrar' }).click();
+      await expect(box(page, 'Danza')).toBeVisible();
+
+      // It stays after reloading the page.
+      await page.reload();
+      await nav.getByRole('searchbox', { name: 'Buscar Unidad' }).fill('danza');
+      await expect(nav.getByRole('button', { name: 'Danza, Ministerio' })).toBeVisible();
     });
 
     test('la rueda hace zoom y el doble clic no', async ({ page }) => {
