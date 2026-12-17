@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { NativeNavLink } from './NativeNavLink';
 import { ChevronLeft, ChevronRight, Compass, LayoutGrid, LogOut } from 'lucide-react';
 import { getMenuIcon, type ResolvedNavigationModule } from './menuConfig';
+import { useRoleLabels } from '../context/roleLabels';
 import './SidebarNav.css';
 
 export interface SidebarNavProps {
@@ -38,6 +39,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onOpenGuide,
   onLogout,
 }) => {
+  const { labelFor } = useRoleLabels();
   const NavigationLink = nativeLinks ? NativeNavLink : Link;
 
   const { principalModules, operationModules, managementModules } = useMemo(
@@ -121,7 +123,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </button>
 
         <div className="sn-user-meta">
-          <div className="sn-user-role">{userRole.toUpperCase()}</div>
+          <div className="sn-user-role">{labelFor(userRole)}</div>
           <div className="sn-user-name" title={userName}>
             {userName}
           </div>

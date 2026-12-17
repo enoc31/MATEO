@@ -9,6 +9,7 @@ import { LocationSelector } from '../../components/LocationSelector';
 import { formatFullAddress, parseFullAddress } from '../../data/venezuelaLocations';
 import { ConvencionCampos, ConvencionFicha } from './ConvencionPerfil';
 import './OrganizationProfile.css';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 export const OrganizationProfile: React.FC = () => {
   const { activeOng, profile, refreshProfile } = useAuth();
@@ -44,11 +45,12 @@ export const OrganizationProfile: React.FC = () => {
   const targetOngId = activeOng?.id || profile?.ong_id;
   // Only an Iglesia has a Convención (#92).
   const isEkklesia = ongData?.tipo_organizacion === 'ekklesia';
-  const canEdit =
-    profile?.rol === 'administrador' ||
-    profile?.rol === 'admin_iglesia' ||
-    profile?.rol === 'director' ||
-    profile?.rol === 'super_admin';
+  const canEdit = hasAnyRole(profile, [
+    'administrador',
+    'admin_iglesia',
+    'director',
+    'super_admin',
+  ]);
 
   const populateFields = useCallback((ong: Ong) => {
     setNombre(ong.nombre || '');

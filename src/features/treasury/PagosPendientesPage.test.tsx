@@ -49,7 +49,7 @@ describe('PagosPendientesPage', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] },
     );
 
     const op2 = await ekklesiaV2Api.registerDirectExpense(
@@ -70,13 +70,13 @@ describe('PagosPendientesPage', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' },
+      { ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] },
     );
 
     render(
       <PagosPendientesContent
         navigate={vi.fn()}
-        actor={{ ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' }}
+        actor={{ ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] }}
       />,
     );
 

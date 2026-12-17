@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
+import { hasRole } from '../utils/rolePermissions';
 
 export default function PublicAuthGate({ children }: { children: ReactNode }) {
   const { profile, loading, isPasswordRecovery } = useAuth();
@@ -10,7 +11,7 @@ export default function PublicAuthGate({ children }: { children: ReactNode }) {
   const destination = isPasswordRecovery
     ? '/update-password'
     : profile
-      ? profile.rol === 'super_admin'
+      ? hasRole(profile, 'super_admin')
         ? '/saas-admin/dashboard'
         : '/app'
       : null;

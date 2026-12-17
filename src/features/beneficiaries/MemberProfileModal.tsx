@@ -15,6 +15,7 @@ import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
+import { AccesoPanel } from './AccesoPanel';
 
 interface MemberProfileModalProps {
   member: Beneficiary | null;
@@ -652,6 +653,9 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     onUpdate?.();
                   }}
                 />
+              )}
+              {isEkklesia && (
+                <AccesoPanel key={`acceso-${activeMember.id}`} persona={activeMember} />
               )}
               <div
                 style={{
