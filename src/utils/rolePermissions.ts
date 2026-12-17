@@ -97,6 +97,18 @@ export const EXPENSE_APPROVE_ROLES = [
 /** Who changes the Unidades of the Organigrama: sub-Unidades, names and Tipos (#93). */
 export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] as const;
 
+/**
+ * The Roles globales (GLOSSARY.md): their Alcance is always the whole Iglesia.
+ * They read every Cargo of the Iglesia, not only those of leadership (#96).
+ */
+export const GLOBAL_ROLES = [
+  'admin_iglesia',
+  'administrador',
+  'secretario',
+  'tesorero',
+  'auditor_iglesia',
+] as const;
+
 /** Roles that register, pay and post Ekklesia expenses directly. */
 export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
   'administrador',

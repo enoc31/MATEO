@@ -1,5 +1,9 @@
 import type { Beneficiary, UserWithOng } from './api';
+import { PERSONAS_KEY } from './personas';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
+
+/** Where Modo Demostración keeps the directory of Personas (api.ts seeds it). */
+export const PERSONAS_DEMO_KEY = PERSONAS_KEY;
 
 type PersonaDemo = Pick<
   Beneficiary,
