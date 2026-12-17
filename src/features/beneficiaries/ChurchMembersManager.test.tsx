@@ -1,17 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ChurchMembersManager } from './ChurchMembersManager';
-import { api } from '../../services/api';
+import { api, type Beneficiary } from '../../services/api';
+import * as AuthContextModule from '../../context/AuthContext';
 
-vi.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({
-    activeOng: {
-      id: 'd8ce7633-e4a0-4498-93ac-fa48f9242f96',
-      nombre: 'Primera Iglesia Bautista de Los Teques',
-      tipo_organizacion: 'ekklesia',
-    },
-  }),
-}));
+vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 
 vi.mock('../../components/NotificationProvider', () => ({
   useNotifications: () => ({
@@ -22,46 +15,99 @@ vi.mock('../../components/NotificationProvider', () => ({
 vi.mock('../../services/api', () => ({
   api: {
     getBeneficiaries: vi.fn(),
+    saveBeneficiary: vi.fn(),
     getDonations: vi.fn().mockResolvedValue([]),
   },
 }));
+
+const IGLESIA_ID = 'd8ce7633-e4a0-4498-93ac-fa48f9242f96';
+
+function signIn(roles: string[]) {
+  vi.mocked(AuthContextModule.useAuth).mockReturnValue({
+    activeOng: {
+      id: IGLESIA_ID,
+      nombre: 'Primera Iglesia Bautista de Los Teques',
+      logo_url: null,
+      tipo_organizacion: 'ekklesia',
+    },
+    profile: { id: 'u-1', nombre_completo: 'Usuario de prueba', roles },
+  } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
+}
+
+const persona = (overrides: Partial<Beneficiary>): Beneficiary => ({
+  id: 'mem',
+  jornada_id: 'jor-1',
+  url_firma: null,
+  created_at: '2026-11-21T00:00:00Z',
+  nombre: 'Nombre',
+  apellido: 'Apellido',
+  cedula: 'V-1',
+  sexo: 'Femenino',
+  fecha_nacimiento: '1990-01-01',
+  ...overrides,
+});
+
+const PERSONAS: Beneficiary[] = [
+  persona({
+    id: 'mem-1',
+    nombre: 'Ricardo',
+    apellido: 'Flores',
+    cedula: 'V-21651947',
+    sexo: 'Masculino',
+    bautizado: true,
+    cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
+    condicion: 'miembro_formal',
+  }),
+  persona({
+    id: 'mem-2',
+    nombre: 'Rosa',
+    apellido: 'Villalobos',
+    condicion: 'inactivo',
+    motivo_inactividad: 'fallecido',
+    // The old mixed state is no longer read: Bautizado comes from its own field.
+    tipo_donacion: ['Bautizado', 'Ekklesia'],
+    bautizado: false,
+  }),
+  persona({
+    id: 'mem-null',
+    nombre: null as unknown as string,
+    apellido: null as unknown as string,
+    cedula: null as unknown as string,
+    fecha_nacimiento: '',
+    bautizado: false,
+  }),
+];
+
+async function openNewPersonaForm() {
+  render(<ChurchMembersManager />);
+  await screen.findByText(/Ricardo Flores/i);
+  fireEvent.click(screen.getByRole('button', { name: /Registrar Nuevo Miembro/ }));
+  const nombre = await screen.findByPlaceholderText('Ej: Pedro');
+  fireEvent.change(nombre, { target: { value: 'Pedro' } });
+  fireEvent.change(screen.getByPlaceholderText('Ej: Pérez'), { target: { value: 'Pérez' } });
+  const form = nombre.closest('form');
+  if (!form) throw new Error('The form for a new Persona is missing');
+  const fecha = form.querySelector('input[type="date"]');
+  if (!fecha) throw new Error('The birth date field is missing');
+  fireEvent.change(fecha, { target: { value: '1990-02-03' } });
+  return form;
+}
 
 describe('ChurchMembersManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
+    vi.mocked(api.getBeneficiaries).mockResolvedValue(PERSONAS);
+    vi.mocked(api.saveBeneficiary).mockImplementation(async (b) => ({
+      ...b,
+      id: 'mem-new',
+      url_firma: null,
+      created_at: '2026-12-09T00:00:00Z',
+    }));
   });
 
   it('renders members and filters safely even when nullable fields are missing', async () => {
-    vi.mocked(api.getBeneficiaries).mockResolvedValue([
-      {
-        id: 'mem-1',
-        jornada_id: 'jor-1',
-        url_firma: null,
-        created_at: '2026-11-21T00:00:00Z',
-        nombre: 'Ricardo',
-        apellido: 'Flores',
-        cedula: 'V-21651947',
-        sexo: 'Masculino',
-        fecha_nacimiento: '1992-09-07',
-        bautizado: true,
-        cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
-        tipo_donacion: ['Bautizado', 'Ekklesia'],
-      },
-      {
-        id: 'mem-null',
-        jornada_id: 'jor-1',
-        url_firma: null,
-        created_at: '2026-11-21T00:00:00Z',
-        nombre: null as unknown as string,
-        apellido: null as unknown as string,
-        cedula: null as unknown as string,
-        sexo: 'Femenino',
-        fecha_nacimiento: '',
-        bautizado: false,
-      },
-    ]);
-
+    signIn(['admin_iglesia']);
     render(<ChurchMembersManager />);
 
     await waitFor(() => {
@@ -75,5 +121,72 @@ describe('ChurchMembersManager', () => {
     fireEvent.change(searchInput, { target: { value: 'Ricardo' } });
 
     expect(screen.getByText(/Ricardo Flores/i)).toBeInTheDocument();
+  });
+
+  it('shows each Persona’s Condición and filters by it', async () => {
+    signIn(['pastor']);
+    render(<ChurchMembersManager />);
+
+    expect(await screen.findByText('Miembro formal')).toBeInTheDocument();
+    expect(screen.getByText('Inactivo · Fallecido')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filtrar por Condición' }), {
+      target: { value: 'inactivo' },
+    });
+
+    expect(screen.getByText(/Rosa Villalobos/)).toBeInTheDocument();
+    expect(screen.queryByText(/Ricardo Flores/)).not.toBeInTheDocument();
+  });
+
+  it('counts the baptised from their own field, not from the old mixed state', async () => {
+    signIn(['pastor']);
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Ricardo Flores/i);
+
+    fireEvent.change(screen.getByDisplayValue('Todos (Bautismo)'), {
+      target: { value: 'bautizado' },
+    });
+
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.queryByText(/Rosa Villalobos/)).not.toBeInTheDocument();
+  });
+
+  it('asks the Secretario for the Condición of a new Persona and saves it', async () => {
+    signIn(['secretario']);
+    const form = await openNewPersonaForm();
+
+    fireEvent.change(screen.getByLabelText('Condición de membresía'), {
+      target: { value: 'inactivo' },
+    });
+    fireEvent.submit(form);
+    expect(
+      await screen.findByText('Indica por qué la Persona queda Inactiva.'),
+    ).toBeInTheDocument();
+    expect(api.saveBeneficiary).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Motivo de inactividad'), {
+      target: { value: 'trasladado' },
+    });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(api.saveBeneficiary).toHaveBeenCalled());
+    const [guardado] = vi.mocked(api.saveBeneficiary).mock.calls[0];
+    expect(guardado).toMatchObject({ condicion: 'inactivo', motivo_inactividad: 'trasladado' });
+    expect(guardado.tipo_donacion).toEqual(['Ekklesia', 'MIEMBRO GENERAL']);
+  });
+
+  it('registers a new Persona as Visitante when a Pastor adds it', async () => {
+    signIn(['pastor']);
+    const form = await openNewPersonaForm();
+
+    expect(screen.queryByLabelText('Condición de membresía')).not.toBeInTheDocument();
+    expect(screen.getByText(/Se registra como/)).toHaveTextContent('Visitante');
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(api.saveBeneficiary).toHaveBeenCalled());
+    expect(vi.mocked(api.saveBeneficiary).mock.calls[0][0]).toMatchObject({
+      condicion: 'visitante',
+      motivo_inactividad: null,
+    });
   });
 });

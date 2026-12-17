@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TesoreriaCards } from './TesoreriaCards';
 import type { TesoreriaDashboardData } from '../../services/ekklesiaV2Types';
 
@@ -44,7 +44,7 @@ const mockData: TesoreriaDashboardData = {
 };
 
 describe('TesoreriaCards', () => {
-  it('renders all 6 treasury cards with highlighted cash flow and handles period change', () => {
+  it('renders all 6 Figma treasury cards, opens interactive detail overlays, and handles period change', () => {
     const onPeriodoChange = vi.fn();
     const onNavigate = vi.fn();
 
@@ -59,16 +59,31 @@ describe('TesoreriaCards', () => {
 
     const flujoCard = screen.getByTestId('card-flujo-caja');
     expect(flujoCard).toHaveAttribute('data-highlight', 'true');
-    expect(screen.getByTestId('card-saldos-cuentas')).toHaveTextContent('Banesco USD');
+    expect(flujoCard).toHaveTextContent(/2\.800,00/);
+    expect(screen.getByTestId('card-saldos-cuentas')).toHaveTextContent(/5\.300,00/);
     expect(screen.getByTestId('card-pagos-pendientes')).toHaveTextContent('OP-2026-00010');
     expect(screen.getByTestId('card-anticipos-saldo')).toHaveTextContent(/150[.,]00/);
     expect(screen.getByTestId('card-movimientos-sin-conciliar')).toHaveTextContent(/385[.,]00/);
-    expect(screen.getByTestId('card-efectivo-caja')).toHaveTextContent('2026-12-05');
+    expect(screen.getByTestId('card-efectivo-caja')).toHaveTextContent('5 dic 2026');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trimestre' }));
     expect(onPeriodoChange).toHaveBeenCalledWith('trimestre');
 
-    fireEvent.click(screen.getByRole('button', { name: /Ir a pagos pendientes/i }));
+    // Clicking Saldos card opens its detail overlay with account breakdown
+    fireEvent.click(screen.getByTestId('card-saldos-cuentas'));
+    const saldosDialog = screen.getByRole('dialog');
+    expect(within(saldosDialog).getByText('Banesco USD')).toBeInTheDocument();
+    expect(within(saldosDialog).getByText('Caja Principal')).toBeInTheDocument();
+
+    // Closing overlay via Cerrar button
+    fireEvent.click(within(saldosDialog).getByRole('button', { name: /Cerrar/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Clicking Pagos pendientes card opens detail overlay and navigates on CTA click
+    fireEvent.click(screen.getByTestId('card-pagos-pendientes'));
+    const pagosDialog = screen.getByRole('dialog');
+    expect(within(pagosDialog).getByText(/OP-2026-00010/)).toBeInTheDocument();
+    fireEvent.click(within(pagosDialog).getByRole('button', { name: /Ir a pagos pendientes/i }));
     expect(onNavigate).toHaveBeenCalledWith('/app/pagos-pendientes');
   });
 });

@@ -19,7 +19,14 @@ import {
   type TipoDocumentoSoporte,
 } from '../../services/ekklesiaV2Types';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  isMinistryLeaderOnly,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import { formatUsd, formatVes } from '../../utils/formatters';
+import { getPartidaHierarchyLabel, isImputableBudgetNode } from '../../utils/budgetSummaryPdf';
 
 interface CorrectionLocationState {
   corregirGastoId?: string;
@@ -34,10 +41,10 @@ export const EkklesiaRegisterExpensePage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
 
   const state = (location.state as CorrectionLocationState | null) ?? null;
@@ -62,14 +69,10 @@ export const EkklesiaRegisterExpenseContent: React.FC<{
     () => corregirGastoIdProp || (search ? new URLSearchParams(search).get('corregir') : null),
     [corregirGastoIdProp, search],
   );
-  const role = actor?.role ?? 'tesorero';
+  const actorRoles = rolesOrDefault(actor?.roles, 'tesorero');
   const actorOngId = actor?.ongId;
-  const isLeader = role === 'lider_ministerio';
-  const canPayNow =
-    role === 'administrador' ||
-    role === 'admin_iglesia' ||
-    role === 'tesorero' ||
-    role === 'super_admin';
+  const isLeader = isMinistryLeaderOnly(actorRoles);
+  const canPayNow = hasAnyRole(actorRoles, EKKLESIA_EXPENSE_MANAGE_ROLES);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -546,11 +549,17 @@ export const EkklesiaRegisterExpenseContent: React.FC<{
                 border: '1px solid var(--border-color)',
               }}
             >
-              {(overview?.partidas ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.codigo} — {p.nombre}
-                </option>
-              ))}
+              {(() => {
+                const all = (overview?.partidas ?? []).filter((p) => p.activa);
+                const byId = new Map(all.map((p) => [p.id, p]));
+                return all
+                  .filter((p) => isImputableBudgetNode(p, all))
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {getPartidaHierarchyLabel(p, byId)}
+                    </option>
+                  ));
+              })()}
             </select>
           </div>
         </div>

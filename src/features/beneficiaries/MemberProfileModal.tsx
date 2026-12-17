@@ -13,6 +13,9 @@ import {
 import { api, type Beneficiary, type Donation } from '../../services/api';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
+import { CondicionBadge } from './CondicionBadge';
+import { CondicionPanel } from './CondicionPanel';
+import { AccesoPanel } from './AccesoPanel';
 
 interface MemberProfileModalProps {
   member: Beneficiary | null;
@@ -314,6 +317,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 >
                   {cargoDisplay}
                 </span>
+                {isEkklesia && (
+                  <CondicionBadge
+                    condicion={activeMember.condicion}
+                    motivo={activeMember.motivo_inactividad}
+                  />
+                )}
                 <span
                   style={{
                     backgroundColor: member.bautizado ? '#22C55E' : '#F59E0B',
@@ -631,6 +640,23 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           {/* TAB 2: INFORMACIÓN ECLESIÁSTICA & MINISTERIOS */}
           {activeTab === 'ecclesiastical' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
+              {isEkklesia && (
+                <CondicionPanel
+                  key={activeMember.id}
+                  persona={activeMember}
+                  onCambiada={(nueva) => {
+                    setCurrentMember({
+                      ...activeMember,
+                      condicion: nueva.condicion,
+                      motivo_inactividad: nueva.motivo,
+                    });
+                    onUpdate?.();
+                  }}
+                />
+              )}
+              {isEkklesia && (
+                <AccesoPanel key={`acceso-${activeMember.id}`} persona={activeMember} />
+              )}
               <div
                 style={{
                   display: 'grid',

@@ -2,15 +2,20 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Mail, Copy, Check, RefreshCw, Trash2, Clock } from 'lucide-react';
 import { api, requisitionsApi, type Invitation } from '../../services/api';
 import { useAuth, type UserRole } from '../../context/AuthContext';
+import { useRoleLabels } from '../../context/roleLabels';
+import { RoleLabelsEditor } from './RoleLabelsEditor';
 import { supabase } from '../../supabaseClient';
 import { UserInviteModal } from './UserInviteModal';
-import { EKKLESIA_ROLE_OPTIONS, ONG_ROLE_OPTIONS } from '../../utils/rolePermissions';
+import { RolesUsuario } from './RolesUsuario';
+import { rolesUsuarioApi } from '../../services/rolesUsuarioApi';
+import { ONG_ROLE_OPTIONS } from '../../utils/rolePermissions';
 
 interface UserItem {
   id: string;
   email: string;
   nombre_completo: string;
   rol: UserRole;
+  roles: UserRole[];
   aprobado: boolean;
   ong_id?: string;
   created_at: string;
@@ -18,6 +23,9 @@ interface UserItem {
 
 export const UserManagement: React.FC = () => {
   const { activeOng, profile } = useAuth();
+  const { labelFor } = useRoleLabels();
+  // An Iglesia gives several Roles de sistema per Usuario; an ONG keeps one (#88).
+  const esIglesia = activeOng?.tipo_organizacion === 'ekklesia';
 
   const [users, setUsers] = useState<UserItem[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -82,7 +90,11 @@ export const UserManagement: React.FC = () => {
     setSuccess(null);
     const selectedRole = tempRoles[userId];
     try {
-      await api.updateUserProfile(userId, { aprobado: true, rol: selectedRole });
+      // In an Iglesia the roles are already chosen with «Cambiar roles».
+      await api.updateUserProfile(
+        userId,
+        esIglesia ? { aprobado: true } : { aprobado: true, rol: selectedRole },
+      );
       setSuccess('Usuario aprobado correctamente.');
       await loadUsers();
     } catch (err: unknown) {
@@ -103,6 +115,14 @@ export const UserManagement: React.FC = () => {
       const msg = err instanceof Error ? err.message : 'Error al actualizar el rol del usuario.';
       setError(msg);
     }
+  };
+
+  const handleRolesChange = async (user: UserItem, roles: UserRole[]) => {
+    setError(null);
+    setSuccess(null);
+    await rolesUsuarioApi.cambiar(user, roles, profile ?? { roles: [] });
+    setSuccess(`Roles de ${user.nombre_completo} actualizados.`);
+    await loadUsers();
   };
 
   const handleSuspend = async (userId: string) => {
@@ -137,18 +157,9 @@ export const UserManagement: React.FC = () => {
     setSuccess(null);
     setResendingId(inv.id);
     try {
-      const inviteUrl = `${window.location.origin}/aceptar-invitacion?token=${inv.token}`;
       const { data: fnData, error: fnError } = await supabase.functions.invoke(
         'notify-invitation',
-        {
-          body: {
-            email: inv.email,
-            rol: inv.rol,
-            ongNombre: activeOng?.nombre || 'la Iglesia',
-            inviteUrl,
-            invitadoPorNombre: profile?.nombre_completo || 'Un Administrador',
-          },
-        },
+        { body: { invitationId: inv.id } },
       );
       if (fnError) throw new Error(fnError.message || 'No se pudo reenviar el correo.');
       if (fnData?.error) throw new Error(fnData.error);
@@ -203,11 +214,6 @@ export const UserManagement: React.FC = () => {
       inv.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.rol.toLowerCase().includes(searchTerm.toLowerCase())
     );
-  });
-
-  const roleLabelsMap: Record<string, string> = {};
-  [...EKKLESIA_ROLE_OPTIONS, ...ONG_ROLE_OPTIONS].forEach((opt) => {
-    roleLabelsMap[opt.value] = opt.label;
   });
 
   const pendingCount = users.filter((u) => !u.aprobado).length + invitations.length;
@@ -458,7 +464,7 @@ export const UserManagement: React.FC = () => {
                           fontSize: '0.78rem',
                         }}
                       >
-                        {roleLabelsMap[inv.rol] || inv.rol.toUpperCase()}
+                        {labelFor(inv.rol)}
                       </span>
                     </td>
                     <td style={{ padding: '1rem 1.5rem', fontSize: '0.82rem', color: '#475569' }}>
@@ -629,7 +635,7 @@ export const UserManagement: React.FC = () => {
                     opacity: 0.8,
                   }}
                 >
-                  Rol Asignado
+                  {esIglesia ? 'Roles' : 'Rol Asignado'}
                 </th>
                 <th
                   style={{
@@ -647,7 +653,7 @@ export const UserManagement: React.FC = () => {
             <tbody>
               {filteredUsers.map((user) => {
                 const currentTempRole = tempRoles[user.id] || user.rol;
-                const isRoleChanged = currentTempRole !== user.rol;
+                const isRoleChanged = !esIglesia && currentTempRole !== user.rol;
 
                 return (
                   <tr
@@ -690,33 +696,34 @@ export const UserManagement: React.FC = () => {
 
                     {/* Rol sugerido/modificable */}
                     <td style={{ padding: '1.2rem 1.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <select
-                          className="form-input"
-                          style={{
-                            padding: '0.35rem 0.5rem',
-                            fontSize: '0.85rem',
-                            width: 'auto',
-                            minWidth: '150px',
-                            borderColor: isRoleChanged ? 'var(--accent)' : '#cbd5e1',
-                          }}
-                          value={currentTempRole}
-                          onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
-                        >
-                          {(activeOng?.tipo_organizacion === 'ekklesia'
-                            ? EKKLESIA_ROLE_OPTIONS
-                            : ONG_ROLE_OPTIONS
-                          ).map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                          {activeOng?.tipo_organizacion === 'ekklesia' &&
-                            currentTempRole === 'administrador' && (
-                              <option value="administrador">Administrador General (Legacy)</option>
-                            )}
-                        </select>
-                      </div>
+                      {esIglesia ? (
+                        <RolesUsuario
+                          usuario={user}
+                          esUnoMismo={user.id === profile?.id}
+                          onGuardar={(roles) => handleRolesChange(user, roles)}
+                        />
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <select
+                            className="form-input"
+                            style={{
+                              padding: '0.35rem 0.5rem',
+                              fontSize: '0.85rem',
+                              width: 'auto',
+                              minWidth: '150px',
+                              borderColor: isRoleChanged ? 'var(--accent)' : '#cbd5e1',
+                            }}
+                            value={currentTempRole}
+                            onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
+                          >
+                            {ONG_ROLE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {labelFor(opt.value)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </td>
 
                     {/* Acciones */}
@@ -785,6 +792,8 @@ export const UserManagement: React.FC = () => {
           </table>
         )}
       </div>
+
+      <RoleLabelsEditor />
 
       {/* Modal de Invitación — el nuevo usuario crea su propia contraseña */}
       <UserInviteModal

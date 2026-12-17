@@ -24,6 +24,15 @@ export interface MonthlyTrendPoint {
   count: number;
 }
 
+export interface IncomeExpenseMonthlyPoint {
+  /** Clave ordenable con formato `YYYY-MM`. */
+  key: string;
+  /** Etiqueta legible, por ejemplo `nov 2026`. */
+  label: string;
+  ingresosUsd: number;
+  gastosUsd: number;
+}
+
 export interface BreakdownPoint {
   key: string;
   label: string;
@@ -260,4 +269,69 @@ export function sumTrendTotal(series: readonly MonthlyTrendPoint[]): number {
     series.reduce((total, point) => total + point.totalUsd, 0),
     2,
   );
+}
+
+/**
+ * Serie mensual combinada de ingresos y gastos en USD, del mes más antiguo al más reciente.
+ * Sigue la misma semántica de `buildMonthlyTrend` (omite el mes actual si ambos están en cero).
+ */
+export function buildIncomeExpenseMonthlyTrend(
+  incomes: readonly TrendDonationInput[],
+  expenses: readonly TrendDonationInput[],
+  options: MonthlyTrendOptions = {},
+): IncomeExpenseMonthlyPoint[] {
+  const requested = options.months ?? DEFAULT_MONTHS;
+  const months = Math.min(Math.max(Math.trunc(requested) || DEFAULT_MONTHS, 1), MAX_MONTHS);
+  const reference = options.referenceDate ?? new Date();
+  const includeEmptyCurrentMonth = options.includeEmptyCurrentMonth ?? false;
+
+  const monthKeysWithData = new Set<string>();
+  for (const item of incomes) {
+    const key = monthKeyOf(item.fecha);
+    if (key) monthKeysWithData.add(key);
+  }
+  for (const item of expenses) {
+    const key = monthKeyOf(item.fecha);
+    if (key) monthKeysWithData.add(key);
+  }
+
+  let endAbsolute = reference.getFullYear() * 12 + reference.getMonth();
+  const currentMonthKey = monthKeyFromAbsolute(endAbsolute);
+  if (!includeEmptyCurrentMonth && !monthKeysWithData.has(currentMonthKey)) {
+    endAbsolute -= 1;
+  }
+
+  const buckets = new Map<string, { ingresosUsd: number; gastosUsd: number }>();
+  const series: IncomeExpenseMonthlyPoint[] = [];
+
+  for (let offset = months - 1; offset >= 0; offset -= 1) {
+    const key = monthKeyFromAbsolute(endAbsolute - offset);
+    buckets.set(key, { ingresosUsd: 0, gastosUsd: 0 });
+    series.push({ key, label: monthLabelOf(key), ingresosUsd: 0, gastosUsd: 0 });
+  }
+
+  for (const item of incomes) {
+    const key = monthKeyOf(item.fecha);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (!bucket) continue;
+    bucket.ingresosUsd += donationAmountUsd(item);
+  }
+
+  for (const item of expenses) {
+    const key = monthKeyOf(item.fecha);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (!bucket) continue;
+    bucket.gastosUsd += donationAmountUsd(item);
+  }
+
+  return series.map((point) => {
+    const bucket = buckets.get(point.key);
+    return {
+      ...point,
+      ingresosUsd: roundTo(bucket?.ingresosUsd ?? 0, 2),
+      gastosUsd: roundTo(bucket?.gastosUsd ?? 0, 2),
+    };
+  });
 }
