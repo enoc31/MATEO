@@ -21,6 +21,7 @@ const sampleMembers: Beneficiary[] = [
     areas_ministeriales: ['PROCLAMACIÓN'],
     direccion: 'Los Teques, Miranda',
     grado_instruccion: 'Universitario',
+    condicion: 'miembro_formal',
   },
   {
     id: 'mem-2',
@@ -36,6 +37,10 @@ const sampleMembers: Beneficiary[] = [
     telefono: '0412-7654321',
     bautizado: false,
     cargo_eclesiastico: 'MIEMBRO GENERAL',
+    condicion: 'inactivo',
+    motivo_inactividad: 'trasladado',
+    // The old mixed state is no longer read.
+    tipo_donacion: ['Bautizado', 'Ekklesia'],
   },
 ];
 
@@ -48,6 +53,8 @@ describe('MembersDataTable', () => {
     onCargoFilterChange: vi.fn(),
     bautizadoFilter: 'todos',
     onBautizadoFilterChange: vi.fn(),
+    condicionFilter: 'todos' as const,
+    onCondicionFilterChange: vi.fn(),
     pageSize: 10,
     onPageSizeChange: vi.fn(),
     currentPage: 1,
@@ -90,6 +97,39 @@ describe('MembersDataTable', () => {
     const viewButtons = screen.getAllByRole('button', { name: 'Ver más' });
     fireEvent.click(viewButtons[0]);
     expect(onViewProfile).toHaveBeenCalledWith(sampleMembers[0]);
+  });
+
+  it('shows the Condición of each Persona, with the motivo when Inactivo', () => {
+    render(<MembersDataTable {...defaultProps} />);
+
+    expect(screen.getByRole('columnheader', { name: 'Condición' })).toBeInTheDocument();
+    expect(screen.getByText('Miembro formal')).toBeInTheDocument();
+    expect(screen.getByText('Inactivo · Trasladado')).toBeInTheDocument();
+  });
+
+  it('takes Bautizado from its own field, not from the old mixed state', () => {
+    render(<MembersDataTable {...defaultProps} bautizadoFilter="bautizado" />);
+
+    expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
+    expect(screen.queryByText('María Gómez')).not.toBeInTheDocument();
+  });
+
+  it('filters by Condición', () => {
+    const onCondicionFilterChange = vi.fn();
+    render(
+      <MembersDataTable
+        {...defaultProps}
+        condicionFilter="inactivo"
+        onCondicionFilterChange={onCondicionFilterChange}
+      />,
+    );
+
+    expect(screen.getByText('María Gómez')).toBeInTheDocument();
+    expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Filtrar/ }));
+    fireEvent.change(screen.getByLabelText('Condición:'), { target: { value: 'visitante' } });
+    expect(onCondicionFilterChange).toHaveBeenCalledWith('visitante');
   });
 
   it('filters rows by searchTerm, cargoFilter, and bautizadoFilter', () => {

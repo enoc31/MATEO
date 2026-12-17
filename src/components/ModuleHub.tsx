@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { NativeLink } from './NativeLink';
 import { ArrowRight, Construction } from 'lucide-react';
+import { hasAnyRole } from '../utils/rolePermissions';
 
 export interface ModuleHubLink {
   to: string;
@@ -19,8 +20,8 @@ interface ModuleHubProps {
   links?: ModuleHubLink[];
   /** Texto del aviso cuando el módulo aún no está completo. */
   statusNote?: string;
-  /** Rol del usuario actual: solo se muestran los enlaces a los que tiene acceso. */
-  userRole?: string;
+  /** Roles de sistema del Usuario: se muestran los enlaces a los que alguno tiene acceso. */
+  userRoles?: readonly string[];
 }
 
 /**
@@ -32,12 +33,12 @@ export const ModuleHub: React.FC<ModuleHubProps> = ({
   description,
   links = [],
   statusNote,
-  userRole,
+  userRoles,
   nativeLinks = false,
 }) => {
   const HubLink = nativeLinks ? NativeLink : Link;
   const visibleLinks = links.filter(
-    (link) => !link.roles || (userRole !== undefined && link.roles.includes(userRole)),
+    (link) => !link.roles || hasAnyRole(userRoles ? { roles: userRoles } : null, link.roles),
   );
 
   return (

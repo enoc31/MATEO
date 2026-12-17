@@ -45,14 +45,14 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
 
     const navigate = vi.fn();
     render(
       <AccountingHubContent
         navigate={navigate}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -70,7 +70,7 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
     render(
       <AccountingHubContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -116,13 +116,13 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
         autorizar_sobregiro: true,
         justificacion_sobregiro: 'Emergencia aprobada',
       },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
 
     render(
       <AccountingHubContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -153,7 +153,7 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
     render(
       <AccountingHubContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-pas', role: 'pastor', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-pas', roles: ['pastor'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -190,13 +190,13 @@ describe('AccountingHub (Mateo Ekklesia)', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' },
+      { userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' },
     );
 
     render(
       <AccountingHubContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
         tipoOrganizacion="ekklesia"
       />,
     );

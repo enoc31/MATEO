@@ -3,7 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { IngresosGastosCards } from '../../components/ekklesiaDashboard/IngresosGastosCards';
+import { api, type Donation } from '../../services/api';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import type { TrendDonationInput } from '../../utils/financeTrends';
+import {
+  EKKLESIA_FINANCE_VIEW_ROLES,
+  isMinistryLeaderOnly,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
 
 export const IngresosGastosDashboardPage: React.FC = () => {
@@ -12,10 +19,10 @@ export const IngresosGastosDashboardPage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
   return <IngresosGastosDashboardContent navigate={navigate} actor={actor} />;
 };
@@ -24,12 +31,17 @@ export const IngresosGastosDashboardContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
-  const role = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId;
-  const isLeader = role === 'lider_ministerio';
+  // A Líder de ministerio whose other roles don't open the finance screens.
+  const isLeader = isMinistryLeaderOnly(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_FINANCE_VIEW_ROLES,
+  );
 
   const [periodo, setPeriodo] = useState<DashboardPeriodo>('mes_actual');
   const [data, setData] = useState<EkklesiaV2DashboardData | null>(null);
+  const [donations, setDonations] = useState<Donation[]>([]);
+  const [expenses, setExpenses] = useState<TrendDonationInput[]>([]);
   const [loading, setLoading] = useState(!isLeader);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -38,8 +50,19 @@ export const IngresosGastosDashboardContent: React.FC<{
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await ekklesiaV2Api.getDashboardData(periodo, actorOngId);
+      const [res, donList, expList] = await Promise.all([
+        ekklesiaV2Api.getDashboardData(periodo, actorOngId),
+        api.getDonations().catch(() => []),
+        api.getExpenses().catch(() => []),
+      ]);
       setData(res);
+      setDonations(donList);
+      setExpenses(
+        expList.map((exp) => ({
+          fecha: exp.fecha_gasto,
+          monto: exp.monto,
+        })),
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo cargar el tablero financiero.');
     } finally {
@@ -162,6 +185,8 @@ export const IngresosGastosDashboardContent: React.FC<{
           periodo={periodo}
           onPeriodoChange={setPeriodo}
           onNavigate={navigate}
+          donations={donations}
+          expenses={expenses}
         />
       )}
     </div>

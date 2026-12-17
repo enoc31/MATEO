@@ -20,7 +20,7 @@ import {
   Banknote,
   Network,
 } from 'lucide-react';
-import { IGLESIA_SYSTEM_ROLES } from '../utils/rolePermissions';
+import { IGLESIA_SYSTEM_ROLES, hasAnyRole } from '../utils/rolePermissions';
 
 export type OrganizationType = 'ong' | 'ekklesia';
 export type NavigationSectionGroup = 'principal' | 'operacion' | 'gestion';
@@ -489,6 +489,40 @@ const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
     ],
   },
   {
+    id: 'presupuestos',
+    label: 'Presupuestos',
+    iconName: 'PieChart',
+    color: '#4F46E5',
+    section: 'operacion',
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'auditor',
+      'lider_ministerio',
+    ],
+    submodules: [
+      {
+        id: 'presupuestos-main',
+        label: 'Presupuestos y Partidas',
+        to: '/app/presupuestos',
+        iconName: 'PieChart',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'auditor',
+          'lider_ministerio',
+        ],
+        matchPaths: ['presupuestos'],
+      },
+    ],
+  },
+  {
     id: 'accounting',
     label: 'Contabilidad',
     iconName: 'Calculator',
@@ -798,17 +832,19 @@ export const getNavigationModules = (
   tipoOrganizacion === 'ekklesia' ? getEkklesiaNavigationModules() : getOngNavigationModules();
 
 /**
- * Filtra los módulos y submódulos visibles para el rol actual y calcula la ruta
- * por defecto (primer submódulo habilitado) para abrir al pulsar el módulo en el sidebar.
+ * Filtra los módulos y submódulos visibles para los Roles de sistema del Usuario
+ * (basta con que uno de ellos tenga acceso) y calcula la ruta por defecto (primer
+ * submódulo habilitado) para abrir al pulsar el módulo en el sidebar.
  */
 export const getVisibleNavigationModules = (
   tipoOrganizacion: OrganizationType | undefined,
-  userRole: string,
+  userRoles: readonly string[],
 ): ResolvedNavigationModule[] => {
   const result: ResolvedNavigationModule[] = [];
+  const holder = { roles: userRoles };
 
   for (const mod of getNavigationModules(tipoOrganizacion)) {
-    if (!mod.roles.includes(userRole)) continue;
+    if (!hasAnyRole(holder, mod.roles)) continue;
 
     if (mod.submodules.length === 0) {
       const isDisabled = Boolean(mod.disabled);
@@ -820,7 +856,7 @@ export const getVisibleNavigationModules = (
       continue;
     }
 
-    const visibleSubmodules = mod.submodules.filter((sub) => sub.roles.includes(userRole));
+    const visibleSubmodules = mod.submodules.filter((sub) => hasAnyRole(holder, sub.roles));
     if (visibleSubmodules.length === 0) continue;
 
     const firstEnabled = visibleSubmodules.find((sub) => !sub.disabled);
