@@ -46,7 +46,7 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
 
     expect(res.gasto.estado).toBe('contabilizado');
@@ -56,6 +56,35 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
     const budgets = await ekklesiaExpensesApi.getPresupuestos('ong-sim');
     const bServ = budgets.find((b) => b.cuenta_gasto_id === servicios.id)!;
     expect(bServ.monto_ejecutado).toBe(120);
+  });
+
+  it('posts the expense directly when the Líder de ministerio is also Tesorero', async () => {
+    const cuentas = await ekklesiaExpensesApi.getPlanCuentas('ong-sim');
+    const servicios = cuentas.find((c) => c.codigo === '5.2.02')!;
+    const cajaUsd = cuentas.find((c) => c.codigo === '1.1.01')!;
+
+    const res = await ekklesiaExpensesApi.registerExpense(
+      {
+        fecha_gasto: new Date().toISOString().slice(0, 10),
+        descripcion: 'Agua del templo',
+        cuenta_gasto_id: servicios.id,
+        cuenta_contrapartida_id: cajaUsd.id,
+        modalidad_pago: 'contado',
+        moneda_original: 'USD',
+        monto_original: 40,
+        tasa_bcv: null,
+        proveedor: null,
+        ministerio_o_fondo: '',
+        referencia_pago: null,
+        comprobante_url: null,
+        autorizar_sobregiro: false,
+        justificacion_sobregiro: null,
+      },
+      { roles: ['lider_ministerio', 'tesorero'], userId: 'u-lid-tes', ongId: 'ong-sim' },
+    );
+
+    expect(res.gasto.estado).toBe('contabilizado');
+    expect(res.asiento).not.toBeNull();
   });
 
   it('handles lider_ministerio submission -> tesorero approval and overdraft guard', async () => {
@@ -81,7 +110,7 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { role: 'lider_ministerio', userId: 'u-lid', ongId: 'ong-sim' },
+      { roles: ['lider_ministerio'], userId: 'u-lid', ongId: 'ong-sim' },
     );
 
     expect(submitted.gasto.estado).toBe('pendiente_aprobacion');
@@ -92,14 +121,14 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
       ekklesiaExpensesApi.approveExpense(
         submitted.gasto.id,
         { autorizar_sobregiro: false, justificacion_sobregiro: null },
-        { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+        { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
       ),
     ).rejects.toThrow(/Sobregiro/i);
 
     const approved = await ekklesiaExpensesApi.approveExpense(
       submitted.gasto.id,
       { autorizar_sobregiro: true, justificacion_sobregiro: 'Aprobado por junta' },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
     expect(approved.gasto.estado).toBe('contabilizado');
     expect(approved.gasto.en_sobregiro).toBe(true);
@@ -129,7 +158,7 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
         autorizar_sobregiro: false,
         justificacion_sobregiro: null,
       },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
     expect(reg.gasto.estado).toBe('pendiente_pago');
     expect(reg.gasto.monto_usd).toBe(100);
@@ -142,7 +171,7 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
         tasa_bcv_pago: 50,
         referencia_pago: 'BAN-123',
       },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
     expect(paid.gasto.estado).toBe('pagado');
     expect(paid.diferencial_cambiario_usd).toBe(-20);
@@ -153,7 +182,7 @@ describe('ekklesiaExpensesApi (simulation mode)', () => {
     const voided = await ekklesiaExpensesApi.voidExpense(
       reg.gasto.id,
       { motivo: 'Factura duplicada' },
-      { role: 'tesorero', userId: 'u-tes', ongId: 'ong-sim' },
+      { roles: ['tesorero'], userId: 'u-tes', ongId: 'ong-sim' },
     );
     expect(voided.gasto.estado).toBe('anulado');
     expect(voided.asiento_reversa_gasto_id).toBeTruthy();

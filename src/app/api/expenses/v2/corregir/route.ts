@@ -19,9 +19,8 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { data, error } = await auth.supabase.rpc('corregir_gasto_v2', {
-    p_gasto_id: cmd.gasto_id,
-    p_motivo_correccion: cmd.motivo_correccion,
-    p_nuevo_gasto: cmd.nuevo_gasto,
+    p_orden_pago_id: cmd.gasto_id,
+    p_motivo: cmd.motivo_correccion,
   });
 
   if (error) {

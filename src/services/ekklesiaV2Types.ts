@@ -5,6 +5,13 @@ export type CuentaPagoTipo = 'banco' | 'caja';
 export type CombinacionFirmantes = 'admin_tesorero' | 'admin_pastor' | 'tesorero_pastor';
 export type ModoSegundaFirma = 'exigir' | 'advertir';
 export type DashboardPeriodo = 'mes_actual' | 'mes_anterior' | 'trimestre' | 'anio';
+export type ReglaSobregiroDefault = 'bloquear' | 'advertir_con_firma';
+export type ReglaSobregiroPartida = 'heredar' | ReglaSobregiroDefault;
+export type PresupuestoEstado = 'borrador' | 'aprobado' | 'cerrado';
+export type AjustePresupuestoTipo = 'ampliacion' | 'reduccion' | 'traspaso';
+export type PartidaNivel = 1 | 2 | 3;
+export type TipoNivel1Presupuesto =
+  'ministerio' | 'departamento' | 'org_auxiliar' | 'fondo_especial';
 
 export type SolicitudGastoEstado =
   'solicitada' | 'pendiente_firmas' | 'con_op_emitida' | 'pagada' | 'rechazada';
@@ -18,7 +25,14 @@ export interface PartidaEkklesia {
   codigo: string;
   nombre: string;
   descripcion: string | null;
-  cuenta_gasto_id: string;
+  cuenta_gasto_id: string | null;
+  nivel?: PartidaNivel;
+  padre_id?: string | null;
+  tipo_nivel1?: TipoNivel1Presupuesto | null;
+  unidad_id?: string | null;
+  orden?: number;
+  regla_sobregiro?: ReglaSobregiroPartida;
+  umbral_alerta_pct?: number | null;
   activa: boolean;
   created_at?: string;
   updated_at?: string;
@@ -262,8 +276,35 @@ export interface PresupuestoPartidaV2 {
   monto_comprometido: number;
   monto_ejecutado: number;
   saldo_disponible: number;
+  estado?: PresupuestoEstado;
+  aprobado_por?: string | null;
+  aprobado_at?: string | null;
+  presupuesto_anual_id?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface PoliticaPresupuestoEkklesia {
+  ong_id: string;
+  regla_sobregiro_default: ReglaSobregiroDefault;
+  umbral_alerta_default_pct: number;
+  exigir_doble_firma_sobregiro: boolean;
+  updated_by?: string | null;
+  updated_at?: string;
+}
+
+export interface PresupuestoAjusteEkklesia {
+  id: string;
+  ong_id: string;
+  tipo: AjustePresupuestoTipo;
+  presupuesto_origen_id: string | null;
+  presupuesto_destino_id: string | null;
+  monto_usd: number;
+  motivo: string;
+  estado: 'aplicado' | 'anulado';
+  creado_por: string;
+  aprobado_por: string | null;
+  created_at: string;
 }
 
 export interface PartidaBudgetImpact {

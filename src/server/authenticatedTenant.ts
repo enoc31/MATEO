@@ -1,5 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { loadUserRoles } from '../services/userRoles';
+import { hasAnyRole, hasRole } from '../utils/rolePermissions';
+
+/** Roles that keep access while their Usuario is still pending approval. */
+const PENDING_ACCESS_ROLES = ['administrador', 'admin_iglesia', 'super_admin'] as const;
 
 type TenantAuth =
   | { response: Response }
@@ -40,18 +44,19 @@ export async function authenticatedTenant(
       .select('ong_id, rol, aprobado, ongs(tipo_organizacion)')
       .eq('id', auth.user.id)
       .single();
+    if (profileError || !profile) {
+      return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
+    }
+    const roles = await loadUserRoles<string>(supabase, auth.user.id, profile.rol);
+    const holder = { roles };
     const requestedOngId = request.headers.get('x-ong-id')?.trim() || '';
-    const resolvedOngId =
-      profile?.rol === 'super_admin'
-        ? profile.ong_id || (UUID_RE.test(requestedOngId) ? requestedOngId : null)
-        : (profile?.ong_id ?? null);
+    const resolvedOngId = hasRole(holder, 'super_admin')
+      ? profile.ong_id || (UUID_RE.test(requestedOngId) ? requestedOngId : null)
+      : (profile.ong_id ?? null);
     if (
-      profileError ||
-      !profile ||
       !resolvedOngId ||
-      !allowedRoles.has(profile.rol) ||
-      (profile.aprobado === false &&
-        !['administrador', 'admin_iglesia', 'super_admin'].includes(profile.rol))
+      !hasAnyRole(holder, allowedRoles) ||
+      (profile.aprobado === false && !hasAnyRole(holder, PENDING_ACCESS_ROLES))
     ) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
@@ -65,7 +70,6 @@ export async function authenticatedTenant(
       : rawOngs && typeof rawOngs === 'object'
         ? rawOngs.tipo_organizacion
         : undefined;
-    const roles = await loadUserRoles<string>(supabase, auth.user.id, profile.rol);
     return { supabase, userId: auth.user.id, ongId: resolvedOngId, roles, tipoOrganizacion };
   } catch {
     return {
