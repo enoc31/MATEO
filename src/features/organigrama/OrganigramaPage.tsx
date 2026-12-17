@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
+import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
   organizacionApi,
   puedeEditarEstructura,
@@ -14,7 +15,31 @@ import type { EditorOrganigrama } from './UnidadDetalle';
 type Carga =
   | { estado: 'cargando' }
   | { estado: 'error'; mensaje: string }
-  | { estado: 'listo'; org: Organizacion };
+  | {
+      estado: 'listo';
+      org: Organizacion;
+      convencion: Convencion | null;
+      avisoConvencion: string | null;
+    };
+
+type LecturaConvencion = Pick<
+  Extract<Carga, { estado: 'listo' }>,
+  'convencion' | 'avisoConvencion'
+>;
+
+/** The Convención is reference data: if it cannot be read, the Organigrama shows without it. */
+async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
+  try {
+    return { convencion: await cargarConvencion(iglesiaId), avisoConvencion: null };
+  } catch (err) {
+    console.warn('No se pudo cargar la Convención:', err);
+    return {
+      convencion: null,
+      avisoConvencion:
+        'No pudimos cargar la Convención de la Iglesia. El Organigrama se muestra sin ella.',
+    };
+  }
+}
 
 /** The structure commands on the Organigrama on screen; each change replaces it. */
 function crearEditor(
@@ -47,8 +72,11 @@ export const OrganigramaPage: React.FC = () => {
     if (!iglesiaId) return;
     setCarga({ estado: 'cargando' });
     try {
-      const org = await organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre });
-      setCarga({ estado: 'listo', org });
+      const [org, lectura] = await Promise.all([
+        organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre }),
+        leerConvencion(iglesiaId),
+      ]);
+      setCarga({ estado: 'listo', org, ...lectura });
     } catch (err) {
       setCarga({
         estado: 'error',
@@ -92,13 +120,18 @@ export const OrganigramaPage: React.FC = () => {
   const editor =
     profile && puedeEditarEstructura(profile)
       ? crearEditor({ id: iglesiaId, nombre: iglesiaNombre }, carga.org, profile, (org) =>
-          setCarga({ estado: 'listo', org }),
+          setCarga({ ...carga, org }),
         )
       : null;
 
   return (
     <ReactFlowProvider>
-      <OrganigramaView org={carga.org} editor={editor} />
+      <OrganigramaView
+        org={carga.org}
+        convencion={carga.convencion}
+        avisoConvencion={carga.avisoConvencion}
+        editor={editor}
+      />
     </ReactFlowProvider>
   );
 };
