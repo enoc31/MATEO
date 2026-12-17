@@ -30,9 +30,6 @@ export async function POST(
     p_solicitud_id: id,
     p_autorizar_sobregiro: cmd.autorizar_sobregiro,
     p_justificacion_sobregiro: cmd.justificacion_sobregiro,
-    p_pagar_ahora: cmd.pagar_ahora,
-    p_cuenta_pago_id: cmd.cuenta_pago_id,
-    p_referencia_pago: cmd.referencia_pago,
   });
 
   if (error) {

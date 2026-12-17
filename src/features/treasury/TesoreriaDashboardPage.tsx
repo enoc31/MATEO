@@ -4,6 +4,11 @@ import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { TesoreriaCards } from '../../components/ekklesiaDashboard/TesoreriaCards';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_FINANCE_VIEW_ROLES,
+  isMinistryLeaderOnly,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import type { DashboardPeriodo, TesoreriaDashboardData } from '../../services/ekklesiaV2Types';
 
 export const TesoreriaDashboardPage: React.FC = () => {
@@ -12,10 +17,10 @@ export const TesoreriaDashboardPage: React.FC = () => {
   const actor: EkklesiaV2ActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
   return <TesoreriaDashboardContent navigate={navigate} actor={actor} />;
 };
@@ -24,9 +29,12 @@ export const TesoreriaDashboardContent: React.FC<{
   navigate: (path: string) => void;
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
-  const role = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId;
-  const isLeader = role === 'lider_ministerio';
+  // A Líder de ministerio whose other roles don't open the finance screens.
+  const isLeader = isMinistryLeaderOnly(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_FINANCE_VIEW_ROLES,
+  );
 
   const [periodo, setPeriodo] = useState<DashboardPeriodo>('mes_actual');
   const [data, setData] = useState<TesoreriaDashboardData | null>(null);
@@ -100,73 +108,33 @@ export const TesoreriaDashboardContent: React.FC<{
   }
 
   return (
-    <div style={{ display: 'grid', gap: '1.25rem', maxWidth: '1240px', margin: '0 auto' }}>
-      <header
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a' }}>Tablero de Tesorería</h1>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: '#64748b' }}>
-            Saldos por cuenta, pagos pendientes, anticipos, conciliación y flujo de caja.
-          </p>
+    <div className="td-page">
+      <header className="td-header">
+        <div className="td-header-copy">
+          <h1 className="td-title">Tablero de tesorería</h1>
+          <p className="td-subtitle">Flujo de caja, saldos y operaciones que requieren atención.</p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="td-header-actions">
           <button
             type="button"
+            className="td-action-primary"
             onClick={() => navigate('/app/pagos-pendientes')}
-            style={{
-              padding: '0.5rem 0.9rem',
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              background: 'var(--primary)',
-              color: '#ffffff',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             Pagos pendientes
           </button>
           <button
             type="button"
+            className="td-action-outline"
             onClick={() => navigate('/app/anticipos')}
-            style={{
-              padding: '0.5rem 0.9rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              background: '#ffffff',
-              color: '#0f172a',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             Anticipos
           </button>
           <button
             type="button"
+            className="td-action-outline"
             onClick={() => void load()}
             disabled={loading}
             aria-label="Actualizar tablero"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.5rem 0.8rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              background: '#ffffff',
-              color: '#334155',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-            }}
           >
             <RefreshCw size={15} />
             Actualizar

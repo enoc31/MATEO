@@ -67,33 +67,39 @@ describe('ModuleHub', () => {
       },
     ];
 
-    const renderHub = (userRole?: string) =>
+    const renderHub = (userRoles?: string[]) =>
       render(
         <MemoryRouter>
           <ModuleHub
             title="Ingresos y Gastos"
             description="Finanzas."
             links={financeLinks}
-            userRole={userRole}
+            userRoles={userRoles}
           />
         </MemoryRouter>,
       );
 
     it('el coordinador no ve Diezmos y Ofrendas (no tiene acceso a esa pantalla)', () => {
-      renderHub('coordinador');
+      renderHub(['coordinador']);
       expect(screen.queryByRole('link', { name: /Diezmos y Ofrendas/ })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: /Solicitudes de Gasto/ })).toBeInTheDocument();
     });
 
     it('el auditor no ve Solicitudes de Gasto (no tiene acceso a esa pantalla)', () => {
-      renderHub('auditor');
+      renderHub(['auditor']);
       expect(screen.getByRole('link', { name: /Diezmos y Ofrendas/ })).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: /Solicitudes de Gasto/ })).not.toBeInTheDocument();
     });
 
     it('el administrador ve todos los enlaces', () => {
-      renderHub('administrador');
+      renderHub(['administrador']);
       expect(screen.getAllByRole('link')).toHaveLength(2);
+    });
+
+    it('el auditor que también es coordinador ve los enlaces de los dos roles', () => {
+      renderHub(['auditor', 'coordinador']);
+      expect(screen.getByRole('link', { name: /Diezmos y Ofrendas/ })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Solicitudes de Gasto/ })).toBeInTheDocument();
     });
 
     it('sin rol de usuario oculta los enlaces que exigen rol', () => {

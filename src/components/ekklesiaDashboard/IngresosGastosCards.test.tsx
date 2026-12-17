@@ -94,4 +94,36 @@ describe('IngresosGastosCards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trimestre' }));
     expect(onPeriodoChange).toHaveBeenCalledWith('trimestre');
   });
+
+  it('renders Recharts trend and breakdown section with 6m/12m toggle', () => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-10`;
+    const olderDate = new Date(now.getFullYear(), now.getMonth() - 8, 10);
+    const olderMonth = `${olderDate.getFullYear()}-${String(olderDate.getMonth() + 1).padStart(2, '0')}-10`;
+
+    render(
+      <IngresosGastosCards
+        data={mockData}
+        periodo="mes_actual"
+        onPeriodoChange={vi.fn()}
+        donations={[
+          { fecha: currentMonth, monto_usd: 1000 },
+          { fecha: olderMonth, monto_usd: 500 },
+        ]}
+        expenses={[
+          { fecha: currentMonth, monto_usd: 300 },
+          { fecha: olderMonth, monto_usd: 200 },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId('ig-trend-charts')).toBeInTheDocument();
+    expect(screen.getByText(/Tendencia de ingresos vs gastos/i)).toBeInTheDocument();
+    expect(screen.getByTestId('ig-trend-incomes-total')).toHaveTextContent(/1\.000,00/);
+    expect(screen.getByTestId('ig-trend-expenses-total')).toHaveTextContent(/300,00/);
+
+    fireEvent.click(screen.getByTestId('ig-trend-range-12'));
+    expect(screen.getByTestId('ig-trend-incomes-total')).toHaveTextContent(/1\.500,00/);
+    expect(screen.getByTestId('ig-trend-expenses-total')).toHaveTextContent(/500,00/);
+  });
 });

@@ -28,6 +28,15 @@ CREATE OR REPLACE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql 
   SELECT COALESCE(NULLIF(current_setting('app.user_role', true), ''), '') = 'super_admin'
 $$;
 
+-- One role per Usuario here: the role-set checks (ADR 0005) answer from the same setting.
+CREATE OR REPLACE FUNCTION public.has_any_role(p_roles text[]) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.get_user_role() = ANY (p_roles)
+$$;
+
+CREATE OR REPLACE FUNCTION public.has_role(p_rol text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.has_any_role(ARRAY[p_rol])
+$$;
+
 CREATE TABLE IF NOT EXISTS public.ongs (
   id UUID PRIMARY KEY,
   nombre TEXT NOT NULL
