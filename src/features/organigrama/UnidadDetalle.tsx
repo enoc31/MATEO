@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import {
   NOMBRE_MAXIMO_UNIDAD,
+  destinosDeMovimiento,
   tiposActivos,
   validarNombreUnidad,
   validarSubunidad,
+  validarMovimiento,
   validarTipoUnidad,
   type NuevaSubunidad,
   type Organizacion,
@@ -14,14 +16,19 @@ import {
 import { tipoMeta } from './chartUi';
 import { useDialogo } from './useDialogo';
 
-/** The commands on the Unidades the screen offers to the Administrador and the Secretario. */
+/**
+ * The commands on the Unidades the screen offers to the Administrador and the
+ * Secretario. Each one resolves with the Organigrama after the change.
+ */
 export interface EditorOrganigrama {
-  agregarSubunidad(nueva: NuevaSubunidad): Promise<void>;
-  renombrar(unidadId: string, nombre: string): Promise<void>;
-  cambiarTipo(unidadId: string, tipoId: string): Promise<void>;
+  agregarSubunidad(nueva: NuevaSubunidad): Promise<Organizacion>;
+  renombrar(unidadId: string, nombre: string): Promise<Organizacion>;
+  cambiarTipo(unidadId: string, tipoId: string): Promise<Organizacion>;
+  /** Moves the Unidad, with its whole branch, below another one (#94). */
+  moverUnidad(unidadId: string, destinoId: string): Promise<Organizacion>;
 }
 
-type Paso = 'detalle' | 'agregar' | 'renombrar' | 'tipo';
+type Paso = 'detalle' | 'agregar' | 'renombrar' | 'tipo' | 'mover';
 
 interface Vista {
   unidadId: string;
@@ -174,6 +181,9 @@ export function UnidadDetalle({
                     <button type="button" className="btn btn-outline" onClick={() => irA('tipo')}>
                       Cambiar Tipo
                     </button>
+                    <button type="button" className="btn btn-outline" onClick={() => irA('mover')}>
+                      Mover
+                    </button>
                   </>
                 )}
               </div>
@@ -218,6 +228,9 @@ export function UnidadDetalle({
         )}
         {comunesDelPaso && paso === 'tipo' && (
           <FormTipo {...comunesDelPaso} org={org} unidad={unidad} />
+        )}
+        {comunesDelPaso && paso === 'mover' && (
+          <FormMover {...comunesDelPaso} org={org} unidad={unidad} />
         )}
       </div>
     </div>,
@@ -460,6 +473,79 @@ function FormTipo({
           </option>
         ))}
       </select>
+    </PasoFormulario>
+  );
+}
+
+/** How a destination reads in the list: its path below the root, or the root's name. */
+function rutaDeDestino(org: Organizacion, destino: Unidad): string {
+  if (destino.parentId === null) return destino.nombre;
+  return org
+    .ruta(destino.id)
+    .slice(1)
+    .map((u) => u.nombre)
+    .join(' › ');
+}
+
+function FormMover({
+  org,
+  unidad,
+  editor,
+  onListo,
+  onCancelar,
+  onGuardando,
+}: PasoProps & { org: Organizacion; unidad: Unidad }) {
+  // Only valid destinations: outside its own branch, not archived, not where it is.
+  const destinos = destinosDeMovimiento(org, unidad.id);
+  const [destinoId, setDestinoId] = useState('');
+  const destinoRef = useFocoInicial<HTMLSelectElement>();
+  const superior = unidad.parentId ? org.unidad(unidad.parentId) : undefined;
+  const conRama = org.hijos(unidad.id, true).length > 0;
+
+  return (
+    <PasoFormulario
+      etiqueta="Mover Unidad"
+      textoEnviar="Mover"
+      validar={() =>
+        destinoId ? validarMovimiento(org, unidad.id, destinoId) : 'Elige la nueva Unidad superior.'
+      }
+      enviar={async () => {
+        await editor.moverUnidad(unidad.id, destinoId);
+        const destino = org.unidad(destinoId)?.nombre ?? 'otra Unidad';
+        onListo(`${unidad.nombre} ahora está bajo ${destino}.`);
+      }}
+      onCancelar={onCancelar}
+      onGuardando={onGuardando}
+    >
+      <p className="org-modal-nota">
+        Ahora está bajo {superior?.nombre ?? 'la raíz'}.
+        {conRama && ' Se mueve con todas sus sub-Unidades.'}
+      </p>
+      {destinos.length === 0 ? (
+        <p className="org-modal-nota">No hay otra Unidad donde moverla.</p>
+      ) : (
+        <>
+          <label className="form-label" htmlFor="org-mover-destino">
+            Nueva Unidad superior
+          </label>
+          <select
+            id="org-mover-destino"
+            ref={destinoRef}
+            className="app-input"
+            value={destinoId}
+            onChange={(e) => setDestinoId(e.target.value)}
+          >
+            <option value="" disabled>
+              Elige una Unidad
+            </option>
+            {destinos.map((d) => (
+              <option key={d.id} value={d.id}>
+                {rutaDeDestino(org, d)}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
     </PasoFormulario>
   );
 }

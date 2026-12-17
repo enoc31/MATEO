@@ -41,20 +41,27 @@ async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
   }
 }
 
-/** The structure commands on the Organigrama on screen; each change replaces it. */
+/** The commands on the Unidades of the Organigrama on screen; each change replaces it. */
 function crearEditor(
   iglesia: IglesiaRef,
   org: Organizacion,
   actor: ActorOrganizacion,
   onCambio: (org: Organizacion) => void,
 ): EditorOrganigrama {
+  const aplicar = async (cambio: Promise<Organizacion>) => {
+    const nueva = await cambio;
+    onCambio(nueva);
+    return nueva;
+  };
   return {
-    agregarSubunidad: async (nueva) =>
-      onCambio(await organizacionApi.agregarSubunidad(iglesia, org, nueva, actor)),
-    renombrar: async (unidadId, nombre) =>
-      onCambio(await organizacionApi.renombrar(iglesia, org, unidadId, nombre, actor)),
-    cambiarTipo: async (unidadId, tipoId) =>
-      onCambio(await organizacionApi.cambiarTipo(iglesia, org, unidadId, tipoId, actor)),
+    agregarSubunidad: (nueva) =>
+      aplicar(organizacionApi.agregarSubunidad(iglesia, org, nueva, actor)),
+    renombrar: (unidadId, nombre) =>
+      aplicar(organizacionApi.renombrar(iglesia, org, unidadId, nombre, actor)),
+    cambiarTipo: (unidadId, tipoId) =>
+      aplicar(organizacionApi.cambiarTipo(iglesia, org, unidadId, tipoId, actor)),
+    moverUnidad: (unidadId, destinoId) =>
+      aplicar(organizacionApi.moverUnidad(iglesia, org, unidadId, destinoId, actor)),
   };
 }
 

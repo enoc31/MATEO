@@ -99,6 +99,49 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
+/** The Unidad that may move there, or why it may not. */
+type Movimiento = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+
+/**
+ * The rules of a move, in the order the database checks them: the Unidad and
+ * its destination are in the Iglesia, the destination is not archived, the
+ * root does not move, and no Unidad lands inside its own branch.
+ */
+function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Movimiento {
+  const rechazo = (mensaje: string): Movimiento => ({ unidad: null, rechazo: mensaje });
+  const unidad = org.unidad(unidadId);
+  if (!unidad) return rechazo(UNIDAD_NO_ENCONTRADA);
+  const destino = org.unidad(destinoId);
+  if (!destino) return rechazo('Elige una Unidad superior del Organigrama de tu Iglesia.');
+  if (destino.archivada) return rechazo('Una Unidad archivada no admite sub-Unidades nuevas.');
+  if (unidad.parentId === null) return rechazo('La raíz de la Iglesia no se mueve.');
+  if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
+    return rechazo('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
+  }
+  return { unidad, rechazo: null };
+}
+
+/** Why the Unidad cannot move below that one, or null when it can. The rules of the database. */
+export function validarMovimiento(
+  org: Organizacion,
+  unidadId: string,
+  destinoId: string,
+): string | null {
+  return revisarMovimiento(org, unidadId, destinoId).rechazo;
+}
+
+/**
+ * Where a Unidad can move, in the order of the tree: every Unidad the rules
+ * allow, but the one it already hangs from.
+ */
+export function destinosDeMovimiento(org: Organizacion, unidadId: string): Unidad[] {
+  const actual = org.unidad(unidadId)?.parentId;
+  const enOrden = (u: Unidad): Unidad[] => [u, ...org.hijos(u.id, true).flatMap(enOrden)];
+  return enOrden(org.raiz).filter(
+    (d) => d.id !== actual && validarMovimiento(org, unidadId, d.id) === null,
+  );
+}
+
 /** The Unidad to rename or retype. Throws `mensajeSiEsRaiz` for the root, which allows neither. */
 function unidadNoRaiz(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
   const unidad = org.unidad(unidadId);
@@ -118,7 +161,8 @@ function asegurarPermiso(actor: ActorOrganizacion): void {
 
 /**
  * The message for a refused write. The rules of the Organigrama raise their
- * message with HINT 'organigrama'; any other refusal gets a generic one.
+ * message with HINT 'organigrama' (check_violation, or no_data_found for a
+ * Unidad that is not there); any other refusal gets a generic one.
  */
 function mensajeDeEscritura(error: {
   code?: string;
@@ -126,7 +170,7 @@ function mensajeDeEscritura(error: {
   hint?: string | null;
 }): string {
   if (error.code === '42501') return SIN_PERMISO_ORGANIGRAMA;
-  if (error.code === '23514' && error.hint === 'organigrama' && error.message) {
+  if (error.hint === 'organigrama' && error.message) {
     return error.message;
   }
   return 'No se pudo guardar el cambio en el Organigrama. Inténtalo de nuevo.';
@@ -385,5 +429,35 @@ export const organizacionApi = {
     const rechazo = validarTipoUnidad(org, tipoId);
     if (rechazo) throw new Error(rechazo);
     return guardarCambio(iglesia, org, { ...unidad, tipoId }, { tipo_unidad_id: tipoId });
+  },
+
+  /**
+   * Moves a Unidad below another one; its whole branch moves with it. In the
+   * database it is one atomic command (mover_unidad), one move at a time per
+   * Iglesia. Moving it where it already is changes nothing.
+   */
+  async moverUnidad(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    unidadId: string,
+    destinoId: string,
+    actor: ActorOrganizacion,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const { unidad, rechazo } = revisarMovimiento(org, unidadId, destinoId);
+    if (rechazo !== null) throw new Error(rechazo);
+    if (unidad.parentId === destinoId) return org;
+
+    if (supabaseConfig.isSimulationMode) {
+      const unidades = conUnidad(org.unidades, { ...unidad, parentId: destinoId });
+      guardarDemo(iglesia, unidades, org.tipos);
+      return crearOrganizacion(unidades, org.tipos);
+    }
+
+    const { data, error } = await supabase
+      .rpc('mover_unidad', { p_unidad_id: unidadId, p_destino_id: destinoId })
+      .single<UnidadRow>();
+    if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+    return crearOrganizacion(conUnidad(org.unidades, deFila(data)), org.tipos);
   },
 };
