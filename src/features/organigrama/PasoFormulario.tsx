@@ -12,8 +12,20 @@ interface PasoFormularioProps extends Omit<SalidaDelPaso, 'onListo'> {
   textoEnviar: string;
   validar: () => string | null;
   enviar: () => Promise<void>;
-  /** A step without fields focuses its button when it opens. */
-  enfocarEnviar?: boolean;
+  /**
+   * A step without fields focuses a button when it opens: an irreversible one,
+   * «Cancelar», so a held key does not confirm it.
+   */
+  enfocar?: 'enviar' | 'cancelar';
+  /** Ends something for good: its button looks so. */
+  irreversible?: boolean;
+  /** The id of what the step does, read with its buttons: a confirmation's warning. */
+  describe?: string;
+  /**
+   * Which part of the step is on screen, when it has several. Changing it
+   * clears the error of the last try, which spoke of the other part.
+   */
+  modo?: string;
   children?: React.ReactNode;
 }
 
@@ -25,15 +37,25 @@ export function PasoFormulario({
   enviar,
   onCancelar,
   onGuardando,
-  enfocarEnviar = false,
+  enfocar,
+  irreversible = false,
+  describe,
+  modo,
   children,
 }: PasoFormularioProps) {
   const enviarRef = useRef<HTMLButtonElement>(null);
+  const cancelarRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (enfocarEnviar) enviarRef.current?.focus();
-  }, [enfocarEnviar]);
+    if (enfocar === 'enviar') enviarRef.current?.focus();
+    if (enfocar === 'cancelar') cancelarRef.current?.focus();
+  }, [enfocar]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modoDelError, setModoDelError] = useState(modo);
+  if (modo !== modoDelError) {
+    setModoDelError(modo);
+    setError(null);
+  }
   const marcar = (valor: boolean) => {
     setGuardando(valor);
     onGuardando(valor);
@@ -72,10 +94,23 @@ export function PasoFormulario({
         </p>
       )}
       <div className="org-modal-acciones">
-        <button ref={enviarRef} type="submit" className="btn btn-primary" disabled={guardando}>
+        <button
+          ref={enviarRef}
+          type="submit"
+          className={irreversible ? 'btn btn-soft-danger' : 'btn btn-primary'}
+          aria-describedby={describe}
+          disabled={guardando}
+        >
           {guardando ? 'Guardando…' : textoEnviar}
         </button>
-        <button type="button" className="btn btn-outline" disabled={guardando} onClick={onCancelar}>
+        <button
+          ref={cancelarRef}
+          type="button"
+          className="btn btn-outline"
+          aria-describedby={describe}
+          disabled={guardando}
+          onClick={onCancelar}
+        >
           Cancelar
         </button>
       </div>

@@ -5,6 +5,7 @@ import type {
   CargosDeIglesia,
   NuevaAsignacion,
   PersonaBuscada,
+  VisitanteConCargo,
 } from '../../services/cargos';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import { formatDateForFrontEnd } from '../../utils/formatters';
@@ -14,6 +15,8 @@ import { INTEGRANTES_RESERVADOS } from './cargosTexto';
 /** What the Administrador and the Secretario do with the Cargos (#96); the screen updates itself. */
 export interface EditorDeCargos {
   asignar(nueva: NuevaAsignacion): Promise<void>;
+  /** Registers someone not in the Iglesia yet as Visitante, with the Cargo (#98). */
+  registrarVisitante(nueva: VisitanteConCargo): Promise<void>;
   terminar(asignacionId: string): Promise<void>;
   /** Personas of the whole Iglesia, without the Inactivas. Stable between renders. */
   buscarPersonas(texto: string): Promise<PersonaBuscada[]>;
