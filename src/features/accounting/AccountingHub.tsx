@@ -22,6 +22,11 @@ import type {
 import type { PartidaEkklesia, PresupuestoPartidaV2 } from '../../services/ekklesiaV2Types';
 import { ekklesiaExpensesApi, type EkklesiaActorContext } from '../../services/ekklesiaExpensesApi';
 import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+import {
+  EKKLESIA_EXPENSE_MANAGE_ROLES,
+  hasAnyRole,
+  rolesOrDefault,
+} from '../../utils/rolePermissions';
 import { ChartOfAccountsTab } from './ChartOfAccountsTab';
 import { EkklesiaBudgetsTab, type SavePresupuestoPartidaCommand } from './EkklesiaBudgetsTab';
 import { JournalLedgerTab } from './JournalLedgerTab';
@@ -35,10 +40,10 @@ export const AccountingHub: React.FC = () => {
   const actor: EkklesiaActorContext = useMemo(
     () => ({
       userId: profile?.id ?? null,
-      role: profile?.rol ?? 'tesorero',
+      roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
     }),
-    [profile?.id, profile?.rol, profile?.ong_id, activeOng?.id],
+    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
   );
 
   return (
@@ -56,13 +61,11 @@ export const AccountingHubContent: React.FC<{
   tipoOrganizacion?: 'ong' | 'ekklesia';
 }> = ({ navigate, actor, tipoOrganizacion }) => {
   const isEkklesia = tipoOrganizacion === 'ekklesia';
-  const resolvedRole = actor?.role ?? 'tesorero';
   const actorOngId = actor?.ongId ?? 'sim-ekklesia-ong';
-  const canManage =
-    resolvedRole === 'admin_iglesia' ||
-    resolvedRole === 'tesorero' ||
-    resolvedRole === 'administrador' ||
-    resolvedRole === 'super_admin';
+  const canManage = hasAnyRole(
+    rolesOrDefault(actor?.roles, 'tesorero'),
+    EKKLESIA_EXPENSE_MANAGE_ROLES,
+  );
 
   const [activeTab, setActiveTab] = useState<AccountingTab>('libro_diario');
   const [loading, setLoading] = useState(true);
@@ -306,15 +309,52 @@ export const AccountingHubContent: React.FC<{
             />
           )}
           {activeTab === 'presupuesto' && (
-            <EkklesiaBudgetsTab
-              presupuestos={presupuestos}
-              presupuestosV2={presupuestosV2}
-              partidas={partidas}
-              cuentas={cuentas}
-              canManage={canManage}
-              onSaveBudget={handleSaveBudget}
-              onSavePartidaBudget={handleSavePartidaBudget}
-            />
+            <div style={{ display: 'grid', gap: '0.85rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: '#eef2ff',
+                  border: '1px solid #c7d2fe',
+                  fontSize: '0.84rem',
+                  color: '#3730a3',
+                }}
+              >
+                <span>
+                  Gestiona partidas, cuentas contables (5.x), distribución anual/mensual, reglas de
+                  sobregiro y traspasos desde el nuevo <strong>Módulo de Presupuestos</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/presupuestos')}
+                  style={{
+                    padding: '0.4rem 0.8rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: 'none',
+                    background: '#4f46e5',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Ir a Presupuestos →
+                </button>
+              </div>
+              <EkklesiaBudgetsTab
+                presupuestos={presupuestos}
+                presupuestosV2={presupuestosV2}
+                partidas={partidas}
+                cuentas={cuentas}
+                canManage={canManage}
+                onSaveBudget={handleSaveBudget}
+                onSavePartidaBudget={handleSavePartidaBudget}
+              />
+            </div>
           )}
         </>
       )}

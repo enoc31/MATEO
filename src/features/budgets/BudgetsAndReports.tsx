@@ -13,6 +13,7 @@ import { Settings } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../context/AuthContext';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 export const BudgetsAndReports: React.FC = () => {
   const navigate = useNavigate();
@@ -486,7 +487,7 @@ export const BudgetsAndReportsContent: React.FC<{ navigate: (path: string) => vo
           </select>
         </div>
 
-        {filterProjectId && ['administrador', 'director'].includes(profile?.rol || '') && (
+        {filterProjectId && hasAnyRole(profile, ['administrador', 'director']) && (
           <button
             onClick={() => navigate(`/app/project-partidas/${filterProjectId}`)}
             className="btn btn-outline"

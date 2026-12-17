@@ -12,12 +12,14 @@ import {
   type RegisterEkklesiaExpenseCommand,
 } from '../../services/ekklesiaAccountingTypes';
 import { formatUsd, formatVes } from '../../utils/formatters';
+import { isMinistryLeaderOnly } from '../../utils/rolePermissions';
 
 export interface EkklesiaExpenseFormModalProps {
   cuentas: PlanCuentaEkklesia[];
   presupuestos: PresupuestoEkklesia[];
   latestBcvRate: number | null;
-  userRole: string;
+  /** Roles de sistema del Usuario. */
+  userRoles: readonly string[];
   onClose: () => void;
   onSubmit: (cmd: RegisterEkklesiaExpenseCommand) => Promise<void>;
 }
@@ -26,11 +28,11 @@ export const EkklesiaExpenseFormModal: React.FC<EkklesiaExpenseFormModalProps> =
   cuentas,
   presupuestos,
   latestBcvRate,
-  userRole,
+  userRoles,
   onClose,
   onSubmit,
 }) => {
-  const isLeader = userRole === 'lider_ministerio';
+  const isLeader = isMinistryLeaderOnly({ roles: userRoles });
 
   const expenseAccounts = useMemo(
     () =>

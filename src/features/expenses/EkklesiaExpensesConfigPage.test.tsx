@@ -17,11 +17,11 @@ describe('EkklesiaExpensesConfigPage', () => {
     window.localStorage.clear();
   });
 
-  it('renders 4 config tabs and updates politica de firmas', async () => {
+  it('renders 3 expense config tabs without partidas de presupuesto and updates politica de firmas', async () => {
     render(
       <EkklesiaExpensesConfigContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-adm', role: 'admin_iglesia', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-adm', roles: ['admin_iglesia'], ongId: 'ong-sim' }}
       />,
     );
 
@@ -29,7 +29,7 @@ describe('EkklesiaExpensesConfigPage', () => {
       await screen.findByRole('heading', { name: /Configuración de gastos/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Tipos de gasto/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Partidas de presupuesto/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Partidas de presupuesto/i })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Proveedores y beneficiarios/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Política de firmas/i })).toBeInTheDocument();
 
