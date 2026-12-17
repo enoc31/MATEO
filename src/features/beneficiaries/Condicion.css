@@ -139,3 +139,34 @@
   font-size: 0.85rem;
   color: #475569;
 }
+
+/* Before Inactivo: the Cargos that end today (#96). Warns, does not block. */
+.condicion-aviso {
+  width: 100%;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-sm);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+
+/* The live region stays, empty, without adding the form's gap. */
+.condicion-aviso-vivo {
+  width: 100%;
+  margin-top: -0.75rem;
+}
+
+.condicion-aviso-vivo > :first-child {
+  margin-top: 0.75rem;
+}
+
+.condicion-aviso p {
+  margin: 0;
+}
+
+.condicion-aviso ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}

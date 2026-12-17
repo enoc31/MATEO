@@ -11,8 +11,14 @@ import {
   type CambioCondicion,
   type NuevaCondicion,
 } from '../../services/condicion';
+import { iglesiaDe } from '../../services/organizacion';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionFields } from './CondicionFields';
+import {
+  cargosTerminados,
+  useCargosQueTerminan,
+  type CargosQueTerminan,
+} from './useCargosQueTerminan';
 import './Condicion.css';
 
 interface CondicionPanelProps {
@@ -34,7 +40,7 @@ const formatearFecha = (iso: string) =>
  * Administrador and the Secretario also change it and see its history.
  */
 export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
-  const { profile } = useAuth();
+  const { profile, activeOng } = useAuth();
   const puedeGestionar = puedeGestionarCondicion(profile);
   const actual: NuevaCondicion = {
     condicion: condicionDe(persona),
@@ -71,6 +77,10 @@ export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
   }, [puedeGestionar, cargarHistorial]);
 
   const sinCambios = borrador.condicion === actual.condicion && borrador.motivo === actual.motivo;
+  // Saving Inactivo ends the Persona's Cargos today (#96), so the form says which first.
+  const pasaAInactivo =
+    puedeGestionar && borrador.condicion === 'inactivo' && actual.condicion !== 'inactivo';
+  const lectura = useCargosQueTerminan(iglesiaDe(activeOng), persona.id, pasaAInactivo);
 
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +98,10 @@ export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
         nombre: profile.nombre_completo,
         roles: profile.roles,
       });
-      setAviso(`Condición actualizada: ${condicionTexto(borrador.condicion, borrador.motivo)}.`);
+      setAviso(
+        `Condición actualizada: ${condicionTexto(borrador.condicion, borrador.motivo)}.` +
+          cargosTerminados(lectura),
+      );
       onCambiada(borrador);
       await cargarHistorial();
     } catch (err) {
@@ -121,7 +134,16 @@ export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
               error={error}
               disabled={guardando}
             />
-            <button type="submit" className="btn btn-primary" disabled={guardando || sinCambios}>
+            {/* Always there, so a screen reader hears the Cargos when they are read. */}
+            <div className="condicion-aviso-vivo" aria-live="polite">
+              {lectura && <AvisoDeCargos lectura={lectura} />}
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              // The Cargos that end are said before saving, so it waits for them.
+              disabled={guardando || sinCambios || lectura?.estado === 'cargando'}
+            >
               {guardando ? 'Guardando…' : 'Guardar Condición'}
             </button>
             {aviso && (
@@ -168,4 +190,31 @@ export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
       )}
     </section>
   );
+}
+
+/** Before a Persona becomes Inactiva: the Cargos that end today when it is saved. */
+function AvisoDeCargos({ lectura }: { lectura: CargosQueTerminan }) {
+  switch (lectura.estado) {
+    case 'cargando':
+      return <p className="condicion-note">Revisando sus Cargos activos…</p>;
+    case 'error':
+      return (
+        <p className="condicion-aviso">
+          No pudimos revisar sus Cargos. Si tiene alguno activo, terminará hoy al guardar.
+        </p>
+      );
+    case 'listo':
+      return lectura.cargos.length === 0 ? null : (
+        <div className="condicion-aviso">
+          <p>Al guardar, terminan hoy sus Cargos:</p>
+          <ul>
+            {lectura.cargos.map((c) => (
+              <li key={c.id}>
+                {c.cargo} en {c.unidad}
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+  }
 }
