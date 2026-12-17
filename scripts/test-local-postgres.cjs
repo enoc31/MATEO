@@ -58,6 +58,7 @@ async function main() {
           'supabase/migrations/20261122000100_ekklesia_allow_admin_roles.sql',
           'supabase/migrations/20261122000200_ekklesia_super_admin_tenant_resolution.sql',
           'supabase/migrations/20261122010000_ekklesia_expenses_v2_workflow.sql',
+          'supabase/migrations/20261209010000_has_role_politicas_ekklesia.sql',
           'tests/local-postgres/ekklesia-expenses-v2-check.sql',
         ],
       },

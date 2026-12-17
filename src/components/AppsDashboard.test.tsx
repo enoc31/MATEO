@@ -11,7 +11,7 @@ vi.mock('react-router-dom', async () => {
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
-    profile: { rol: 'administrador', nombre_completo: 'Admin Prueba' },
+    profile: { rol: 'administrador', roles: ['administrador'], nombre_completo: 'Admin Prueba' },
     logout: vi.fn(),
     activeOng: { nombre: 'Iglesia Prueba', tipo_organizacion: 'ekklesia' },
   }),
