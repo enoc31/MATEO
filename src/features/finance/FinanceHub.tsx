@@ -11,7 +11,7 @@ import {
   type ReporteAporte,
 } from '../../services/financeApi';
 import { useAuth } from '../../context/AuthContext';
-import { FINANCE_MANAGE_ROLES, FINANCE_VIEW_ROLES } from '../../utils/rolePermissions';
+import { FINANCE_MANAGE_ROLES, FINANCE_VIEW_ROLES, hasAnyRole } from '../../utils/rolePermissions';
 import { formatUsd, formatVes } from '../../utils/formatters';
 import { VerificationQueueTab } from './VerificationQueueTab';
 import { FinanceIncomesTable } from './FinanceIncomesTable';
@@ -29,9 +29,8 @@ export const FinanceHub: React.FC = () => {
 export const FinanceHubContent: React.FC<{ navigate: (path: string) => void }> = ({ navigate }) => {
   const { profile, activeOng } = useAuth();
 
-  const userRole = profile?.rol || '';
-  const canViewFinance = (FINANCE_VIEW_ROLES as readonly string[]).includes(userRole);
-  const canManageFinance = (FINANCE_MANAGE_ROLES as readonly string[]).includes(userRole);
+  const canViewFinance = hasAnyRole(profile, FINANCE_VIEW_ROLES);
+  const canManageFinance = hasAnyRole(profile, FINANCE_MANAGE_ROLES);
 
   const [activeTab, setActiveTab] = useState<FinanceTab>('resumen');
   const [loading, setLoading] = useState(true);

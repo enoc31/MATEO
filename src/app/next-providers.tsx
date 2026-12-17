@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { AuthProvider } from '../context/AuthContext';
+import { RoleLabelsProvider } from '../context/RoleLabelsContext';
 import { NotificationProvider } from '../components/NotificationProvider';
 import { TelemetryErrorBoundary } from '../components/TelemetryErrorBoundary';
 import { initTelemetry } from '../services/telemetry';
@@ -24,7 +25,9 @@ export default function NextProviders({
   return (
     <TelemetryErrorBoundary name="root">
       <AuthProvider>
-        <NotificationProvider>{children}</NotificationProvider>
+        <RoleLabelsProvider>
+          <NotificationProvider>{children}</NotificationProvider>
+        </RoleLabelsProvider>
       </AuthProvider>
     </TelemetryErrorBoundary>
   );

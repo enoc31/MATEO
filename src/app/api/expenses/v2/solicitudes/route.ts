@@ -19,17 +19,19 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { data, error } = await auth.supabase.rpc('solicitar_gasto_lider_v2', {
-    p_tipo_gasto_id: cmd.tipo_gasto_id,
-    p_partida_id: cmd.partida_id,
-    p_tercero_id: cmd.tercero_id,
-    p_tercero_nombre: cmd.tercero_nombre,
-    p_ministerio_o_fondo: cmd.ministerio_o_fondo,
+    p_fecha_gasto: cmd.fecha_gasto,
     p_descripcion: cmd.descripcion,
+    p_tipo_gasto_id: cmd.tipo_gasto_id,
+    p_tercero_id: cmd.tercero_id,
     p_moneda_original: cmd.moneda_original,
     p_monto_original: cmd.monto_original,
+    p_doc_tipo: cmd.documento.tipo_documento,
+    p_doc_numero: cmd.documento.numero_documento,
+    p_doc_fecha: cmd.documento.fecha_documento,
+    p_doc_archivo_url: cmd.documento.adjunto_url,
+    p_partida_id: cmd.partida_id,
     p_tasa_bcv: cmd.tasa_bcv,
-    p_fecha_gasto: cmd.fecha_gasto,
-    p_documento: cmd.documento,
+    p_ministerio_o_fondo: cmd.ministerio_o_fondo,
   });
 
   if (error) {

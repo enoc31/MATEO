@@ -3,6 +3,7 @@ import { Shield, Clock, XCircle, Info, PenTool } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { requisitionsApi } from '../../services/api';
 import type { Requisition } from '../../services/api';
+import { EXPENSE_APPROVE_ROLES, hasAnyRole } from '../../utils/rolePermissions';
 
 interface ModalProps {
   req: Requisition;
@@ -18,13 +19,7 @@ export const RequisitionDetailsModal: React.FC<ModalProps> = ({ req, onClose, on
 
   if (!profile) return null;
 
-  const isAuditorOrAdmin = [
-    'administrador',
-    'admin_iglesia',
-    'tesorero',
-    'pastor',
-    'director',
-  ].includes(profile.rol);
+  const isAuditorOrAdmin = hasAnyRole(profile, EXPENSE_APPROVE_ROLES);
 
   // Regla: No auto-aprobación
   const isSolicitante = req.solicitante_id === profile.id;

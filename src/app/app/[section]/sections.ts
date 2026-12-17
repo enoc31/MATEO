@@ -12,6 +12,7 @@ export const migratedSections = [
   'audit',
   'incomes',
   'budgets',
+  'presupuestos',
   'finance',
   'expenses',
   'ingresos-gastos',
