@@ -21,7 +21,7 @@ describe('CuentasPagoPage', () => {
     render(
       <CuentasPagoContent
         navigate={vi.fn()}
-        actor={{ ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' }}
+        actor={{ ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] }}
       />,
     );
 

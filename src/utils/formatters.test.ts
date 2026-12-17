@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { formatAmount, formatDateForFrontEnd, formatUsd, formatVes } from './formatters';
+import {
+  formatAmount,
+  formatBudgetDisplayName,
+  formatDateForFrontEnd,
+  formatUsd,
+  formatVes,
+} from './formatters';
 import fc from 'fast-check';
 
 describe('formatters', () => {
@@ -37,5 +43,14 @@ describe('formatters', () => {
         expect(formatVes(cents / 100)).toBe(`Bs. ${formatted}`);
       }),
     );
+  });
+
+  it('normalizes ALL-CAPS budget names to clean Spanish title case while preserving acronyms', () => {
+    expect(formatBudgetDisplayName('MINISTERIO EDUCACIÓN CRISTIANA')).toBe(
+      'Ministerio Educación Cristiana',
+    );
+    expect(formatBudgetDisplayName('PROCLAMACION')).toBe('Proclamacion');
+    expect(formatBudgetDisplayName('APOYO DE LA ONG EN USD')).toBe('Apoyo de la ONG en USD');
+    expect(formatBudgetDisplayName('  operación del templo  ')).toBe('Operación del templo');
   });
 });

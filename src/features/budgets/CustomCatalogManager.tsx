@@ -17,6 +17,7 @@ import {
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../components/NotificationProvider';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -240,7 +241,7 @@ export const CustomCatalogManager: React.FC = () => {
   const [restoring, setRestoring] = useState(false);
 
   const ongId = profile?.ong_id ?? '';
-  const canEdit = ['administrador', 'director'].includes(profile?.rol ?? '');
+  const canEdit = hasAnyRole(profile, ['administrador', 'director']);
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
 
