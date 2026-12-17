@@ -234,7 +234,7 @@ export function FormTerminarCargo({
     <PasoFormulario
       etiqueta="Terminar Cargo"
       textoEnviar="Terminar Cargo"
-      enfocarEnviar
+      enfocar="enviar"
       validar={() => (asignacion ? null : CARGO_YA_TERMINADO)}
       enviar={async () => {
         await editor.terminar(asignacionId);

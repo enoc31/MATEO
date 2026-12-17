@@ -17,6 +17,7 @@ import {
   cargosApi,
   crearCargos,
   puedeAsignarCargos,
+  sinCargosEnUnidad,
   validarAsignacion,
   type CargosDeIglesia,
   type PersonaBuscada,
@@ -309,6 +310,16 @@ describe('Cargos in the simulation', () => {
     ]);
     expect(await cargosApi.buscarPersonas(IGLESIA, 'Paredes')).toEqual([]);
     expect(await cargosApi.buscarPersonas(IGLESIA, 'a')).toEqual([]);
+  });
+
+  it('once a Unidad is archived, the Cargos on screen keep none of its active Cargos', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+
+    const sin = sinCargosEnUnidad(cargos, JOVENES);
+
+    expect(sin.integrantes(JOVENES)).toEqual([]);
+    expect(sin.lideres(JOVENES)).toEqual([]);
+    expect(sin.integrantes('demo-u-diaconos')).toEqual(cargos.integrantes('demo-u-diaconos'));
   });
 
   it('archiving a Unidad ends its active Cargos today, by whoever archives it (#97)', async () => {
