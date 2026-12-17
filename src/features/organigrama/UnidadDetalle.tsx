@@ -14,7 +14,9 @@ import {
   type Unidad,
 } from '../../services/organizacion';
 import { CargosDeUnidad, type CargosEnPantalla } from './CargosDeUnidad';
+import { FormCargo, FormTerminarCargo } from './FormCargo';
 import { tipoMeta } from './chartUi';
+import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
 import { useDialogo } from './useDialogo';
 
 /**
@@ -29,13 +31,15 @@ export interface EditorOrganigrama {
   moverUnidad(unidadId: string, destinoId: string): Promise<Organizacion>;
 }
 
-type Paso = 'detalle' | 'agregar' | 'renombrar' | 'tipo' | 'mover';
+type Paso = 'detalle' | 'agregar' | 'renombrar' | 'tipo' | 'mover' | 'cargo' | 'terminar';
 
 interface Vista {
   unidadId: string;
   paso: Paso;
   /** What the last change did, shown back at the detail. */
   aviso: string | null;
+  /** The Cargo the step «terminar» ends. */
+  asignacionId: string | null;
 }
 
 interface UnidadDetalleProps {
@@ -68,15 +72,25 @@ export function UnidadDetalle({
   const dialogoRef = useRef<HTMLDivElement>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const tituloId = useId();
-  const [vista, setVista] = useState<Vista>({ unidadId, paso: 'detalle', aviso: null });
+  const [vista, setVista] = useState<Vista>({
+    unidadId,
+    paso: 'detalle',
+    aviso: null,
+    asignacionId: null,
+  });
   // While a change is being saved the dialog stays open, so its result is seen.
   const [guardando, setGuardando] = useState(false);
 
   // Another Unidad opens at its detail.
-  const { paso, aviso } =
-    vista.unidadId === unidadId ? vista : { paso: 'detalle' as const, aviso: null };
-  const irA = (siguiente: Paso, avisoNuevo: string | null = null) =>
-    setVista({ unidadId, paso: siguiente, aviso: avisoNuevo });
+  const { paso, aviso, asignacionId } =
+    vista.unidadId === unidadId
+      ? vista
+      : { paso: 'detalle' as const, aviso: null, asignacionId: null };
+  const irA = (
+    siguiente: Paso,
+    avisoNuevo: string | null = null,
+    asignacionNueva: string | null = null,
+  ) => setVista({ unidadId, paso: siguiente, aviso: avisoNuevo, asignacionId: asignacionNueva });
 
   // Escape or the backdrop: a step goes back to the detail, the detail closes.
   const salir = () => {
@@ -96,12 +110,16 @@ export function UnidadDetalle({
   const esRaiz = unidad.parentId === null;
   const ancestros = org.ruta(unidad.id).slice(0, -1);
   const subunidades = org.hijos(unidad.id, mostrarArchivadas);
-  const comunesDelPaso: PasoProps | null = editor && {
-    editor,
+  // Every step goes back to the detail: with what it did, or cancelled.
+  const salida: SalidaDelPaso = {
     onListo: (texto: string) => irA('detalle', texto),
     onCancelar: () => irA('detalle'),
     onGuardando: setGuardando,
   };
+  const comunesDelPaso: PasoProps | null = editor && { editor, ...salida };
+  const editorCargos = cargos?.editor ?? null;
+  const comunesDeCargo = cargos &&
+    editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...salida };
 
   return createPortal(
     <div
@@ -163,17 +181,28 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {editor && unidad.archivada && (
-              <p className="org-modal-nota">Unidad archivada: no admite sub-Unidades nuevas.</p>
+            {(editor || editorCargos) && unidad.archivada && (
+              <p className="org-modal-nota">
+                {notaDeArchivada(Boolean(editor), Boolean(editorCargos))}
+              </p>
             )}
-            {editor && (
+            {(editor || editorCargos) && (
               <div className="org-modal-acciones">
-                {!unidad.archivada && (
-                  <button type="button" className="btn btn-primary" onClick={() => irA('agregar')}>
+                {editorCargos && !unidad.archivada && (
+                  <button type="button" className="btn btn-primary" onClick={() => irA('cargo')}>
+                    Asignar Cargo
+                  </button>
+                )}
+                {editor && !unidad.archivada && (
+                  <button
+                    type="button"
+                    className={editorCargos ? 'btn btn-outline' : 'btn btn-primary'}
+                    onClick={() => irA('agregar')}
+                  >
                     Agregar sub-Unidad
                   </button>
                 )}
-                {!esRaiz && (
+                {editor && !esRaiz && (
                   <>
                     <button
                       type="button"
@@ -198,7 +227,14 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {cargos && <CargosDeUnidad cargos={cargos} unidadId={unidad.id} idBase={tituloId} />}
+            {cargos && (
+              <CargosDeUnidad
+                cargos={cargos}
+                unidadId={unidad.id}
+                idBase={tituloId}
+                onTerminar={editorCargos && ((id) => irA('terminar', null, id))}
+              />
+            )}
 
             <section aria-labelledby={`${tituloId}-sub`}>
               <h3 id={`${tituloId}-sub`}>Sub-Unidades</h3>
@@ -238,6 +274,10 @@ export function UnidadDetalle({
         {comunesDelPaso && paso === 'mover' && (
           <FormMover {...comunesDelPaso} org={org} unidad={unidad} />
         )}
+        {comunesDeCargo && paso === 'cargo' && <FormCargo {...comunesDeCargo} org={org} />}
+        {comunesDeCargo && paso === 'terminar' && asignacionId && (
+          <FormTerminarCargo {...comunesDeCargo} asignacionId={asignacionId} />
+        )}
       </div>
     </div>,
     document.body,
@@ -253,82 +293,8 @@ function useFocoInicial<T extends HTMLElement>() {
   return ref;
 }
 
-interface PasoFormularioProps {
-  etiqueta: string;
-  textoEnviar: string;
-  validar: () => string | null;
-  enviar: () => Promise<void>;
-  onCancelar: () => void;
-  onGuardando: (guardando: boolean) => void;
-  children: React.ReactNode;
-}
-
-/** A step of the dialog: its fields, the error of the last try and its two buttons. */
-function PasoFormulario({
-  etiqueta,
-  textoEnviar,
-  validar,
-  enviar,
-  onCancelar,
-  onGuardando,
-  children,
-}: PasoFormularioProps) {
-  const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const marcar = (valor: boolean) => {
-    setGuardando(valor);
-    onGuardando(valor);
-  };
-
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const rechazo = validar();
-    if (rechazo) {
-      setError(rechazo);
-      return;
-    }
-    setError(null);
-    marcar(true);
-    try {
-      await enviar();
-      onGuardando(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el cambio.');
-      marcar(false);
-    }
-  };
-
-  return (
-    <form
-      className="org-modal-body org-modal-form"
-      aria-label={etiqueta}
-      noValidate
-      onSubmit={(e) => void onSubmit(e)}
-    >
-      <h3>{etiqueta}</h3>
-      {children}
-      {error && (
-        <p className="org-modal-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="org-modal-acciones">
-        <button type="submit" className="btn btn-primary" disabled={guardando}>
-          {guardando ? 'Guardando…' : textoEnviar}
-        </button>
-        <button type="button" className="btn btn-outline" disabled={guardando} onClick={onCancelar}>
-          Cancelar
-        </button>
-      </div>
-    </form>
-  );
-}
-
-interface PasoProps {
+interface PasoProps extends SalidaDelPaso {
   editor: EditorOrganigrama;
-  onListo: (aviso: string) => void;
-  onCancelar: () => void;
-  onGuardando: (guardando: boolean) => void;
 }
 
 function FormSubunidad({
@@ -481,6 +447,14 @@ function FormTipo({
       </select>
     </PasoFormulario>
   );
+}
+
+/** What an archived Unidad no longer admits, of what this Usuario adds. */
+function notaDeArchivada(subunidades: boolean, cargos: boolean): string {
+  if (subunidades && cargos) return 'Unidad archivada: no admite sub-Unidades ni Cargos nuevos.';
+  return subunidades
+    ? 'Unidad archivada: no admite sub-Unidades nuevas.'
+    : 'Unidad archivada: no admite Cargos nuevos.';
 }
 
 /** How a destination reads in the list: its path below the root, or the root's name. */

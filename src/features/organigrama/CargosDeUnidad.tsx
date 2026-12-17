@@ -1,15 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
-import type { CargoEnHistorial, CargosDeIglesia } from '../../services/cargos';
+import type {
+  CargoEnHistorial,
+  CargosDeIglesia,
+  NuevaAsignacion,
+  PersonaBuscada,
+} from '../../services/cargos';
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import { AvatarDePersona } from './Avatares';
 import { INTEGRANTES_RESERVADOS } from './cargosTexto';
 
+/** What the Administrador and the Secretario do with the Cargos (#96); the screen updates itself. */
+export interface EditorDeCargos {
+  asignar(nueva: NuevaAsignacion): Promise<void>;
+  terminar(asignacionId: string): Promise<void>;
+  /** Personas of the whole Iglesia, without the Inactivas. Stable between renders. */
+  buscarPersonas(texto: string): Promise<PersonaBuscada[]>;
+}
+
 /** The Cargos on screen (#96): what the Usuario reads, and a Unidad's history on demand. */
 export interface CargosEnPantalla {
   datos: CargosDeIglesia;
   historial(unidadId: string): Promise<CargoEnHistorial[]>;
+  /** Null for whoever only reads the Cargos. */
+  editor: EditorDeCargos | null;
 }
 
 interface CargosDeUnidadProps {
@@ -19,11 +34,21 @@ interface CargosDeUnidadProps {
   idBase: string;
 }
 
+interface CargosDeUnidadConAccionesProps extends CargosDeUnidadProps {
+  /** Opens the step that ends a Cargo; null when the Usuario cannot end them. */
+  onTerminar: ((asignacionId: string) => void) | null;
+}
+
 /**
  * The Cargos in the detail of a Unidad (#96): its leaders for everyone; its
  * integrantes and its history for whoever reads every Cargo.
  */
-export function CargosDeUnidad({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
+export function CargosDeUnidad({
+  cargos,
+  unidadId,
+  idBase,
+  onTerminar,
+}: CargosDeUnidadConAccionesProps) {
   const { datos } = cargos;
   const lideres = datos.lideres(unidadId);
   const personas = datos.personasConCargo(unidadId);
@@ -71,6 +96,16 @@ export function CargosDeUnidad({ cargos, unidadId, idBase }: CargosDeUnidadProps
                       <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
                       {condicion && (
                         <span className="org-condicion">{CONDICION_ETIQUETA[condicion]}</span>
+                      )}
+                      {onTerminar && (
+                        <button
+                          type="button"
+                          className="org-modal-enlace org-terminar"
+                          aria-label={`Terminar el Cargo de ${datos.nombreDePersona(a.personaId)} (${datos.nombreDeCargo(a.cargoId)})`}
+                          onClick={() => onTerminar(a.id)}
+                        >
+                          Terminar
+                        </button>
                       )}
                     </li>
                   );
