@@ -1,6 +1,7 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import { ORG_EDIT_ROLES, hasAnyRole, type RoleHolder } from '../utils/rolePermissions';
+import { terminarCargosDeUnidadDemo } from './cargosDemo';
 import { demoOrganizacion } from './organizacionDemo';
 
 /**
@@ -51,6 +52,9 @@ export interface IglesiaRef {
 /** Who asks for a change, as the screen knows them: their Roles de sistema. */
 export type ActorOrganizacion = RoleHolder;
 
+/** Who archives a Unidad: their name ends its Cargos in the simulation. */
+export type ActorArchivo = ActorOrganizacion & { nombre: string };
+
 /** A sub-Unidad to add: its name, its Tipo de unidad and the Unidad it hangs from. */
 export interface NuevaSubunidad {
   padreId: string;
@@ -60,6 +64,7 @@ export interface NuevaSubunidad {
 
 export const SIN_PERMISO_ORGANIGRAMA =
   'Solo el Administrador o el Secretario cambian las Unidades del Organigrama.';
+
 /** The Iglesia an organization is, or null: only Iglesias have an Organigrama and Cargos. */
 export function iglesiaDe(
   ong: { id?: string; nombre: string; tipo_organizacion?: string } | null | undefined,
@@ -108,24 +113,25 @@ export function validarSubunidad(org: Organizacion, nueva: NuevaSubunidad): stri
   return validarNombreUnidad(nueva.nombre) ?? validarTipoUnidad(org, nueva.tipoId);
 }
 
-/** The Unidad that may move there, or why it may not. */
-type Movimiento = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+/** The Unidad a change applies to, or why it may not apply. */
+type Revision = { unidad: Unidad; rechazo: null } | { unidad: null; rechazo: string };
+
+const rechazada = (mensaje: string): Revision => ({ unidad: null, rechazo: mensaje });
 
 /**
  * The rules of a move, in the order the database checks them: the Unidad and
  * its destination are in the Iglesia, the destination is not archived, the
  * root does not move, and no Unidad lands inside its own branch.
  */
-function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Movimiento {
-  const rechazo = (mensaje: string): Movimiento => ({ unidad: null, rechazo: mensaje });
+function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Revision {
   const unidad = org.unidad(unidadId);
-  if (!unidad) return rechazo(UNIDAD_NO_ENCONTRADA);
+  if (!unidad) return rechazada(UNIDAD_NO_ENCONTRADA);
   const destino = org.unidad(destinoId);
-  if (!destino) return rechazo('Elige una Unidad superior del Organigrama de tu Iglesia.');
-  if (destino.archivada) return rechazo('Una Unidad archivada no admite sub-Unidades nuevas.');
-  if (unidad.parentId === null) return rechazo('La raíz de la Iglesia no se mueve.');
+  if (!destino) return rechazada('Elige una Unidad superior del Organigrama de tu Iglesia.');
+  if (destino.archivada) return rechazada('Una Unidad archivada no admite sub-Unidades nuevas.');
+  if (unidad.parentId === null) return rechazada('La raíz de la Iglesia no se mueve.');
   if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
-    return rechazo('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
+    return rechazada('Una Unidad no puede quedar dentro de sí misma ni de sus sub-unidades.');
   }
   return { unidad, rechazo: null };
 }
@@ -137,6 +143,25 @@ export function validarMovimiento(
   destinoId: string,
 ): string | null {
   return revisarMovimiento(org, unidadId, destinoId).rechazo;
+}
+
+/** The rules of archiving (#97), as the database checks them. */
+function revisarArchivo(org: Organizacion, unidadId: string): Revision {
+  const unidad = org.unidad(unidadId);
+  if (!unidad) return rechazada(UNIDAD_NO_ENCONTRADA);
+  if (unidad.parentId === null) return rechazada('La raíz del Organigrama no se archiva.');
+  if (unidad.archivada) return rechazada('Esa Unidad ya está archivada.');
+  if (org.hijos(unidad.id, false).length > 0) {
+    return rechazada(
+      `No se puede archivar «${unidad.nombre}» mientras tenga sub-Unidades activas: archívalas o muévelas primero.`,
+    );
+  }
+  return { unidad, rechazo: null };
+}
+
+/** Why the Unidad cannot be archived, or null when it can. */
+export function validarArchivo(org: Organizacion, unidadId: string): string | null {
+  return revisarArchivo(org, unidadId).rechazo;
 }
 
 /**
@@ -470,6 +495,36 @@ export const organizacionApi = {
 
     const { data, error } = await supabase
       .rpc('mover_unidad', { p_unidad_id: unidadId, p_destino_id: destinoId })
+      .single<UnidadRow>();
+    if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
+    return crearOrganizacion(conUnidad(org.unidades, deFila(data)), org.tipos);
+  },
+
+  /**
+   * Archives a Unidad without active sub-Unidades (#97); it is never deleted.
+   * Its active Cargos end today, with whoever archives it as the author.
+   */
+  async archivar(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    unidadId: string,
+    actor: ActorArchivo,
+  ): Promise<Organizacion> {
+    asegurarPermiso(actor);
+    const { unidad, rechazo } = revisarArchivo(org, unidadId);
+    if (rechazo !== null) throw new Error(rechazo);
+
+    if (supabaseConfig.isSimulationMode) {
+      // Its Cargos end first: if saving stops halfway, no Cargo stays active
+      // in an archived Unidad.
+      terminarCargosDeUnidadDemo(iglesia.id, unidadId, actor.nombre);
+      const unidades = conUnidad(org.unidades, { ...unidad, archivada: true });
+      guardarDemo(iglesia, unidades, org.tipos);
+      return crearOrganizacion(unidades, org.tipos);
+    }
+
+    const { data, error } = await supabase
+      .rpc('archivar_unidad', { p_unidad_id: unidadId })
       .single<UnidadRow>();
     if (error) throw new Error(mensajeDeEscritura(error), { cause: error });
     return crearOrganizacion(conUnidad(org.unidades, deFila(data)), org.tipos);

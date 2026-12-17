@@ -311,6 +311,20 @@ describe('Cargos in the simulation', () => {
     expect(await cargosApi.buscarPersonas(IGLESIA, 'a')).toEqual([]);
   });
 
+  it('archiving a Unidad ends its active Cargos today, by whoever archives it (#97)', async () => {
+    await organizacionApi.archivar(IGLESIA, org, 'demo-u-diaconos', SECRETARIO);
+
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    expect(cargos.integrantes('demo-u-diaconos')).toEqual([]);
+    expect(cargos.cargoActivo('demo-persona-3', JOVENES)).toBeDefined();
+    const [linea] = await cargosApi.historial(IGLESIA, 'demo-u-diaconos', SECRETARIO);
+    expect(linea).toMatchObject({
+      personaNombre: 'Andrés Rojas',
+      hasta: hoy(),
+      terminadoPor: 'Marta Ruiz',
+    });
+  });
+
   it('names the active Cargos of a Persona, by Unidad: what ends if she becomes Inactiva', async () => {
     expect(await cargosApi.activosDePersona(IGLESIA, 'demo-persona-3')).toEqual([
       expect.objectContaining({ cargo: 'Diácono', unidad: 'Consejo de Diáconos' }),
