@@ -18,6 +18,7 @@ import '@xyflow/react/dist/style.css';
 import './Organigrama.css';
 import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
+import type { CargosEnPantalla } from './CargosDeUnidad';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
@@ -95,6 +96,10 @@ interface OrganigramaViewProps {
   convencion: Convencion | null;
   /** Why the Convención is missing when it could not be read, or null. */
   avisoConvencion: string | null;
+  /** The Cargos of the Iglesia (#96); null when they could not be read. */
+  cargos: CargosEnPantalla | null;
+  /** Why the Cargos are missing when they could not be read, or null. */
+  avisoCargos: string | null;
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
 }
@@ -103,6 +108,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   org,
   convencion,
   avisoConvencion,
+  cargos,
+  avisoCargos,
   editor,
 }) => {
   const rf = useReactFlow<OrgNode, Edge>();
@@ -159,6 +166,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
   const chartUi: ChartUi = {
     org,
+    cargos: cargos?.datos ?? null,
     focusUnit,
     expanded,
     showArchived,
@@ -195,11 +203,17 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
             {avisoConvencion}
           </p>
         )}
+        {avisoCargos && (
+          <p className="org-aviso" role="status">
+            {avisoCargos}
+          </p>
+        )}
       </header>
 
       <div className="org-body">
         <UnidadesNavigator
           org={org}
+          cargos={cargos?.datos ?? null}
           expanded={expanded}
           showArchived={showArchived}
           focusUnit={focusUnit}
@@ -304,6 +318,7 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
         <UnidadDetalle
           org={org}
           unidadId={detalle}
+          cargos={cargos}
           editor={editorQueExpande}
           mostrarArchivadas={showArchived}
           onClose={() => setDetalle(null)}

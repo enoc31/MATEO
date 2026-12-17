@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
+import { cargosApi, type CargosDeIglesia } from '../../services/cargos';
 import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
   organizacionApi,
@@ -20,6 +21,8 @@ type Carga =
       org: Organizacion;
       convencion: Convencion | null;
       avisoConvencion: string | null;
+      cargos: CargosDeIglesia | null;
+      avisoCargos: string | null;
     };
 
 type LecturaConvencion = Pick<
@@ -37,6 +40,22 @@ async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
       convencion: null,
       avisoConvencion:
         'No pudimos cargar la Convención de la Iglesia. El Organigrama se muestra sin ella.',
+    };
+  }
+}
+
+type LecturaCargos = Pick<Extract<Carga, { estado: 'listo' }>, 'cargos' | 'avisoCargos'>;
+
+/** Without its Cargos the Organigrama still shows its Unidades, and says so. */
+async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promise<LecturaCargos> {
+  try {
+    return { cargos: await cargosApi.cargar(iglesia, { roles }), avisoCargos: null };
+  } catch (err) {
+    console.warn('No se pudieron cargar los Cargos:', err);
+    return {
+      cargos: null,
+      avisoCargos:
+        'No pudimos cargar los Cargos de la Iglesia. El Organigrama se muestra sin líderes ni Personas.',
     };
   }
 }
@@ -74,29 +93,45 @@ export const OrganigramaPage: React.FC = () => {
   const iglesiaId = activeOng?.tipo_organizacion === 'ekklesia' ? activeOng.id : undefined;
   const iglesiaNombre = activeOng?.nombre ?? '';
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
+  const iglesia = useMemo<IglesiaRef | null>(
+    () => (iglesiaId ? { id: iglesiaId, nombre: iglesiaNombre } : null),
+    [iglesiaId, iglesiaNombre],
+  );
+  // The roles as a value, so a new profile object with the same roles reads nothing again.
+  const rolesClave = (profile?.roles ?? []).join(',');
+  const roles = useMemo(() => (rolesClave ? rolesClave.split(',') : []), [rolesClave]);
 
   const cargar = useCallback(async () => {
-    if (!iglesiaId) return;
+    if (!iglesia) return;
     setCarga({ estado: 'cargando' });
     try {
-      const [org, lectura] = await Promise.all([
-        organizacionApi.cargar({ id: iglesiaId, nombre: iglesiaNombre }),
-        leerConvencion(iglesiaId),
+      const [org, lectura, lecturaCargos] = await Promise.all([
+        organizacionApi.cargar(iglesia),
+        leerConvencion(iglesia.id),
+        leerCargos(iglesia, roles),
       ]);
-      setCarga({ estado: 'listo', org, ...lectura });
+      setCarga({ estado: 'listo', org, ...lectura, ...lecturaCargos });
     } catch (err) {
       setCarga({
         estado: 'error',
         mensaje: err instanceof Error ? err.message : 'No se pudo cargar el Organigrama.',
       });
     }
-  }, [iglesiaId, iglesiaNombre]);
+  }, [iglesia, roles]);
+
+  const cargarHistorial = useCallback(
+    (unidadId: string) =>
+      iglesia
+        ? cargosApi.historial(iglesia, unidadId, { roles })
+        : Promise.reject(new Error('El Organigrama está disponible para las Iglesias.')),
+    [iglesia, roles],
+  );
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
 
-  if (!iglesiaId) {
+  if (!iglesia) {
     return (
       <div className="card org-state">
         <h2>Estructura y Ministerios</h2>
@@ -126,9 +161,7 @@ export const OrganigramaPage: React.FC = () => {
 
   const editor =
     profile && puedeEditarEstructura(profile)
-      ? crearEditor({ id: iglesiaId, nombre: iglesiaNombre }, carga.org, profile, (org) =>
-          setCarga({ ...carga, org }),
-        )
+      ? crearEditor(iglesia, carga.org, profile, (org) => setCarga({ ...carga, org }))
       : null;
 
   return (
@@ -137,6 +170,8 @@ export const OrganigramaPage: React.FC = () => {
         org={carga.org}
         convencion={carga.convencion}
         avisoConvencion={carga.avisoConvencion}
+        cargos={carga.cargos && { datos: carga.cargos, historial: cargarHistorial }}
+        avisoCargos={carga.avisoCargos}
         editor={editor}
       />
     </ReactFlowProvider>
