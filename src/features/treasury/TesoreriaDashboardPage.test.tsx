@@ -23,7 +23,7 @@ describe('TesoreriaDashboardPage', () => {
     render(
       <TesoreriaDashboardContent
         navigate={navigate}
-        actor={{ ongId: 'ong-sim', userId: 'u-1', role: 'tesorero' }}
+        actor={{ ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] }}
       />,
     );
 
@@ -43,7 +43,7 @@ describe('TesoreriaDashboardPage', () => {
     render(
       <TesoreriaDashboardContent
         navigate={vi.fn()}
-        actor={{ ongId: 'ong-sim', userId: 'u-2', role: 'lider_ministerio' }}
+        actor={{ ongId: 'ong-sim', userId: 'u-2', roles: ['lider_ministerio'] }}
       />,
     );
 

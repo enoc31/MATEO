@@ -80,6 +80,47 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(mocks.from).not.toHaveBeenCalledWith('firmas_gasto_ekklesia');
   });
 
+  it('GET /overview computes saldo_pendiente_usd and enriches tercero_nombre on ordenes_pago', async () => {
+    mocks.from.mockImplementation((table: string) => {
+      const rows =
+        table === 'terceros_ekklesia'
+          ? [{ id: UUID_1, nombre: 'Corpoelec', tipo: 'proveedor', activo: true }]
+          : table === 'ordenes_pago_ekklesia'
+            ? [
+                {
+                  id: UUID_2,
+                  numero_op: 'OP-2026-00002',
+                  tercero_id: UUID_1,
+                  descripcion: 'Pago de luz',
+                  monto_usd: 5.32,
+                  monto_pagado_usd: 0,
+                  estado: 'emitida',
+                },
+              ]
+            : [];
+      const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      const limit = vi.fn().mockReturnValue({ maybeSingle });
+      const orderOnly = vi.fn().mockReturnValue({ limit, data: rows, error: null });
+      const eqOrder = vi.fn().mockResolvedValue({ data: rows, error: null });
+      const eq = vi.fn().mockReturnValue({
+        order: eqOrder,
+        maybeSingle,
+        then: (resolve: (v: { data: unknown[]; error: null }) => void) =>
+          resolve({ data: rows, error: null }),
+      });
+      return { select: vi.fn().mockReturnValue({ eq, order: orderOnly }) };
+    });
+
+    const res = await OVERVIEW_GET(new Request('http://localhost/api/expenses/v2/overview'));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ordenes_pago: Array<{ saldo_pendiente_usd: number; tercero_nombre: string | null }>;
+    };
+    expect(body.ordenes_pago).toHaveLength(1);
+    expect(body.ordenes_pago[0].saldo_pendiente_usd).toBe(5.32);
+    expect(body.ordenes_pago[0].tercero_nombre).toBe('Corpoelec');
+  });
+
   it('POST /direct validates payload and calls registrar_gasto_directo_v2', async () => {
     const bad = await DIRECT_POST(jsonReq('http://localhost/api/expenses/v2/direct', {}));
     expect(bad.status).toBe(400);
@@ -105,7 +146,12 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
       expect.objectContaining({
         p_descripcion: 'Pago electricidad',
         p_pagar_ahora: true,
-        p_referencia_pago: 'TRF-55',
+        p_doc_tipo: 'factura',
+        p_doc_numero: 'FAC-100',
+        p_doc_fecha: '2026-12-05',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+        p_referencia_bancaria: 'TRF-55',
+        p_comprobante_caja: 'TRF-55',
       }),
     );
   });
@@ -126,7 +172,13 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(ok.status).toBe(201);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'solicitar_gasto_lider_v2',
-      expect.objectContaining({ p_ministerio_o_fondo: 'Jóvenes' }),
+      expect.objectContaining({
+        p_ministerio_o_fondo: 'Jóvenes',
+        p_doc_tipo: 'factura',
+        p_doc_numero: 'FAC-100',
+        p_doc_fecha: '2026-12-05',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+      }),
     );
   });
 
@@ -164,7 +216,7 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(signRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'firmar_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1 }),
+      expect.objectContaining({ p_entidad_tipo: 'gasto_directo', p_entidad_id: UUID_1 }),
     );
 
     const corrRes = await CORREGIR_POST(
@@ -186,7 +238,7 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(corrRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'corregir_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1, p_motivo_correccion: 'Cambio de monto' }),
+      expect.objectContaining({ p_orden_pago_id: UUID_1, p_motivo: 'Cambio de monto' }),
     );
 
     const editRes = await EDITAR_POST(
@@ -199,7 +251,11 @@ describe('Ekklesia expenses v2 BFF endpoints', () => {
     expect(editRes.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       'editar_datos_no_contables_gasto_v2',
-      expect.objectContaining({ p_gasto_id: UUID_1, p_descripcion: 'Descripción editada' }),
+      expect.objectContaining({
+        p_orden_pago_id: UUID_1,
+        p_descripcion: 'Descripción editada',
+        p_doc_archivo_url: 'https://example.com/fac-100.pdf',
+      }),
     );
   });
 });
