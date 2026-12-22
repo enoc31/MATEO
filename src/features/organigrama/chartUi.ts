@@ -10,6 +10,10 @@ export interface ChartUi {
   focusUnit: string | null;
   expanded: ReadonlySet<string>;
   showArchived: boolean;
+  /** The Unidades of the Persona chosen in the navigator (#99), with her Cargo in each. */
+  resaltadas: ReadonlyMap<string, string>;
+  /** Her name, for whoever hears the boxes; null when nobody is chosen. */
+  personaResaltada: string | null;
   toggle: (unidadId: string) => void;
   /** Focuses the box and opens the detail of its Unidad. */
   abrir: (unidadId: string) => void;

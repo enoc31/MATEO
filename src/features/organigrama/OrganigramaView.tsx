@@ -24,6 +24,8 @@ import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
 import { UnidadNodeView } from './UnidadNodeView';
 import { UnidadDetalle, type EditorOrganigrama } from './UnidadDetalle';
+import { OrgNavigator, type Pestana } from './OrgNavigator';
+import { PersonasNavigator } from './PersonasNavigator';
 import { UnidadesNavigator } from './UnidadesNavigator';
 
 type Flow = ReactFlowInstance<OrgNode, Edge>;
@@ -82,6 +84,8 @@ function frameRect(rf: Flow, canvas: HTMLElement | null, rect: Rect | null, zoom
 
 /** «Ajustar todo»: every visible Unidad, never closer than 100 %. */
 const FIT_ALL: FrameZoom = { min: MIN_ZOOM, max: 1, padding: '6%' };
+/** The Unidades of a Persona, together, with room for the badges over the boxes. */
+const FIT_PERSONA: FrameZoom = { min: MIN_ZOOM, max: 1, padding: '12%' };
 
 /** Own component, so only the label re-renders on every pan or zoom frame. */
 function ZoomLabel() {
@@ -117,6 +121,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   const [showArchived, setShowArchived] = useState(false);
   const [focusUnit, setFocusUnit] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<string | null>(null);
+  // The Persona chosen in the navigator (#99): her Unidades are highlighted.
+  const [personaElegida, setPersonaElegida] = useState<string | null>(null);
   const [flowReady, setFlowReady] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const framedOnEntry = useRef(false);
@@ -148,28 +154,72 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     setDetalle(id);
   };
 
+  /** Shows Unidades of that Organigrama: their paths expanded, their boxes framed together. */
+  const mostrarUnidades = (
+    organizacion: Organizacion,
+    ids: ReadonlySet<string>,
+    encuadre: FrameZoom,
+  ) => {
+    const next = new Set(expanded);
+    for (const id of ids) {
+      for (const ancestro of organizacion.ruta(id).slice(0, -1)) next.add(ancestro.id);
+    }
+    setExpanded(next);
+    const boxes = layoutOrg(organizacion, next, showArchived, convencion).nodes.filter((n) =>
+      ids.has(n.id),
+    );
+    frameRect(rf, canvasRef.current, boundsOf(boxes), encuadre);
+  };
+
   /** Opens a Unidad of that Organigrama: its path expanded, its box focused and framed. */
   const enfocarEn = (organizacion: Organizacion, id: string) => {
     abrirDetalle(id);
-    const next = new Set(expanded);
-    for (const ancestro of organizacion.ruta(id).slice(0, -1)) next.add(ancestro.id);
-    setExpanded(next);
-    const box = layoutOrg(organizacion, next, showArchived, convencion).nodes.filter(
-      (n) => n.id === id,
-    );
     // Centred, at the current zoom or close enough to read it.
     const zoom = Math.max(rf.getZoom(), START_ZOOM);
-    frameRect(rf, canvasRef.current, boundsOf(box), { min: zoom, max: zoom, padding: 0 });
+    mostrarUnidades(organizacion, new Set([id]), { min: zoom, max: zoom, padding: 0 });
   };
 
   const selectUnit = (id: string) => enfocarEn(org, id);
 
+  const cargosDeIglesia = cargos?.datos ?? null;
+  const cargosElegidos =
+    personaElegida && cargosDeIglesia ? cargosDeIglesia.cargosDePersona(personaElegida) : [];
+  // No longer listed, she is no longer chosen, so a new Cargo does not light her up again.
+  if (
+    personaElegida &&
+    cargosDeIglesia &&
+    !cargosDeIglesia.personasVisibles().some((p) => p.id === personaElegida)
+  ) {
+    setPersonaElegida(null);
+  }
+  const resaltadas = new Map(
+    cargosElegidos.map(
+      (a) => [a.unidadId, cargosDeIglesia?.nombreDeCargo(a.cargoId) ?? ''] as const,
+    ),
+  );
+
+  /** Highlights the Unidades of a Persona: their paths expanded, all of them framed at once. */
+  const elegirPersona = (personaId: string | null) => {
+    setPersonaElegida(personaId);
+    if (!personaId || !cargosDeIglesia) return;
+    const suyas = new Set(cargosDeIglesia.cargosDePersona(personaId).map((a) => a.unidadId));
+    if (suyas.size > 0) mostrarUnidades(org, suyas, FIT_PERSONA);
+  };
+
+  const alCambiarPestana = (pestana: Pestana) => {
+    if (pestana !== 'personas') setPersonaElegida(null);
+  };
+
   const chartUi: ChartUi = {
     org,
-    cargos: cargos?.datos ?? null,
+    cargos: cargosDeIglesia,
     focusUnit,
     expanded,
     showArchived,
+    resaltadas,
+    personaResaltada: personaElegida
+      ? (cargosDeIglesia?.nombreDePersona(personaElegida) ?? null)
+      : null,
     toggle,
     abrir: abrirDetalle,
   };
@@ -190,8 +240,10 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     },
   };
 
-  const minimapColor = (n: OrgNode) =>
-    n.id === focusUnit ? 'var(--primary)' : 'var(--org-minimap-node)';
+  const minimapColor = (n: OrgNode) => {
+    if (n.id === focusUnit) return 'var(--primary)';
+    return resaltadas.has(n.id) ? 'var(--org-persona)' : 'var(--org-minimap-node)';
+  };
 
   return (
     <div className="org-page">
@@ -211,14 +263,30 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
       </header>
 
       <div className="org-body">
-        <UnidadesNavigator
-          org={org}
-          cargos={cargos?.datos ?? null}
-          expanded={expanded}
-          showArchived={showArchived}
-          focusUnit={focusUnit}
-          onToggle={toggle}
-          onSelect={selectUnit}
+        <OrgNavigator
+          paneles={{
+            unidades: (
+              <UnidadesNavigator
+                org={org}
+                cargos={cargosDeIglesia}
+                expanded={expanded}
+                showArchived={showArchived}
+                focusUnit={focusUnit}
+                onToggle={toggle}
+                onSelect={selectUnit}
+              />
+            ),
+            personas: (
+              <PersonasNavigator
+                org={org}
+                cargos={cargosDeIglesia}
+                elegida={personaElegida}
+                onElegir={elegirPersona}
+                onAbrirUnidad={selectUnit}
+              />
+            ),
+          }}
+          onCambiarPestana={alCambiarPestana}
         />
 
         <section className="org-main" aria-label="Organigrama">

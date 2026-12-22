@@ -80,6 +80,48 @@ describe('Cargos in the simulation', () => {
     expect(cargos.personasConCargo('demo-u-coro')).toBe(0);
   });
 
+  it('lists every Persona of the Iglesia to a Rol global, by name, each with her Cargos in the catalog order', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const enUnidades = (personaId: string) =>
+      cargos
+        .cargosDePersona(personaId)
+        .map((a) => `${cargos.nombreDeCargo(a.cargoId)} en ${a.unidadId}`);
+
+    // Miguel and Rosa had Cargos that ended, and are Inactivas: they are listed too.
+    expect(cargos.personasVisibles().map((p) => p.nombre)).toEqual([
+      'Andrés Rojas',
+      'Carmen Díaz',
+      'Javier Torres',
+      'Lucía Fernández',
+      'Miguel Paredes',
+      'Pedro Salazar',
+      'Rosa Villalobos',
+      'Sofía Herrera',
+    ]);
+    expect(enUnidades('demo-persona-1')).toEqual([
+      'Pastor en demo-u-raiz',
+      'Anciano en demo-u-ancianos',
+    ]);
+    expect(enUnidades('demo-persona-4')).toEqual([
+      'Líder en demo-u-alabanza',
+      'Colíder en demo-u-jovenes',
+    ]);
+    expect(enUnidades('demo-persona-7')).toEqual([]);
+  });
+
+  it('keeps listing a Persona whose last Cargo ended, without Cargos', async () => {
+    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    // As the screen keeps them once a Cargo ends: the Persona stays, her Cargo goes.
+    const despues = crearCargos({
+      ...cargos.datos,
+      activas: cargos.datos.activas.filter((a) => a.personaId !== 'demo-persona-5'),
+    });
+
+    expect(despues.nombreDePersona('demo-persona-5')).toBe('Javier Torres');
+    expect(despues.personasVisibles().map((p) => p.id)).toContain('demo-persona-5');
+    expect(despues.cargosDePersona('demo-persona-5')).toEqual([]);
+  });
+
   it('lets a Pastor read only the Cargos de liderazgo, without the number of Personas', async () => {
     const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
     const delTesorero = await cargosApi.cargar(IGLESIA, { roles: ['tesorero'] });
@@ -89,6 +131,16 @@ describe('Cargos in the simulation', () => {
       'Carmen Díaz · Colíder',
     ]);
     expect(delPastor.personasConCargo(JOVENES)).toBeNull();
+    // Until the Alcance (#102), the Personas a Pastor sees serving are the leaders.
+    expect(delPastor.personasVisibles().map((p) => p.nombre)).toEqual([
+      'Andrés Rojas',
+      'Carmen Díaz',
+      'Lucía Fernández',
+      'Pedro Salazar',
+    ]);
+    expect(delPastor.cargosDePersona('demo-persona-1').map((a) => a.cargoId)).toEqual([
+      'demo-cargo-pastor',
+    ]);
     expect(delTesorero.integrantes(JOVENES)).toHaveLength(4);
     expect(
       (await cargosApi.historial(IGLESIA, 'demo-u-coro', PASTOR)).map((c) => c.personaNombre),
@@ -694,27 +746,34 @@ describe('Cargos with Supabase', () => {
   });
 
   /** Answers each table with its rows, or the error. */
-  function tablas(respuestas: Record<string, { data: unknown; error: unknown }>) {
+  type Respuesta = { data: unknown; error: unknown };
+
+  /** What each table answers: one answer, or its pages of 1000 rows in order. */
+  function tablas(respuestas: Record<string, Respuesta | Respuesta[]>) {
     supabase.from.mockImplementation((tabla: string) => {
-      const respuesta = Promise.resolve(respuestas[tabla]);
+      const respuesta = respuestas[tabla];
       return {
-        select: () => cadena(respuesta),
+        select: () => cadena(Array.isArray(respuesta) ? respuesta : [respuesta]),
       };
     });
   }
 
-  type Cadena = Promise<{ data: unknown; error: unknown }> & {
+  type Cadena = Promise<Respuesta> & {
     eq: () => Cadena;
     is: () => Cadena;
     in: () => Cadena;
+    order: () => Cadena;
+    range: (desde: number) => Promise<Respuesta>;
   };
 
-  /** A query that answers whatever filters it gets. */
-  function cadena(respuesta: Promise<{ data: unknown; error: unknown }>): Cadena {
-    const consulta: Cadena = Object.assign(respuesta, {
+  /** A query that answers whatever filters it gets; a range, with its page. */
+  function cadena(paginas: Respuesta[]): Cadena {
+    const consulta: Cadena = Object.assign(Promise.resolve(paginas[0]), {
       eq: () => consulta,
       is: () => consulta,
       in: () => consulta,
+      order: () => consulta,
+      range: (desde: number) => Promise.resolve(paginas[desde / 1000] ?? { data: [], error: null }),
     });
     return consulta;
   }
@@ -802,6 +861,49 @@ describe('Cargos with Supabase', () => {
         terminadoPor: 'Usuario de la Iglesia',
       },
     ]);
+  });
+
+  it('reads every page of the Cargos and, for a Rol global, the whole directory', async () => {
+    const asignacion = (i: number) => ({
+      id: `a-${i}`,
+      persona_id: `p-${i}`,
+      unidad_id: 'u-jov',
+      cargo_id: 'c-miembro',
+      desde: '2026-01-04',
+      hasta: null,
+      persona: null,
+    });
+    tablas({
+      cargos: {
+        data: [{ id: 'c-miembro', nombre: 'Miembro', es_liderazgo: false, orden: 7, activo: true }],
+        error: null,
+      },
+      asignaciones_cargo: [
+        { data: Array.from({ length: 1000 }, (_, i) => asignacion(i)), error: null },
+        { data: [asignacion(1000)], error: null },
+      ],
+      beneficiarios: {
+        data: [
+          { id: 'p-ana', nombre: 'Ana', apellido: 'Pérez', condicion: 'inactivo', foto_url: null },
+        ],
+        error: null,
+      },
+    });
+
+    const delSecretario = await cargosApi.cargar(IGLESIA, SECRETARIO);
+
+    expect(delSecretario.personasConCargo('u-jov')).toBe(1001);
+    expect(delSecretario.personasVisibles().find((p) => p.id === 'p-ana')).toEqual({
+      id: 'p-ana',
+      nombre: 'Ana Pérez',
+      condicion: 'inactivo',
+      fotoUrl: null,
+    });
+    expect(delSecretario.cargosDePersona('p-ana')).toEqual([]);
+
+    supabase.from.mockClear();
+    await cargosApi.cargar(IGLESIA, PASTOR);
+    expect(supabase.from).not.toHaveBeenCalledWith('beneficiarios');
   });
 
   it('gives a plain message, without the database error, when it cannot load', async () => {

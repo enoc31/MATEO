@@ -137,6 +137,14 @@ export interface CargosDeIglesia {
   personasConCargo(unidadId: string): number | null;
   /** The Persona's active Cargo in the Unidad: at most one. */
   cargoActivo(personaId: string, unidadId: string): Asignacion | undefined;
+  /**
+   * The Personas this Usuario sees (#99), by name. The Roles globales see
+   * every Persona of the Iglesia, with a Cargo or without one, Inactivas too;
+   * the others, until the Alcance (#102), those with a Cargo de liderazgo.
+   */
+  personasVisibles(): PersonaCargo[];
+  /** The Persona's active Cargos this Usuario may read, in the catalog's order. */
+  cargosDePersona(personaId: string): Asignacion[];
 }
 
 /** Who gives or ends a Cargo, as the screen knows them. */
@@ -176,6 +184,15 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     datos.activas
       .filter((a) => a.unidadId === unidadId)
       .sort((a, b) => orden(a) - orden(b) || nombre(a).localeCompare(nombre(b), 'es'));
+  // Built once: the navigator asks for every Persona on every keystroke.
+  const porPersona = new Map<string, Asignacion[]>();
+  for (const a of datos.activas) {
+    porPersona.set(a.personaId, [...(porPersona.get(a.personaId) ?? []), a]);
+  }
+  for (const suyas of porPersona.values()) suyas.sort((a, b) => orden(a) - orden(b));
+  const visibles = datos.personas
+    .filter((p) => datos.leeTodas || porPersona.has(p.id))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
   return {
     datos,
@@ -190,6 +207,8 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     personasConCargo: (unidadId) => (datos.leeTodas ? integrantes(unidadId).length : null),
     cargoActivo: (personaId, unidadId) =>
       datos.activas.find((a) => a.personaId === personaId && a.unidadId === unidadId),
+    personasVisibles: () => [...visibles],
+    cargosDePersona: (personaId) => [...(porPersona.get(personaId) ?? [])],
   };
 }
 
@@ -390,8 +409,9 @@ function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
   return {
     catalogo,
     activas,
+    // The Roles globales see the whole directory (#99); the others, who serves.
     personas: directorioDemo(iglesiaId)
-      .filter((p) => conCargo.has(p.id))
+      .filter((p) => leeTodas || conCargo.has(p.id))
       .map((p) => ({
         id: p.id,
         nombre: nombreCompleto(p),
@@ -491,6 +511,32 @@ interface FilaActiva extends FilaAsignacion {
   persona: PersonaEmbebida | null;
 }
 
+interface FilaPersona extends PersonaEmbebida {
+  id: string;
+}
+
+const PERSONA_COLUMNAS = 'nombre, apellido, condicion, foto_url';
+
+/**
+ * Rows a request reads at most: the max_rows of PostgREST (supabase/config.toml,
+ * and the hosted default). A whole Iglesia is read page by page.
+ */
+const FILAS_POR_PAGINA = 1000;
+
+/** Every row a request gives, read page by page; the request orders them, so no page repeats one. */
+async function todasLasFilas<T>(
+  pagina: (desde: number, hasta: number) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<{ filas: T[]; error: unknown }> {
+  const filas: T[] = [];
+  for (let desde = 0; ; desde += FILAS_POR_PAGINA) {
+    const { data, error } = await pagina(desde, desde + FILAS_POR_PAGINA - 1);
+    if (error) return { filas, error };
+    const leidas = (data ?? []) as T[];
+    filas.push(...leidas);
+    if (leidas.length < FILAS_POR_PAGINA) return { filas, error: null };
+  }
+}
+
 interface FilaCargoDePersona {
   id: string;
   cargo: { nombre: string } | null;
@@ -554,18 +600,34 @@ export const cargosApi = {
   async cargar(iglesia: IglesiaRef, lector: RoleHolder): Promise<CargosDeIglesia> {
     if (supabaseConfig.isSimulationMode) return crearCargos(datosDemo(iglesia.id, lector));
 
-    const [catalogoRes, activasRes] = await Promise.all([
+    const leeTodas = leeTodasLasAsignaciones(lector);
+    const [catalogoRes, activasRes, directorioRes] = await Promise.all([
       supabase
         .from('cargos')
         .select('id, nombre, es_liderazgo, orden, activo')
         .eq('ong_id', iglesia.id),
-      supabase
-        .from('asignaciones_cargo')
-        .select(`${ASIGNACION_COLUMNAS}, persona:persona_id(nombre, apellido, condicion, foto_url)`)
-        .eq('ong_id', iglesia.id)
-        .is('hasta', null),
+      todasLasFilas<FilaActiva>((desde, hasta) =>
+        supabase
+          .from('asignaciones_cargo')
+          .select(`${ASIGNACION_COLUMNAS}, persona:persona_id(${PERSONA_COLUMNAS})`)
+          .eq('ong_id', iglesia.id)
+          .is('hasta', null)
+          .order('id')
+          .range(desde, hasta),
+      ),
+      // The Roles globales see every Persona of the Iglesia, with a Cargo or not (#99).
+      leeTodas
+        ? todasLasFilas<FilaPersona>((desde, hasta) =>
+            supabase
+              .from('beneficiarios')
+              .select(`id, ${PERSONA_COLUMNAS}`)
+              .eq('ong_id', iglesia.id)
+              .order('id')
+              .range(desde, hasta),
+          )
+        : { filas: [], error: null },
     ]);
-    const error = catalogoRes.error ?? activasRes.error;
+    const error = catalogoRes.error ?? activasRes.error ?? directorioRes.error;
     if (error) {
       throw new Error(
         'No se pudieron cargar los Cargos. Revisa tu conexión e inténtalo de nuevo.',
@@ -575,21 +637,22 @@ export const cargosApi = {
       );
     }
 
-    const filas = (activasRes.data ?? []) as unknown as FilaActiva[];
+    const filas = activasRes.filas;
     const personas = new Map<string, PersonaCargo>();
-    for (const fila of filas) {
-      personas.set(fila.persona_id, {
-        id: fila.persona_id,
-        nombre: fila.persona ? nombreCompleto(fila.persona) : PERSONA_SIN_NOMBRE,
-        condicion: condicionDe(fila.persona ?? {}),
-        fotoUrl: fila.persona?.foto_url ?? null,
+    const anotar = (id: string, persona: PersonaEmbebida | null) =>
+      personas.set(id, {
+        id,
+        nombre: persona ? nombreCompleto(persona) : PERSONA_SIN_NOMBRE,
+        condicion: condicionDe(persona ?? {}),
+        fotoUrl: persona?.foto_url ?? null,
       });
-    }
+    for (const persona of directorioRes.filas) anotar(persona.id, persona);
+    for (const fila of filas) anotar(fila.persona_id, fila.persona);
     return crearCargos({
       catalogo: ((catalogoRes.data ?? []) as FilaCargo[]).map(deFilaCargo),
       activas: filas.map(deFilaAsignacion),
       personas: [...personas.values()],
-      leeTodas: leeTodasLasAsignaciones(lector),
+      leeTodas,
     });
   },
 
