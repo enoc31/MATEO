@@ -21,6 +21,11 @@ interface PasoFormularioProps extends Omit<SalidaDelPaso, 'onListo'> {
   irreversible?: boolean;
   /** The id of what the step does, read with its buttons: a confirmation's warning. */
   describe?: string;
+  /**
+   * Which part of the step is on screen, when it has several. Changing it
+   * clears the error of the last try, which spoke of the other part.
+   */
+  modo?: string;
   children?: React.ReactNode;
 }
 
@@ -35,6 +40,7 @@ export function PasoFormulario({
   enfocar,
   irreversible = false,
   describe,
+  modo,
   children,
 }: PasoFormularioProps) {
   const enviarRef = useRef<HTMLButtonElement>(null);
@@ -45,6 +51,11 @@ export function PasoFormulario({
   }, [enfocar]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modoDelError, setModoDelError] = useState(modo);
+  if (modo !== modoDelError) {
+    setModoDelError(modo);
+    setError(null);
+  }
   const marcar = (valor: boolean) => {
     setGuardando(valor);
     onGuardando(valor);

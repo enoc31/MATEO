@@ -883,6 +883,22 @@
   gap: 0.5rem;
 }
 
+/* A new Visitante (#98): the minimum the directory asks, as the form's other fields. */
+.org-visitante {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.org-visitante-titulo {
+  margin: 0;
+  font-weight: 600;
+}
+
+.org-visitante-buscar {
+  align-self: flex-start;
+}
+
 /* The Cargos as chips: a radio group, one choice. */
 .org-chips {
   display: flex;
