@@ -1,6 +1,6 @@
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -116,7 +116,8 @@ export function ListaDeCatalogo({
     focoPendiente.current = selector;
   };
 
-  useEffect(() => {
+  // Before painting: a keystroke right after the change must not find the focus lost.
+  useLayoutEffect(() => {
     if (!focoPendiente.current) return;
     const destino = raizRef.current?.querySelector<HTMLElement>(focoPendiente.current);
     if (destino && !destino.hasAttribute('disabled')) {
