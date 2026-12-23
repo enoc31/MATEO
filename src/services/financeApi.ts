@@ -804,41 +804,47 @@ export const financeApi = {
     localStorage.setItem(REPORTES_STORAGE_KEY, JSON.stringify(reportes));
   },
 
-  registrarAporteInterno: async (input: InternalAporteInput): Promise<Donation> => {
+  /**
+   * Registers an internal contribution. It is stored as a `pendiente` report so it
+   * goes through the approval flow ("Por Verificar") before reaching the income ledger.
+   */
+  registrarAporteInterno: async (input: InternalAporteInput): Promise<ReporteAporte> => {
     if (!isSimulationMode && import.meta.env.VITE_APP_FRAMEWORK === 'next') {
-      return postAuthenticated<Donation>(
+      return postAuthenticated<ReporteAporte>(
         '/api/incomes/internal',
         input,
         'No se pudo registrar el ingreso.',
       );
     }
-    const desc =
-      input.descripcion?.trim() ||
-      `${input.categoria_aporte.toUpperCase()} — Registro Interno${
-        input.actividad_o_responsable ? ` (${input.actividad_o_responsable})` : ''
-      }`;
 
-    return api.createDonation({
-      proyecto_id: null,
-      transaccion_id: null,
-      donante: input.donante_nombre.trim() || 'Aporte Interno / Culto',
-      monto: input.monto_usd,
-      descripcion: desc,
-      fecha: input.fecha,
-      moneda: input.moneda,
-      medio_pago: input.medio_pago,
-      monto_original: input.monto_original,
+    // The Persona of a report is related by cedula.
+    const persona = input.miembro_id
+      ? (await api.getBeneficiaries()).find((m: Beneficiary) => m.id === input.miembro_id)
+      : undefined;
+
+    // reportes_aportes only supports USD/VES; other currencies are stored in USD.
+    const isVes = input.moneda === 'VES';
+    return financeApi.submitReporteAporte({
+      ong_id: input.ong_id ?? '11111111-1111-1111-1111-111111111111',
+      cuenta_receptora_id: input.cuenta_receptora_id ?? null,
+      es_anonimo: false,
+      nombre_aportante: input.donante_nombre.trim() || 'Aporte Interno / Culto',
+      telefono_aportante: null,
+      cedula_aportante: persona?.cedula ?? null,
+      categoria_aporte: input.categoria_aporte,
+      moneda: isVes ? 'VES' : 'USD',
+      monto_original: isVes ? input.monto_original : input.monto_usd,
       tasa_bcv: input.tasa_bcv,
       monto_usd: input.monto_usd,
       monto_ves: input.monto_ves,
-      categoria_aporte: input.categoria_aporte,
+      medio_pago: input.medio_pago,
       referencia: input.referencia ?? null,
+      sin_referencia_mismo_banco: false,
       banco_emisor: input.banco_emisor ?? null,
       telefono_emisor: input.telefono_emisor ?? null,
-      comprobante_url: input.comprobante_url ?? null,
-      miembro_id: input.miembro_id ?? null,
-      cuenta_receptora_id: input.cuenta_receptora_id ?? null,
+      fecha_pago: input.fecha,
       actividad_o_responsable: input.actividad_o_responsable ?? null,
+      comprobante_url: input.comprobante_url ?? null,
     });
   },
 
