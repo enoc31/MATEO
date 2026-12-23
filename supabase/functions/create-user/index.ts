@@ -11,6 +11,28 @@ const corsHeaders = {
     'authorization, x-client-info, apikey, content-type, traceparent, tracestate, baggage, x-supabase-api-version',
 };
 
+// The roles an Administrador gives, by type of tenant: the same lists as
+// EKKLESIA_ROLE_OPTIONS and ONG_ROLE_OPTIONS in src/utils/rolePermissions.ts.
+const ROLES_DE_IGLESIA = [
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'lider_ministerio',
+  'auditor_iglesia',
+  'secretario',
+];
+const ROLES_DE_ONG = [
+  'coordinador',
+  'director',
+  'auditor',
+  'auxiliar_campo',
+  'donante',
+  'administrador',
+];
+const ROLES_CONOCIDOS = [...ROLES_DE_IGLESIA, ...ROLES_DE_ONG, 'super_admin'];
+
+class ForbiddenError extends Error {}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -65,6 +87,10 @@ serve(async (req) => {
       throw new Error('Missing required fields: email, password, nombre_completo, rol');
     }
 
+    if (!ROLES_CONOCIDOS.includes(rol)) {
+      throw new Error('Invalid role');
+    }
+
     // The ong_id to assign: super_admin can specify, admin uses their own ONG
     const targetOngId =
       adminProfile.rol === 'super_admin' ? ong_id || adminProfile.ong_id : adminProfile.ong_id;
@@ -73,13 +99,25 @@ serve(async (req) => {
       throw new Error('Cannot determine target ONG for user creation');
     }
 
-    // Get ONG name for the welcome email
-    const { data: ongData } = await supabase
+    // Get the ONG's type, to validate the role, and its name for the welcome email
+    const { data: ongData, error: ongError } = await supabase
       .from('ongs')
-      .select('nombre')
+      .select('nombre, tipo_organizacion')
       .eq('id', targetOngId)
       .single();
     const ongNombre = ongData?.nombre || 'la Organización';
+
+    // The platform panel gives any role; an Administrador only those of their tenant's type
+    if (adminProfile.rol !== 'super_admin') {
+      if (ongError || !ongData) {
+        throw new Error('Could not verify the organization');
+      }
+      const rolesPermitidos =
+        ongData.tipo_organizacion === 'ekklesia' ? ROLES_DE_IGLESIA : ROLES_DE_ONG;
+      if (!rolesPermitidos.includes(rol)) {
+        throw new ForbiddenError('Forbidden: role not allowed for this organization');
+      }
+    }
 
     // 1. Create Auth User — aprobado: false (PENDIENTE DE ACTIVACIÓN)
     // El usuario pasa a ACTIVO automáticamente en su primer inicio de sesión.
@@ -197,7 +235,7 @@ serve(async (req) => {
     const msg = error instanceof Error ? error.message : String(error);
     return new Response(JSON.stringify({ error: msg }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
+      status: error instanceof ForbiddenError ? 403 : 400,
     });
   }
 });
