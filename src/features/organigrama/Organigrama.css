@@ -690,6 +690,10 @@
   scroll-margin-top: 11rem;
 }
 
+.org-niveles .org-check {
+  min-height: 44px;
+}
+
 .org-niveles-ruta ol {
   display: flex;
   flex-wrap: wrap;

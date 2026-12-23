@@ -206,4 +206,20 @@ describe('OrganigramaPage under 900 px: «Por niveles» (simulation)', () => {
     fireEvent.click(pestana(/^Historial/));
     expect(await screen.findByText(/^Lucía Fernández/)).toBeInTheDocument();
   });
+
+  it.each(['Cancelar', 'Cerrar'])(
+    '«%s» on ending a Cargo gives the focus back to its button',
+    async (salida) => {
+      await abrir('Ministerio de Damas', 'demo-u-damas');
+      fireEvent.click(pestana(/^Personas/));
+      const terminar = screen.getByRole('button', { name: /^Terminar el Cargo de Lucía/ });
+      terminar.focus();
+      fireEvent.click(terminar);
+      const hoja = await screen.findByRole('dialog', { name: 'Ministerio de Damas' });
+      expect(within(hoja).getByRole('button', { name: 'Terminar Cargo' })).toHaveFocus();
+
+      fireEvent.click(within(hoja).getByRole('button', { name: salida }));
+      expect(terminar).toHaveFocus();
+    },
+  );
 });
