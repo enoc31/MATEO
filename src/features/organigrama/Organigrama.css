@@ -685,6 +685,11 @@
   margin-bottom: 0;
 }
 
+/* Scrolled to on each level: it stays clear of the app's sticky header. */
+.org-niveles-ruta {
+  scroll-margin-top: 11rem;
+}
+
 .org-niveles-ruta ol {
   display: flex;
   flex-wrap: wrap;
@@ -724,8 +729,6 @@
 
 .org-niveles-unidad h2 {
   margin: 0;
-  /* Focused on each level: it and the path stay clear of the app's sticky header. */
-  scroll-margin-top: min(18rem, 45vh);
   font-size: 1.3rem;
   line-height: 1.3;
   overflow-wrap: anywhere;

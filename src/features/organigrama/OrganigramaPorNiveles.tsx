@@ -69,6 +69,7 @@ export function OrganigramaPorNiveles({
   search,
 }: OrganigramaPorNivelesProps) {
   const id = useId();
+  const rutaRef = useRef<HTMLElement>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const [mostrarArchivadas, setMostrarArchivadas] = useState(false);
   // Whoever sees only what they lead enters at the first Unidad of their Alcance.
@@ -100,7 +101,9 @@ export function OrganigramaPorNiveles({
     const otroNivel = enfocada.current !== unidad.id;
     enfocada.current = unidad.id;
     if (otroNivel || (!hoja && aviso && document.activeElement === document.body)) {
-      tituloRef.current?.focus();
+      // The whole path shows, above the title; jsdom does not scroll.
+      tituloRef.current?.focus({ preventScroll: true });
+      rutaRef.current?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [unidad.id, hoja, aviso]);
 
@@ -137,7 +140,7 @@ export function OrganigramaPorNiveles({
     <div className="org-page org-niveles">
       <CabeceraOrganigrama org={org} cargos={datos} avisos={avisos} catalogos={catalogos} />
 
-      <nav className="org-niveles-ruta" aria-label="Ruta desde la raíz">
+      <nav ref={rutaRef} className="org-niveles-ruta" aria-label="Ruta desde la raíz">
         <ol>
           {org.ruta(unidad.id).map((u) => (
             <li key={u.id}>

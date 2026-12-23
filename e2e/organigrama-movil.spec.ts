@@ -40,10 +40,13 @@ test('en el teléfono se navega por niveles: con toques, por la ruta y con Atrá
 
   // The path is on screen, not under the app's sticky header.
   const ruta = page.getByRole('navigation', { name: 'Ruta desde la raíz' });
-  const tapada = await ruta.getByRole('button', { name: 'Adolescentes' }).evaluate((el) => {
-    const { x, y, width, height } = el.getBoundingClientRect();
-    return document.elementFromPoint(x + width / 2, y + height / 2) !== el;
-  });
+  const tapada = await ruta
+    .getByRole('button')
+    .first()
+    .evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2) !== el;
+    });
   expect(tapada).toBe(false);
   await ruta.getByRole('button', { name: 'Ministerio de Jóvenes' }).tap();
   await expect(nivel(page, 'Ministerio de Jóvenes')).toBeVisible();
