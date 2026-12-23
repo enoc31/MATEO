@@ -54,7 +54,6 @@ export const ChurchMembersManager: React.FC = () => {
   const [screenMode, setScreenMode] = useState<'directory' | 'form'>('directory');
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [cargoFilter, setCargoFilter] = useState<string>('todos');
   const [bautizadoFilter, setBautizadoFilter] = useState<string>('todos');
   const [condicionFilter, setCondicionFilter] = useState<FiltroCondicion>('todos');
 
@@ -89,12 +88,6 @@ export const ChurchMembersManager: React.FC = () => {
   const [newGradoInstruccion, setNewGradoInstruccion] = useState('Universitario');
   const [newEnfermedad, setNewEnfermedad] = useState('');
   const [newFechaMembresia, setNewFechaMembresia] = useState('');
-  const [newCargo, setNewCargo] = useState<
-    | 'PASTOR / OBISPO O SIMILAR'
-    | 'DIÁCONO / ANCIANO O SIMILAR'
-    | 'MINISTRO / COORDINADOR / LÍDER O SIMILAR'
-    | 'MIEMBRO GENERAL'
-  >('MIEMBRO GENERAL');
   const [newAreas, setNewAreas] = useState<
     ('PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN')[]
   >([]);
@@ -126,7 +119,6 @@ export const ChurchMembersManager: React.FC = () => {
   const [editGradoInstruccion, setEditGradoInstruccion] = useState('Universitario');
   const [editEnfermedad, setEditEnfermedad] = useState('');
   const [editFechaMembresia, setEditFechaMembresia] = useState('');
-  const [editCargo, setEditCargo] = useState('MIEMBRO GENERAL');
   const [editAreas, setEditAreas] = useState<string[]>([]);
 
   const handleOpenEditModal = (member: Beneficiary) => {
@@ -153,7 +145,6 @@ export const ChurchMembersManager: React.FC = () => {
     setEditGradoInstruccion(member.grado_instruccion || 'Universitario');
     setEditEnfermedad(member.enfermedad || '');
     setEditFechaMembresia(member.fecha_membresia || '');
-    setEditCargo(member.cargo_eclesiastico || 'MIEMBRO GENERAL');
     setEditAreas(member.areas_ministeriales || []);
     setIsEditModalOpen(true);
   };
@@ -214,7 +205,6 @@ export const ChurchMembersManager: React.FC = () => {
         grado_instruccion: editGradoInstruccion,
         enfermedad: editEnfermedad.trim(),
         fecha_membresia: editFechaMembresia,
-        cargo_eclesiastico: editCargo as any,
         areas_ministeriales: editAreas as any,
       };
 
@@ -425,10 +415,9 @@ export const ChurchMembersManager: React.FC = () => {
           grado_instruccion: newGradoInstruccion,
           enfermedad: newEnfermedad.trim(),
           fecha_membresia: newFechaMembresia || new Date().toISOString().split('T')[0],
-          cargo_eclesiastico: newCargo,
           areas_ministeriales: newAreas,
           jornada_id: 'general-ekklesia',
-          tipo_donacion: ['Ekklesia', newCargo],
+          tipo_donacion: ['Ekklesia'],
           condicion: newCondicion.condicion,
           motivo_inactividad: newCondicion.motivo,
         },
@@ -462,7 +451,6 @@ export const ChurchMembersManager: React.FC = () => {
       setNewGradoInstruccion('Universitario');
       setNewEnfermedad('');
       setNewFechaMembresia('');
-      setNewCargo('MIEMBRO GENERAL');
       setNewAreas([]);
       await loadMembers();
     } catch (err: any) {
@@ -483,8 +471,6 @@ export const ChurchMembersManager: React.FC = () => {
         (m.email && m.email.toLowerCase().includes(term)) ||
         (m.telefono && m.telefono.includes(term));
 
-      const matchesCargo = cargoFilter === 'todos' || m.cargo_eclesiastico === cargoFilter;
-
       const isBautizado = Boolean(m.bautizado);
       const matchesCondicion = condicionFilter === 'todos' || condicionDe(m) === condicionFilter;
 
@@ -493,9 +479,9 @@ export const ChurchMembersManager: React.FC = () => {
         (bautizadoFilter === 'bautizado' && isBautizado) ||
         (bautizadoFilter === 'no_bautizado' && !isBautizado);
 
-      return matchesSearch && matchesCargo && matchesBautizado && matchesCondicion;
+      return matchesSearch && matchesBautizado && matchesCondicion;
     });
-  }, [members, searchTerm, cargoFilter, bautizadoFilter, condicionFilter]);
+  }, [members, searchTerm, bautizadoFilter, condicionFilter]);
 
   // Paginación del lado del cliente
   const [currentPage, setCurrentPage] = useState(1);
@@ -503,7 +489,7 @@ export const ChurchMembersManager: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, cargoFilter, bautizadoFilter, condicionFilter]);
+  }, [searchTerm, bautizadoFilter, condicionFilter]);
 
   const totalFiltered = filteredMembers.length;
   const totalPages = Math.ceil(totalFiltered / pageSize) || 1;
@@ -617,12 +603,6 @@ export const ChurchMembersManager: React.FC = () => {
 
   const totalCount = members.length;
   const bautizadosCount = members.filter((m) => Boolean(m.bautizado)).length;
-  const pastoresCount = members.filter(
-    (m) => m.cargo_eclesiastico === 'PASTOR / OBISPO O SIMILAR',
-  ).length;
-  const diaconosCount = members.filter(
-    (m) => m.cargo_eclesiastico === 'DIÁCONO / ANCIANO O SIMILAR',
-  ).length;
 
   // --- PANTALLA 2: FORMULARIO DEDICADO DE REGISTRO DE MIEMBRO (NUEVA PANTALLA COMPLETA) ---
   if (screenMode === 'form') {
@@ -1071,7 +1051,7 @@ export const ChurchMembersManager: React.FC = () => {
             </div>
           </div>
 
-          {/* SECCIÓN 3: CARGO ECLESIÁSTICO, BAUTISMO Y SALUD */}
+          {/* SECCIÓN 3: CONDICIÓN, BAUTISMO Y SALUD */}
           <div
             style={{
               backgroundColor: '#FFFFFF',
@@ -1090,7 +1070,7 @@ export const ChurchMembersManager: React.FC = () => {
                 marginBottom: '1.2rem',
               }}
             >
-              🛡️ 3. Cargo Eclesiástico, Membresía & Salud
+              🛡️ 3. Membresía & Salud
             </h3>
 
             <div
@@ -1100,24 +1080,6 @@ export const ChurchMembersManager: React.FC = () => {
                 gap: '1.2rem',
               }}
             >
-              <div>
-                <label className="form-label">Cargo Eclesiástico</label>
-                <select
-                  className="app-input"
-                  value={newCargo}
-                  onChange={(e) => setNewCargo(e.target.value as any)}
-                >
-                  <option value="PASTOR / OBISPO O SIMILAR">👑 PASTOR / OBISPO O SIMILAR</option>
-                  <option value="DIÁCONO / ANCIANO O SIMILAR">
-                    🛡️ DIÁCONO / ANCIANO O SIMILAR
-                  </option>
-                  <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                    ⭐ MINISTRO / COORDINADOR / LÍDER O SIMILAR
-                  </option>
-                  <option value="MIEMBRO GENERAL">👤 MIEMBRO GENERAL</option>
-                </select>
-              </div>
-
               <div>
                 <label className="form-label">¿Está Bautizado?</label>
                 <select
@@ -1343,7 +1305,7 @@ export const ChurchMembersManager: React.FC = () => {
             Miembros y Fieles
           </h2>
           <p style={{ opacity: 0.8, fontSize: '0.9rem', marginTop: '0.25rem', color: '#475569' }}>
-            Data congregacional completa, cargos eclesiásticos, ministerios y ficha 360°.
+            Data congregacional completa, Condición, Cargos, ministerios y ficha 360°.
           </p>
         </div>
 
@@ -1411,44 +1373,6 @@ export const ChurchMembersManager: React.FC = () => {
             {bautizadosCount}
           </div>
         </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '16px',
-            padding: '1.2rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-          }}
-        >
-          <span style={{ fontSize: '0.78rem', color: '#7E22CE', fontWeight: 800 }}>
-            PASTORES / OBISPOS
-          </span>
-          <div
-            style={{ fontSize: '1.8rem', fontWeight: 900, color: '#6B21A8', marginTop: '0.2rem' }}
-          >
-            {pastoresCount}
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '16px',
-            padding: '1.2rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-          }}
-        >
-          <span style={{ fontSize: '0.78rem', color: '#1D4ED8', fontWeight: 800 }}>
-            DIÁCONOS / ANCIANOS
-          </span>
-          <div
-            style={{ fontSize: '1.8rem', fontWeight: 900, color: '#1E3A8A', marginTop: '0.2rem' }}
-          >
-            {diaconosCount}
-          </div>
-        </div>
       </div>
 
       {/* Barra de Filtros, Búsqueda y Selector de Formato (Lista vs Kanban) */}
@@ -1484,21 +1408,6 @@ export const ChurchMembersManager: React.FC = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ paddingLeft: '2.5rem', marginBottom: 0 }}
           />
-        </div>
-
-        <div style={{ flex: '0 1 190px' }}>
-          <select
-            className="app-input"
-            value={cargoFilter}
-            onChange={(e) => setCargoFilter(e.target.value)}
-            style={{ marginBottom: 0 }}
-          >
-            <option value="todos">Todos los Cargos</option>
-            <option value="PASTOR / OBISPO O SIMILAR">👑 Pastores / Obispos</option>
-            <option value="DIÁCONO / ANCIANO O SIMILAR">🏛️ Diáconos / Ancianos</option>
-            <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">⭐ Ministros / Líderes</option>
-            <option value="MIEMBRO GENERAL">👤 Miembros Generales</option>
-          </select>
         </div>
 
         <div style={{ flex: '0 1 180px' }}>
@@ -1606,8 +1515,6 @@ export const ChurchMembersManager: React.FC = () => {
             members={members}
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
-            cargoFilter={cargoFilter}
-            onCargoFilterChange={setCargoFilter}
             bautizadoFilter={bautizadoFilter}
             onBautizadoFilterChange={setBautizadoFilter}
             condicionFilter={condicionFilter}
@@ -1759,7 +1666,7 @@ export const ChurchMembersManager: React.FC = () => {
                           </div>
                         </div>
 
-                        {/* Badges de Condición, Cargo y Bautismo */}
+                        {/* Badges de Condición y Bautismo */}
                         <div
                           style={{
                             display: 'flex',
@@ -1772,20 +1679,6 @@ export const ChurchMembersManager: React.FC = () => {
                             condicion={member.condicion}
                             motivo={member.motivo_inactividad}
                           />
-                          <span
-                            style={{
-                              padding: '0.25rem 0.65rem',
-                              borderRadius: '999px',
-                              fontSize: '0.72rem',
-                              fontWeight: 800,
-                              backgroundColor: '#EFF6FF',
-                              color: '#1E40AF',
-                              border: '1px solid #BFDBFE',
-                            }}
-                          >
-                            {member.cargo_eclesiastico || 'MIEMBRO GENERAL'}
-                          </span>
-
                           <span
                             style={{
                               padding: '0.25rem 0.65rem',
@@ -2167,31 +2060,6 @@ export const ChurchMembersManager: React.FC = () => {
                     value={editEmail}
                     onChange={(e) => setEditEmail(e.target.value)}
                   />
-                </div>
-                <div>
-                  <label
-                    style={{
-                      fontSize: '0.85rem',
-                      fontWeight: 700,
-                      color: '#334155',
-                      display: 'block',
-                      marginBottom: '0.3rem',
-                    }}
-                  >
-                    Cargo Eclesiástico
-                  </label>
-                  <select
-                    className="app-input"
-                    value={editCargo}
-                    onChange={(e) => setEditCargo(e.target.value as any)}
-                  >
-                    <option value="PASTOR / OBISPO O SIMILAR">PASTOR / OBISPO O SIMILAR</option>
-                    <option value="DIÁCONO / ANCIANO O SIMILAR">DIÁCONO / ANCIANO O SIMILAR</option>
-                    <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                      MINISTRO / COORDINADOR / LÍDER O SIMILAR
-                    </option>
-                    <option value="MIEMBRO GENERAL">MIEMBRO GENERAL</option>
-                  </select>
                 </div>
               </div>
 

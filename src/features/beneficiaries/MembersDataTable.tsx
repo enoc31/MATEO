@@ -19,14 +19,12 @@ import { CondicionOptions } from './CondicionFields';
 import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import './MembersDataTable.css';
 
-export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar' | 'lideres';
+export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar';
 
 export interface MembersDataTableProps {
   members: Beneficiary[];
   searchTerm: string;
   onSearchChange: (value: string) => void;
-  cargoFilter: string;
-  onCargoFilterChange: (value: string) => void;
   bautizadoFilter: string;
   onBautizadoFilterChange: (value: string) => void;
   condicionFilter: FiltroCondicion;
@@ -41,12 +39,6 @@ export interface MembersDataTableProps {
   /** The active Cargos of each Persona (#99); none outside an Iglesia. */
   cargos?: CargosDelDirectorio | null;
 }
-
-const LEADER_CARGOS = new Set([
-  'PASTOR / OBISPO O SIMILAR',
-  'DIÁCONO / ANCIANO O SIMILAR',
-  'MINISTRO / COORDINADOR / LÍDER O SIMILAR',
-]);
 
 function formatShortDate(dateValue?: string): string {
   if (!dateValue) return 'Sin registro';
@@ -63,8 +55,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   members,
   searchTerm,
   onSearchChange,
-  cargoFilter,
-  onCargoFilterChange,
   bautizadoFilter,
   onBautizadoFilterChange,
   condicionFilter,
@@ -91,16 +81,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       if (activeTab === 'bautizados' && !isBautizado) return false;
       if (activeTab === 'por_bautizar' && isBautizado) return false;
-      if (
-        activeTab === 'lideres' &&
-        !(member.cargo_eclesiastico && LEADER_CARGOS.has(member.cargo_eclesiastico))
-      ) {
-        return false;
-      }
-
-      if (cargoFilter !== 'todos' && member.cargo_eclesiastico !== cargoFilter) {
-        return false;
-      }
 
       if (bautizadoFilter === 'bautizado' && !isBautizado) return false;
       if (bautizadoFilter === 'no_bautizado' && isBautizado) return false;
@@ -120,7 +100,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       return true;
     });
-  }, [members, activeTab, searchTerm, cargoFilter, bautizadoFilter, condicionFilter]);
+  }, [members, activeTab, searchTerm, bautizadoFilter, condicionFilter]);
 
   const totalFiltered = tabFilteredMembers.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
@@ -216,15 +196,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
           >
             Por Bautizar
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'lideres'}
-            className={`mdt-tab ${activeTab === 'lideres' ? 'mdt-tab--active' : ''}`}
-            onClick={() => handleTabSelect('lideres')}
-          >
-            Líderes y Pastores
-          </button>
         </div>
 
         <div className="mdt-summary font-numeric">
@@ -275,24 +246,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
         {showFilterDrawer && (
           <div className="mdt-filter-drawer">
-            <label htmlFor="mdt-cargo-select" className="mdt-secondary-text">
-              Cargo eclesiástico:
-            </label>
-            <select
-              id="mdt-cargo-select"
-              className="mdt-filter-select"
-              value={cargoFilter}
-              onChange={(e) => onCargoFilterChange(e.target.value)}
-            >
-              <option value="todos">Todos los cargos</option>
-              <option value="PASTOR / OBISPO O SIMILAR">Pastor / Obispo</option>
-              <option value="DIÁCONO / ANCIANO O SIMILAR">Diácono / Anciano</option>
-              <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                Ministro / Coordinador / Líder
-              </option>
-              <option value="MIEMBRO GENERAL">Miembro General</option>
-            </select>
-
             <label htmlFor="mdt-baptism-select" className="mdt-secondary-text">
               Bautismo:
             </label>
@@ -348,7 +301,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                   <th>Miembro / Feligrés</th>
                   <th>Condición</th>
                   {cargos && <th className="mdt-cargos">Cargos</th>}
-                  <th>Cargo Eclesiástico</th>
                   <th>Estado Bautismal</th>
                   <th className="mdt-align-right">Cédula / Contacto</th>
                   <th className="mdt-align-right">Acciones</th>
@@ -358,9 +310,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                 {pageMembers.map((member) => {
                   const isSelected = selectedIds.has(member.id);
                   const isExpanded = expandedIds.has(member.id);
-                  const isLeader = Boolean(
-                    member.cargo_eclesiastico && LEADER_CARGOS.has(member.cargo_eclesiastico),
-                  );
                   const areasCount = member.areas_ministeriales?.length || 0;
 
                   return (
@@ -417,6 +366,9 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                             condicion={member.condicion}
                             motivo={member.motivo_inactividad}
                           />
+                          <div className="mdt-secondary-text">
+                            Membresía: {formatShortDate(member.fecha_membresia)}
+                          </div>
                         </td>
                         {cargos && (
                           <td className="mdt-cargos">
@@ -427,17 +379,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                             />
                           </td>
                         )}
-                        <td>
-                          <span
-                            className={`mdt-pill ${isLeader ? 'mdt-pill--role' : 'mdt-pill--general'}`}
-                          >
-                            <span className="mdt-pill-dot" />
-                            {member.cargo_eclesiastico || 'MIEMBRO GENERAL'}
-                          </span>
-                          <div className="mdt-secondary-text">
-                            Membresía: {formatShortDate(member.fecha_membresia)}
-                          </div>
-                        </td>
                         <td>
                           <span
                             className={`mdt-pill ${
@@ -513,7 +454,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
                       {isExpanded && (
                         <tr className="mdt-expanded-row">
-                          <td colSpan={cargos ? 9 : 8}>
+                          <td colSpan={cargos ? 8 : 7}>
                             <div className="mdt-expanded-grid">
                               <div>
                                 <div className="mdt-expanded-label">Dirección</div>

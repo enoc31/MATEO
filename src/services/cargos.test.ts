@@ -288,8 +288,6 @@ describe('Cargos in the simulation', () => {
       fecha_nacimiento: '2001-05-14',
       ong_id: IGLESIA.id,
       condicion: 'visitante',
-      // As the database gives her: the directory filters and counts her alike.
-      cargo_eclesiastico: 'MIEMBRO GENERAL',
       bautizado: false,
     });
     expect(await condicionApi.historial(directorio[0])).toMatchObject([

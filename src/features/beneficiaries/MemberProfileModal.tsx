@@ -150,7 +150,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
   const activeMember = currentMember || member;
 
-  const cargoDisplay = activeMember.cargo_eclesiastico || 'MIEMBRO GENERAL';
   const bautizadoText = activeMember.bautizado ? 'SÍ' : 'NO';
 
   return (
@@ -310,19 +309,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               <div
                 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}
               >
-                <span
-                  style={{
-                    backgroundColor: 'rgba(255,255,255,0.25)',
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: '999px',
-                    letterSpacing: '0.5px',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  {cargoDisplay}
-                </span>
                 {isEkklesia && (
                   <CondicionBadge
                     condicion={activeMember.condicion}
@@ -686,29 +672,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   gap: '1rem',
                 }}
               >
-                <div
-                  style={{
-                    backgroundColor: '#EFF6FF',
-                    padding: '1.2rem',
-                    borderRadius: '14px',
-                    border: '1px solid #BFDBFE',
-                  }}
-                >
-                  <span style={{ fontSize: '0.78rem', color: '#1E40AF', fontWeight: 800 }}>
-                    CARGO ECLESIÁSTICO
-                  </span>
-                  <div
-                    style={{
-                      fontSize: '1.1rem',
-                      fontWeight: 900,
-                      color: '#1E3A8A',
-                      marginTop: '0.3rem',
-                    }}
-                  >
-                    {cargoDisplay}
-                  </div>
-                </div>
-
                 <div
                   style={{
                     backgroundColor: '#F0FDF4',
@@ -1337,9 +1300,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     </h3>
                     <p style={{ margin: '0.3rem 0 0 0', opacity: 0.9, fontSize: '0.82rem' }}>
                       C.I.: <strong>{member.cedula}</strong>
-                    </p>
-                    <p style={{ margin: '0.1rem 0 0 0', opacity: 0.8, fontSize: '0.78rem' }}>
-                      Rol: {cargoDisplay}
                     </p>
                   </div>
                 </div>

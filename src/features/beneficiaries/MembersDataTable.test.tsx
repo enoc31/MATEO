@@ -17,7 +17,6 @@ const sampleMembers: Beneficiary[] = [
     email: 'ricardo@iglesia.org',
     telefono: '0414-1234567',
     bautizado: true,
-    cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
     areas_ministeriales: ['PROCLAMACIÓN'],
     direccion: 'Los Teques, Miranda',
     grado_instruccion: 'Universitario',
@@ -36,7 +35,6 @@ const sampleMembers: Beneficiary[] = [
     email: 'maria@iglesia.org',
     telefono: '0412-7654321',
     bautizado: false,
-    cargo_eclesiastico: 'MIEMBRO GENERAL',
     condicion: 'inactivo',
     motivo_inactividad: 'trasladado',
     // The old mixed state is no longer read.
@@ -49,8 +47,6 @@ describe('MembersDataTable', () => {
     members: sampleMembers,
     searchTerm: '',
     onSearchChange: vi.fn(),
-    cargoFilter: 'todos',
-    onCargoFilterChange: vi.fn(),
     bautizadoFilter: 'todos',
     onBautizadoFilterChange: vi.fn(),
     condicionFilter: 'todos' as const,
@@ -68,7 +64,6 @@ describe('MembersDataTable', () => {
 
     expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
-    expect(screen.getByText('PASTOR / OBISPO O SIMILAR')).toBeInTheDocument();
     expect(screen.getByText('1-2 de 2')).toBeInTheDocument();
   });
 
@@ -132,30 +127,12 @@ describe('MembersDataTable', () => {
     expect(onCondicionFilterChange).toHaveBeenCalledWith('visitante');
   });
 
-  it('filters rows by searchTerm, cargoFilter, and bautizadoFilter', () => {
+  it('filters rows by searchTerm and bautizadoFilter', () => {
     const { rerender } = render(<MembersDataTable {...defaultProps} searchTerm="María Gómez" />);
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
 
-    rerender(
-      <MembersDataTable
-        {...defaultProps}
-        searchTerm=""
-        cargoFilter="PASTOR / OBISPO O SIMILAR"
-        bautizadoFilter="todos"
-      />,
-    );
-    expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
-    expect(screen.queryByText('María Gómez')).not.toBeInTheDocument();
-
-    rerender(
-      <MembersDataTable
-        {...defaultProps}
-        searchTerm=""
-        cargoFilter="todos"
-        bautizadoFilter="no_bautizado"
-      />,
-    );
+    rerender(<MembersDataTable {...defaultProps} searchTerm="" bautizadoFilter="no_bautizado" />);
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
   });
