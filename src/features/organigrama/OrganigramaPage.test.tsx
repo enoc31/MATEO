@@ -443,7 +443,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(within(raiz).getByRole('button', { name: 'Comité Pro-Templo' })).toBeInTheDocument();
   });
 
-  it('an archived Unidad admits no new sub-Unidades, but is still renamed', async () => {
+  it('an archived Unidad is read, and nothing on it is offered to edit', async () => {
     inOrganization('ekklesia', ['admin_iglesia']);
     await openOrganigrama();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
@@ -452,26 +452,13 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
 
     const detalle = await screen.findByRole('dialog', { name: 'Comité Pro-Templo' });
     expect(
-      within(detalle).getByText('Unidad archivada: no admite sub-Unidades ni Cargos nuevos.'),
+      within(detalle).getByText('Unidad archivada: se puede consultar, pero no editar.'),
     ).toBeInTheDocument();
     expect(
-      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
-    ).not.toBeInTheDocument();
-    expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
-    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
-
-    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
-    fireEvent.change(within(detalle).getByLabelText('Nombre'), {
-      target: { value: 'Comité Pro-Templo (2019)' },
-    });
-    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
-
-    expect(await within(detalle).findByRole('status')).toHaveTextContent(
-      'Unidad renombrada: «Comité Pro-Templo (2019)».',
-    );
+      within(detalle).queryAllByRole('button', {
+        name: /^(Agregar|Asignar|Renombrar|Cambiar|Mover|Archivar)/,
+      }),
+    ).toEqual([]);
   });
 
   it('Escape leaves a step for the detail, and nothing closes the dialog while saving', async () => {

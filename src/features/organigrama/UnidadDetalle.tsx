@@ -134,6 +134,8 @@ export function UnidadDetalle({
     setVista({ unidadId: superiorId, paso: 'detalle', aviso: texto, asignacionId: null });
     onOpen(superiorId, archivada);
   };
+  // An archived Unidad is read, never edited (#102).
+  const editaAqui = Boolean(editor) && !unidad.archivada;
   const editorCargos = cargos?.editor ?? null;
   const alcance = cargos?.datos.alcance;
   const asignaAqui = Boolean(editorCargos && alcance?.puedeAsignarEn(unidad.id));
@@ -209,16 +211,20 @@ export function UnidadDetalle({
             )}
 
             {(editor || notaDeCargos) && unidad.archivada && (
-              <p className="org-modal-nota">{notaDeArchivada(Boolean(editor), notaDeCargos)}</p>
+              <p className="org-modal-nota">
+                {editor
+                  ? 'Unidad archivada: se puede consultar, pero no editar.'
+                  : 'Unidad archivada: no admite Cargos nuevos.'}
+              </p>
             )}
-            {(editor || asignaAqui) && (
+            {(editaAqui || asignaAqui) && (
               <div className="org-modal-acciones">
                 {asignaAqui && (
                   <button type="button" className="btn btn-primary" onClick={() => irA('cargo')}>
                     Asignar Cargo
                   </button>
                 )}
-                {editor && !unidad.archivada && (
+                {editaAqui && (
                   <button
                     type="button"
                     className={asignaAqui ? 'btn btn-outline' : 'btn btn-primary'}
@@ -227,7 +233,7 @@ export function UnidadDetalle({
                     Agregar sub-Unidad
                   </button>
                 )}
-                {editor && !esRaiz && (
+                {editaAqui && !esRaiz && (
                   <>
                     <button
                       type="button"
@@ -242,15 +248,13 @@ export function UnidadDetalle({
                     <button type="button" className="btn btn-outline" onClick={() => irA('mover')}>
                       Mover
                     </button>
-                    {!unidad.archivada && (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => irA('archivar')}
-                      >
-                        Archivar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => irA('archivar')}
+                    >
+                      Archivar
+                    </button>
                   </>
                 )}
               </div>
@@ -493,14 +497,6 @@ function FormTipo({
       </select>
     </PasoFormulario>
   );
-}
-
-/** What an archived Unidad no longer admits, of what this Usuario adds. */
-function notaDeArchivada(subunidades: boolean, cargos: boolean): string {
-  if (subunidades && cargos) return 'Unidad archivada: no admite sub-Unidades ni Cargos nuevos.';
-  return subunidades
-    ? 'Unidad archivada: no admite sub-Unidades nuevas.'
-    : 'Unidad archivada: no admite Cargos nuevos.';
 }
 
 /** How a destination reads in the list: its path below the root, or the root's name. */

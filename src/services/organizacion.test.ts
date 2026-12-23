@@ -449,10 +449,6 @@ describe('Moving a Unidad in the simulation', () => {
     expect(validarMovimiento(ARBOL, 'no-existe', 'u-ala')).toBe(
       'No encontramos esa Unidad en el Organigrama de tu Iglesia.',
     );
-    // As in the database: an archived destination is refused before a cycle.
-    expect(validarMovimiento(ARBOL, 'u-pro', 'u-pro')).toBe(
-      'Una Unidad archivada no admite sub-Unidades nuevas.',
-    );
   });
 
   it('moves a Unidad with its whole branch, and keeps it', async () => {
@@ -468,6 +464,16 @@ describe('Moving a Unidad in the simulation', () => {
     await expect(
       organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-ado', 'u-jov', ADMINISTRADOR),
     ).resolves.toBe(ARBOL);
+  });
+
+  it.each([
+    ['renamed', () => organizacionApi.renombrar(IGLESIA, ARBOL, 'u-pro', 'Obras', SECRETARIO)],
+    ['retyped', () => organizacionApi.cambiarTipo(IGLESIA, ARBOL, 'u-pro', 't-con', SECRETARIO)],
+    ['moved', () => organizacionApi.moverUnidad(IGLESIA, ARBOL, 'u-pro', 'u-ala', SECRETARIO)],
+  ])('an archived Unidad is not %s (#102)', async (_cambio, cambiar) => {
+    await expect(cambiar()).rejects.toThrow(
+      'Una Unidad archivada no se edita: conserva su nombre, su Tipo y su lugar.',
+    );
   });
 
   it('refuses a move against the rules, and any move to the other Roles de sistema', async () => {
