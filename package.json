@@ -45,6 +45,7 @@
     "@opentelemetry/semantic-conventions": "^1.30.0",
     "@supabase/supabase-js": "^2.110.0",
     "@types/react-signature-canvas": "^1.0.7",
+    "@vercel/speed-insights": "^2.1.1",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
