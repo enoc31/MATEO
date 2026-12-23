@@ -187,25 +187,28 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  -- Only what changes, over the current value: OLD is what this edit read, and
+  -- another one may have been saved since. The check above leaves the address and
+  -- the health data unchanged for whoever does not read them.
   UPDATE public.beneficiarios b
   SET
-    jornada_id = NEW.jornada_id,
-    nombre = NEW.nombre,
-    apellido = NEW.apellido,
-    cedula = NEW.cedula,
-    sexo = NEW.sexo,
-    fecha_nacimiento = NEW.fecha_nacimiento,
-    telefono = NEW.telefono,
-    email = NEW.email,
-    redes_sociales = NEW.redes_sociales,
-    foto_url = NEW.foto_url,
-    foto_cedula_url = NEW.foto_cedula_url,
-    bautizado = NEW.bautizado,
-    grado_instruccion = NEW.grado_instruccion,
-    fecha_membresia = NEW.fecha_membresia,
-    areas_ministeriales = NEW.areas_ministeriales,
-    direccion = CASE WHEN OLD.lee_datos_sensibles THEN NEW.direccion ELSE b.direccion END,
-    enfermedad = CASE WHEN OLD.lee_datos_sensibles THEN NEW.enfermedad ELSE b.enfermedad END
+    jornada_id = CASE WHEN NEW.jornada_id IS DISTINCT FROM OLD.jornada_id THEN NEW.jornada_id ELSE b.jornada_id END,
+    nombre = CASE WHEN NEW.nombre IS DISTINCT FROM OLD.nombre THEN NEW.nombre ELSE b.nombre END,
+    apellido = CASE WHEN NEW.apellido IS DISTINCT FROM OLD.apellido THEN NEW.apellido ELSE b.apellido END,
+    cedula = CASE WHEN NEW.cedula IS DISTINCT FROM OLD.cedula THEN NEW.cedula ELSE b.cedula END,
+    sexo = CASE WHEN NEW.sexo IS DISTINCT FROM OLD.sexo THEN NEW.sexo ELSE b.sexo END,
+    fecha_nacimiento = CASE WHEN NEW.fecha_nacimiento IS DISTINCT FROM OLD.fecha_nacimiento THEN NEW.fecha_nacimiento ELSE b.fecha_nacimiento END,
+    telefono = CASE WHEN NEW.telefono IS DISTINCT FROM OLD.telefono THEN NEW.telefono ELSE b.telefono END,
+    email = CASE WHEN NEW.email IS DISTINCT FROM OLD.email THEN NEW.email ELSE b.email END,
+    redes_sociales = CASE WHEN NEW.redes_sociales IS DISTINCT FROM OLD.redes_sociales THEN NEW.redes_sociales ELSE b.redes_sociales END,
+    foto_url = CASE WHEN NEW.foto_url IS DISTINCT FROM OLD.foto_url THEN NEW.foto_url ELSE b.foto_url END,
+    foto_cedula_url = CASE WHEN NEW.foto_cedula_url IS DISTINCT FROM OLD.foto_cedula_url THEN NEW.foto_cedula_url ELSE b.foto_cedula_url END,
+    bautizado = CASE WHEN NEW.bautizado IS DISTINCT FROM OLD.bautizado THEN NEW.bautizado ELSE b.bautizado END,
+    grado_instruccion = CASE WHEN NEW.grado_instruccion IS DISTINCT FROM OLD.grado_instruccion THEN NEW.grado_instruccion ELSE b.grado_instruccion END,
+    fecha_membresia = CASE WHEN NEW.fecha_membresia IS DISTINCT FROM OLD.fecha_membresia THEN NEW.fecha_membresia ELSE b.fecha_membresia END,
+    areas_ministeriales = CASE WHEN NEW.areas_ministeriales IS DISTINCT FROM OLD.areas_ministeriales THEN NEW.areas_ministeriales ELSE b.areas_ministeriales END,
+    direccion = CASE WHEN NEW.direccion IS DISTINCT FROM OLD.direccion THEN NEW.direccion ELSE b.direccion END,
+    enfermedad = CASE WHEN NEW.enfermedad IS DISTINCT FROM OLD.enfermedad THEN NEW.enfermedad ELSE b.enfermedad END
   WHERE b.id = OLD.id AND b.ong_id = public.get_user_ong_id();
   IF NOT FOUND THEN
     RETURN NULL;

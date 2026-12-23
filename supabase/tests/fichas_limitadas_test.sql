@@ -2,7 +2,7 @@
 -- her health data (story 56 of #83), and what a Tesorero still edits.
 BEGIN;
 
-SELECT plan(39);
+SELECT plan(40);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000056', 'Iglesia Fichas', 'ekklesia'),
@@ -136,6 +136,31 @@ SELECT is(
   (SELECT substr(tipo_donacion[2], 6)::jsonb FROM public.beneficiarios WHERE id = 'luis'),
   '{"direccion": "RESERVADO calle", "enfermedad": "RESERVADO asma", "foto_cedula_url": "https://foto.test/despues"}'::jsonb,
   'The META tag follows the new photo and keeps the rest'
+);
+
+-- ── Two edits at once ─────────────────────────────────────────────────────
+-- The edit has already read the file when this one changes other data in it, as
+-- another session would.
+CREATE FUNCTION pg_temp.foto_mientras_otro_edita() RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  UPDATE public.beneficiarios
+  SET email = 'otro@example.test', direccion = 'RESERVADO otra', enfermedad = 'RESERVADO otra',
+      tipo_donacion = ARRAY['META:{"direccion":"RESERVADO otra","foto_cedula_url":"https://foto.test/antes"}']
+  WHERE id = 'jefa';
+  RETURN 'https://foto.test/despues';
+END;
+$$;
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.entra('Tesorero y Pastor');
+UPDATE public.fichas_limitadas
+SET telefono = '0212', foto_cedula_url = pg_temp.foto_mientras_otro_edita() WHERE id = 'jefa';
+RESET ROLE;
+SELECT is(
+  (SELECT jsonb_build_array(telefono, foto_cedula_url, email, direccion, enfermedad, substr(tipo_donacion[1], 6)::jsonb)
+   FROM public.beneficiarios WHERE id = 'jefa'),
+  '["0212", "https://foto.test/despues", "otro@example.test", "RESERVADO otra", "RESERVADO otra",
+    {"direccion": "RESERVADO otra", "foto_cedula_url": "https://foto.test/despues"}]'::jsonb,
+  'An edit writes only what it changes, over what another one has just saved'
 );
 
 -- ── What finance does with Personas ───────────────────────────────────────
