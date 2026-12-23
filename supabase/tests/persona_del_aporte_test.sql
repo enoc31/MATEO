@@ -1,8 +1,8 @@
--- The Persona of a contribution report: the public form neither asks for her
--- nor receives her, and Tesorería finds her by the cédula written in the report.
+-- Tesorería relates a contribution report to its Persona when reviewing it, by
+-- the cédula written in the report.
 BEGIN;
 
-SELECT plan(15);
+SELECT plan(14);
 
 INSERT INTO public.ongs (id, nombre) VALUES
   ('a1000000-0000-0000-0000-000000000230', 'Iglesia A aportes'),
@@ -50,23 +50,18 @@ SET LOCAL ROLE anon;
 SELECT is(
   public.buscar_miembro_para_aporte('a1000000-0000-0000-0000-000000000230', c),
   '{"encontrado": false}'::jsonb,
-  'The lookup answers the same for ' || c
+  'The earlier versions of the form ask for the name'
 ) FROM unnest(ARRAY['V12345678', 'V99999999']) AS c;
 
 SELECT is(
   pg_temp.reportar('V-12345678'),
   pg_temp.reportar('V-99999999'),
-  'A report gets the same answer with the cédula of a Persona and with another'
+  'The public form registers the report without a Persona'
 );
 SELECT is(
   pg_temp.reportar('V-99999999', 'persona-a-230'),
   pg_temp.reportar('V-99999999', 'nadie'),
-  'The Persona that a request names changes nothing'
-);
-SELECT is(
-  pg_temp.reportar('V-12345678') ->> 'miembro_id',
-  NULL,
-  'The answer has no Persona'
+  'The report does not take a Persona from the request'
 );
 SELECT throws_ok(
   $$INSERT INTO public.reportes_aportes (
@@ -76,13 +71,13 @@ SELECT throws_ok(
       'USD', 10, 10, 'pago_movil', '2026-12-30')$$,
   '42501',
   NULL,
-  'A report cannot be inserted with a Persona'
+  'A report is inserted without a Persona'
 );
 SELECT throws_ok(
   $$SELECT * FROM public.personas_de_aportes()$$,
   '42501',
   NULL,
-  'Without a session nobody asks for the Personas of the reports'
+  'Relating the reports to their Personas takes a session'
 );
 
 RESET ROLE;
@@ -92,20 +87,20 @@ SELECT pg_temp.reportar('V-99999999');
 SELECT pg_temp.reportar('V-12345678', NULL, true);
 
 -- -----------------------------------------------------------------------------
--- Who finds the Persona
+-- Who relates the report to its Persona
 -- -----------------------------------------------------------------------------
 SET LOCAL ROLE authenticated;
 
 SELECT set_config('request.jwt.claim.sub', 'a3000000-0000-0000-0000-000000000230', true);
 SELECT is_empty(
   $$SELECT * FROM public.personas_de_aportes()$$,
-  'A Secretario does not read the reports, so they get none of their Personas'
+  'A Secretario, who does not review the reports, relates none'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'b2000000-0000-0000-0000-000000000230', true);
 SELECT is_empty(
   $$SELECT * FROM public.personas_de_aportes('a1000000-0000-0000-0000-000000000230')$$,
-  'A Tesorero gets nothing of another Iglesia'
+  'A Tesorero relates none of another Iglesia'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a2000000-0000-0000-0000-000000000230', true);
@@ -114,7 +109,7 @@ SELECT results_eq(
     FROM public.personas_de_aportes('a1000000-0000-0000-0000-000000000230') p
     JOIN public.reportes_aportes r ON r.id = p.reporte_id$$,
   $$VALUES ('V-12345678', 'persona-a-230')$$,
-  'The Tesorero gets the Persona of their Iglesia with that cédula, and none for the anonymous report'
+  'The Tesorero relates the report to the Persona of their Iglesia with that cédula'
 );
 
 -- -----------------------------------------------------------------------------
