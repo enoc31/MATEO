@@ -324,14 +324,21 @@ export function findDuplicateReferences(
   return result;
 }
 
-const soloCedula = (cedula: string | null) => (cedula ?? '').replace(/[^0-9A-Za-z]/g, '');
-
-/** Modo Demostración: the Persona with that cédula, as the database finds her. */
+/** Modo Demostración: the Persona of a cédula, with the rule of personas_de_aportes(). */
 async function personaSimuladaDe(cedula: string | null): Promise<string | null> {
-  const buscada = soloCedula(cedula);
-  if (buscada.length < 4) return null;
-  const personas = await api.getBeneficiaries();
-  return personas.find((p: Beneficiary) => soloCedula(p.cedula) === buscada)?.id ?? null;
+  const limpia = (valor: string | null) => (valor ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  const digitos = (valor: string) => valor.replace(/[^0-9]/g, '');
+  const buscada = limpia(cedula);
+  if (buscada.length < 4 || !digitos(buscada)) return null;
+
+  const fichas = (await api.getBeneficiaries()).map((p: Beneficiary) => ({
+    id: p.id,
+    cedula: limpia(p.cedula),
+  }));
+  const conLetra = fichas.find((f) => /[A-Z]/.test(f.cedula) && f.cedula === buscada);
+  if (conLetra) return conLetra.id;
+  const sinLetra = fichas.filter((f) => f.cedula === digitos(buscada));
+  return sinLetra.length === 1 ? sinLetra[0].id : null;
 }
 
 /** The pending reports with the Persona of their cédula, when the Usuario may read her. */

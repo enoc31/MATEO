@@ -27,8 +27,36 @@ vi.mock('../services/api', async (importOriginal) => {
   };
 });
 
-import { financeApi, findDuplicateReferences, type ReporteAporte } from './financeApi';
-import type { Donation } from './api';
+import {
+  financeApi,
+  findDuplicateReferences,
+  type ReporteAporte,
+  type SubmitReporteAporteInput,
+} from './financeApi';
+import { api, type Beneficiary, type Donation } from './api';
+
+const aporte: SubmitReporteAporteInput = {
+  ong_id: 'ong-1',
+  cuenta_receptora_id: null,
+  es_anonimo: false,
+  nombre_aportante: null,
+  telefono_aportante: null,
+  cedula_aportante: '18555444',
+  categoria_aporte: 'diezmo',
+  moneda: 'VES',
+  monto_original: 500,
+  tasa_bcv: 50,
+  monto_usd: 10,
+  monto_ves: 500,
+  medio_pago: 'pago_movil',
+  referencia: '123456',
+  sin_referencia_mismo_banco: false,
+  banco_emisor: 'Banesco',
+  telefono_emisor: '04141234567',
+  fecha_pago: '2026-11-21',
+  actividad_o_responsable: null,
+  comprobante_url: null,
+};
 
 describe('financeApi (Modo Simulación)', () => {
   beforeEach(() => {
@@ -109,28 +137,7 @@ describe('financeApi (Modo Simulación)', () => {
       ]),
     );
 
-    const report = await financeApi.submitReporteAporte({
-      ong_id: 'ong-1',
-      cuenta_receptora_id: null,
-      es_anonimo: false,
-      nombre_aportante: null,
-      telefono_aportante: null,
-      cedula_aportante: '18555444',
-      categoria_aporte: 'diezmo',
-      moneda: 'VES',
-      monto_original: 500,
-      tasa_bcv: 50,
-      monto_usd: 10,
-      monto_ves: 500,
-      medio_pago: 'pago_movil',
-      referencia: '123456',
-      sin_referencia_mismo_banco: false,
-      banco_emisor: 'Banesco',
-      telefono_emisor: '04141234567',
-      fecha_pago: '2026-11-21',
-      actividad_o_responsable: null,
-      comprobante_url: null,
-    });
+    const report = await financeApi.submitReporteAporte(aporte);
 
     expect(report.codigo_confirmacion).toMatch(/^APO-/);
     expect(report.estado).toBe('pendiente');
@@ -151,6 +158,22 @@ describe('financeApi (Modo Simulación)', () => {
     const samplePdf = new File(['%PDF-1.4 dummy'], 'recibo.pdf', { type: 'application/pdf' });
     const dataUrl = await financeApi.uploadComprobanteAporte(samplePdf);
     expect(dataUrl.startsWith('data:application/pdf;base64,')).toBe(true);
+  });
+
+  it.each([
+    ['one without a letter', ['18555444'], '0'],
+    ['the one with the same letter first', ['18555444', 'v-18.555.444'], '1'],
+    ['none with another letter', ['E-18555444'], null],
+    ['none when two have the digits', ['18555444', '18.555.444'], null],
+  ])('relates the cedula of a report to a Persona: %s', async (_caso, cedulas, esperada) => {
+    vi.mocked(api.getBeneficiaries).mockResolvedValueOnce(
+      cedulas.map((cedula, i) => ({ id: String(i), cedula }) as Beneficiary),
+    );
+    const report = await financeApi.submitReporteAporte({
+      ...aporte,
+      cedula_aportante: 'V-18555444',
+    });
+    expect(report.miembro_id).toBe(esperada);
   });
 
   it('rejects a pending report requiring a mandatory reason', async () => {

@@ -2,7 +2,7 @@
 -- the cédula written in the report.
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(16);
 
 INSERT INTO public.ongs (id, nombre) VALUES
   ('a1000000-0000-0000-0000-000000000230', 'Iglesia A aportes'),
@@ -131,6 +131,53 @@ SELECT is(
    WHERE estado = 'aprobado' AND miembro_id = 'persona-a-230'),
   1,
   'The approved report keeps its Persona'
+);
+
+RESET ROLE;
+
+-- -----------------------------------------------------------------------------
+-- Which cédulas are the same
+-- -----------------------------------------------------------------------------
+INSERT INTO public.beneficiarios (id, ong_id, nombre, apellido, cedula)
+SELECT v.id, 'a1000000-0000-0000-0000-000000000230', 'Persona', v.id, v.cedula
+FROM (VALUES
+  ('sin-letra', '20000001'),
+  ('minuscula', 'v-20.000.002'),
+  ('otra-letra', 'E-20000003'),
+  ('doble-1', '20000004'),
+  ('doble-2', '20.000.004'),
+  ('con-letra', 'V-20000005'),
+  ('misma-sin-letra', '20000005')
+) AS v (id, cedula);
+SELECT pg_temp.reportar('V-2000000' || n) FROM generate_series(1, 5) AS n;
+
+-- An anonymous report that keeps a cédula.
+INSERT INTO public.reportes_aportes (
+  ong_id, es_anonimo, cedula_aportante, codigo_confirmacion, categoria_aporte, moneda,
+  monto_original, monto_usd, medio_pago, fecha_pago
+) VALUES (
+  'a1000000-0000-0000-0000-000000000230', true, 'V-20000001', 'APO-230-ANONIMO', 'diezmo', 'USD',
+  10, 10, 'pago_movil', '2026-12-30'
+);
+
+SET LOCAL ROLE authenticated;
+SELECT results_eq(
+  $$SELECT r.cedula_aportante, p.miembro_id
+    FROM public.personas_de_aportes('a1000000-0000-0000-0000-000000000230') p
+    JOIN public.reportes_aportes r ON r.id = p.reporte_id
+    ORDER BY 1$$,
+  $$VALUES ('V-20000001', 'sin-letra'), ('V-20000002', 'minuscula'), ('V-20000005', 'con-letra')$$,
+  'A cédula without a letter is compared by its digits, another letter or two Personas relate none'
+);
+SELECT public.aprobar_reporte_aporte(id) FROM public.reportes_aportes WHERE estado = 'pendiente';
+SELECT results_eq(
+  $$SELECT r.cedula_aportante, d.miembro_id
+    FROM public.donaciones d JOIN public.reportes_aportes r ON r.id = d.reporte_origen_id
+    WHERE r.cedula_aportante LIKE 'V-2%'
+    ORDER BY r.cedula_aportante, r.es_anonimo$$,
+  $$VALUES ('V-20000001', 'sin-letra'), ('V-20000001', NULL), ('V-20000002', 'minuscula'),
+    ('V-20000003', NULL), ('V-20000004', NULL), ('V-20000005', 'con-letra')$$,
+  'The approval records the same Persona, and none in an anonymous report'
 );
 
 RESET ROLE;

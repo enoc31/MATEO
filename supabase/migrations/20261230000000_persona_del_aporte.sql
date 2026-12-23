@@ -1,6 +1,6 @@
--- The Persona of a contribution report comes from the cédula written in it. The
--- database finds her for whoever may read her, and records her when the report
--- is approved. The public form neither asks for her nor receives her.
+-- Tesorería relates a contribution report to its Persona when reviewing it, by
+-- the cédula written in the report. The public form registers the report without
+-- a Persona, and the approval records her.
 SET lock_timeout = '2s';
 SET statement_timeout = '30s';
 
@@ -9,6 +9,11 @@ SET statement_timeout = '30s';
 -- -----------------------------------------------------------------------------
 -- SECURITY INVOKER: a Usuario only gets the reports and the Personas that RLS
 -- lets them read. Without p_ong_id, those of every organization they read.
+--
+-- Cédulas are compared without case or punctuation. One with a letter must be the
+-- same (V-123 is not E-123); one without it is compared by its digits. The same
+-- letter wins over digits alone, and digits alone relate one Persona or none.
+-- financeApi.ts has the same rule for Modo Demostración.
 CREATE FUNCTION public.personas_de_aportes(p_ong_id UUID DEFAULT NULL)
 RETURNS TABLE (reporte_id UUID, miembro_id TEXT)
 LANGUAGE sql
@@ -16,18 +21,39 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT DISTINCT ON (r.id) r.id, b.id
-  FROM public.reportes_aportes r
-  JOIN public.beneficiarios b
-    ON b.ong_id = r.ong_id
-   AND regexp_replace(b.cedula, '[^0-9A-Za-z]', '', 'g')
-     = regexp_replace(r.cedula_aportante, '[^0-9A-Za-z]', '', 'g')
-  WHERE r.estado = 'pendiente'
-    AND NOT r.es_anonimo
-    AND r.miembro_id IS NULL
-    AND (p_ong_id IS NULL OR r.ong_id = p_ong_id)
-    AND length(regexp_replace(r.cedula_aportante, '[^0-9A-Za-z]', '', 'g')) >= 4
-  ORDER BY r.id, b.created_at DESC, b.id;
+  WITH reportes AS (
+    SELECT r.id, r.ong_id, limpia.cedula, regexp_replace(limpia.cedula, '[^0-9]', '', 'g') AS digitos
+    FROM public.reportes_aportes r
+    CROSS JOIN LATERAL (
+      SELECT upper(regexp_replace(r.cedula_aportante, '[^0-9A-Za-z]', '', 'g')) AS cedula
+    ) limpia
+    WHERE r.estado = 'pendiente'
+      AND NOT r.es_anonimo
+      AND r.miembro_id IS NULL
+      AND (p_ong_id IS NULL OR r.ong_id = p_ong_id)
+      AND length(limpia.cedula) >= 4
+  ),
+  fichas AS (
+    SELECT b.id, b.ong_id, b.created_at, limpia.cedula,
+      regexp_replace(limpia.cedula, '[^0-9]', '', 'g') AS digitos,
+      limpia.cedula ~ '[A-Z]' AS con_letra
+    FROM public.beneficiarios b
+    CROSS JOIN LATERAL (
+      SELECT upper(regexp_replace(b.cedula, '[^0-9A-Za-z]', '', 'g')) AS cedula
+    ) limpia
+  ),
+  posibles AS (
+    SELECT r.id AS reporte_id, f.id AS miembro_id, f.con_letra, f.created_at,
+      count(*) FILTER (WHERE NOT f.con_letra) OVER (PARTITION BY r.id) AS sin_letra
+    FROM reportes r
+    JOIN fichas f ON f.ong_id = r.ong_id AND f.digitos = r.digitos
+    WHERE r.digitos <> ''
+      AND (f.cedula = r.cedula OR NOT f.con_letra)
+  )
+  SELECT DISTINCT ON (p.reporte_id) p.reporte_id, p.miembro_id
+  FROM posibles p
+  WHERE p.con_letra OR p.sin_letra = 1
+  ORDER BY p.reporte_id, p.con_letra DESC, p.created_at DESC, p.miembro_id;
 $$;
 
 REVOKE ALL ON FUNCTION public.personas_de_aportes(UUID) FROM PUBLIC, anon;
@@ -36,8 +62,8 @@ GRANT EXECUTE ON FUNCTION public.personas_de_aportes(UUID) TO authenticated;
 -- -----------------------------------------------------------------------------
 -- The public form
 -- -----------------------------------------------------------------------------
--- Kept for the versions of the app that call it: the answer is always the same,
--- and they ask for the name of whoever contributes.
+-- Kept for the versions of the app that call it, which then ask for the name of
+-- whoever contributes.
 CREATE OR REPLACE FUNCTION public.buscar_miembro_para_aporte(p_ong_id UUID, p_cedula TEXT)
 RETURNS JSONB
 LANGUAGE sql
