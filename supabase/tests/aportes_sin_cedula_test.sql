@@ -2,7 +2,7 @@
 -- them, and with their Persona only in the Alcance of that role.
 BEGIN;
 
-SELECT plan(27);
+SELECT plan(29);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000057', 'Iglesia Aportes', 'ekklesia'),
@@ -22,16 +22,18 @@ INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
 SELECT c.ong_id, 'guia', 'd1000000-0000-0000-0000-000000000057', c.id
 FROM public.cargos c WHERE c.ong_id = 'a1000000-0000-0000-0000-000000000057' AND c.nombre = 'Líder';
 
-CREATE TEMP TABLE quien (n SERIAL, nombre TEXT, ong CHAR, roles TEXT[], tablas INT, vistas INT, id UUID) ON COMMIT DROP;
-INSERT INTO quien (nombre, ong, roles, tablas, vistas) VALUES
-  ('Tesorero', 'a', '{tesorero}', 5, 0),
-  ('Pastor', 'a', '{pastor}', 0, 5),
-  ('Pastor y Tesorero', 'a', '{pastor,tesorero}', 5, 0),
-  ('Pastor y Secretario', 'a', '{pastor,secretario}', 0, 5),
-  ('Auditor', 'a', '{auditor_iglesia}', 5, 0),
-  ('Líder', 'a', '{lider_ministerio}', 0, 0),
-  ('Pastor de otra Iglesia', 'b', '{pastor}', 0, 1),
-  ('Pastor de una ONG', 'c', '{pastor}', 1, 0);
+CREATE TEMP TABLE quien (n SERIAL, nombre TEXT, ong CHAR, roles TEXT[], aportes INT, ingresos INT, vistas INT, id UUID) ON COMMIT DROP;
+INSERT INTO quien (nombre, ong, roles, aportes, ingresos, vistas) VALUES
+  ('Tesorero', 'a', '{tesorero}', 5, 5, 0),
+  ('Pastor', 'a', '{pastor}', 0, 0, 5),
+  ('Pastor y Tesorero', 'a', '{pastor,tesorero}', 5, 5, 0),
+  ('Pastor y Secretario', 'a', '{pastor,secretario}', 0, 0, 5),
+  -- A Coordinador, a role of an ONG, reads the incomes in the table.
+  ('Pastor y Coordinador', 'a', '{pastor,coordinador}', 0, 5, 5),
+  ('Auditor', 'a', '{auditor_iglesia}', 5, 5, 0),
+  ('Líder', 'a', '{lider_ministerio}', 0, 0, 0),
+  ('Pastor de otra Iglesia', 'b', '{pastor}', 0, 0, 1),
+  ('Pastor de una ONG', 'c', '{pastor}', 1, 1, 0);
 UPDATE quien SET id = ('e1000000-0000-0000-0057-' || lpad(n::text, 12, '0'))::uuid;
 GRANT SELECT ON quien TO authenticated;
 INSERT INTO auth.users (id, email) SELECT id, 'aportes57-' || n || '@example.test' FROM quien;
@@ -139,7 +141,7 @@ BEGIN
     RETURN NEXT results_eq(
       $q$SELECT (SELECT count(cedula_aportante)::int FROM public.reportes_aportes),
                 (SELECT count(*)::int FROM public.donaciones)$q$,
-      format('VALUES (%s, %s)', q.tablas, q.tablas), q.nombre || ': the reports with cédula, and the incomes');
+      format('VALUES (%s, %s)', q.aportes, q.ingresos), q.nombre || ': the reports with cédula, and the incomes');
     RETURN NEXT results_eq(
       $q$SELECT (SELECT count(*)::int FROM public.aportes_sin_cedula),
                 (SELECT count(*)::int FROM public.ingresos_sin_cedula)$q$,
