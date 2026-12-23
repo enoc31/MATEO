@@ -19,13 +19,19 @@ const actual = () => (window.history.state ?? {}) as Entrada;
 /** The move through the history this module started and has not finished yet. */
 let enCurso: Promise<void> | null = null;
 
+/** How long a move may take: when it clashes with another one, its popstate never comes. */
+const LIMITE_MS = 500;
+
 function recorrer(pasos: number): Promise<void> {
   enCurso = new Promise((listo) => {
     const alLlegar = () => {
+      clearTimeout(limite);
+      window.removeEventListener('popstate', alLlegar);
       enCurso = null;
       listo();
     };
-    window.addEventListener('popstate', alLlegar, { once: true });
+    const limite = setTimeout(alLlegar, LIMITE_MS);
+    window.addEventListener('popstate', alLlegar);
   });
   window.history.go(pasos);
   return enCurso;
