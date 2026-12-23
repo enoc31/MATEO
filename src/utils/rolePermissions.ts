@@ -308,22 +308,6 @@ export function getRoleLabel(rol: string, tipoOrganizacion?: 'ong' | 'ekklesia')
   return rol.replace(/_/g, ' ');
 }
 
-/**
- * Enmascara nombre y apellido para confirmar identidad sin exponer el directorio (HU-6).
- * Ejemplo: ("María", "González") -> "M*** G***"
- */
-export function maskPersonName(nombre: string, apellido: string): string {
-  const maskToken = (token: string, fallback: string): string => {
-    const clean = token.trim();
-    if (!clean) return `${fallback}**`;
-    const first = clean.charAt(0).toUpperCase();
-    const stars = '*'.repeat(Math.min(Math.max(clean.length - 1, 2), 5));
-    return `${first}${stars}`;
-  };
-
-  return `${maskToken(nombre, 'M')} ${maskToken(apellido, 'I')}`;
-}
-
 export function generateConfirmationCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';
