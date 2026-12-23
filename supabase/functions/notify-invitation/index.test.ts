@@ -5,6 +5,7 @@ type Handler = (req: Request) => Promise<Response>;
 const mocks = vi.hoisted(() => ({
   handler: undefined as unknown,
   roles: vi.fn(),
+  aprobado: true,
   invitation: vi.fn(),
 }));
 
@@ -26,7 +27,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
           select: () => ({
             eq: () => ({
               maybeSingle: () =>
-                Promise.resolve({ data: { ong_id: ONG_ID, nombre_completo: 'Yo' }, error: null }),
+                Promise.resolve({
+                  data: { ong_id: ONG_ID, nombre_completo: 'Yo', aprobado: mocks.aprobado },
+                  error: null,
+                }),
             }),
           }),
         };
@@ -62,7 +66,9 @@ describe('notify-invitation: who sends it', () => {
     ['an Administrador by their second role', ['tesorero', 'admin_iglesia'], ONG_ID, 404],
     ['a Usuario without an Administrador role', ['tesorero', 'pastor'], ONG_ID, 403],
     ['an Administrador of another tenant only', ['admin_iglesia'], OTHER_ONG_ID, 403],
-  ])('%s', async (_who, roles, ong_id, status) => {
+    ['an Administrador whose profile is not approved', ['admin_iglesia'], ONG_ID, 403, false],
+  ])('%s', async (_who, roles, ong_id, status, aprobado = true) => {
+    mocks.aprobado = aprobado;
     mocks.roles.mockResolvedValue({ data: roles.map((rol) => ({ rol, ong_id })), error: null });
     expect((await notify()).status).toBe(status);
   });

@@ -30,6 +30,8 @@ const ROLES_DE_ONG = [
   'administrador',
 ];
 const ROLES_CONOCIDOS = [...ROLES_DE_IGLESIA, ...ROLES_DE_ONG, 'super_admin'];
+/** The platform panel also gives these, in any organization (es_rol_de_organizacion in the base). */
+const ROLES_DE_PLATAFORMA = ['administrador', 'super_admin'];
 const ADMIN_ROLES = ['administrador', 'admin_iglesia', 'super_admin'];
 
 class ForbiddenError extends Error {}
@@ -102,11 +104,11 @@ serve(async (req) => {
     // Get the calling administrator's profile to know their ONG
     const { data: adminProfile, error: profileError } = await supabase
       .from('usuarios_perfiles')
-      .select('ong_id, nombre_completo')
+      .select('ong_id, nombre_completo, aprobado')
       .eq('id', user.id)
       .single();
 
-    if (profileError || !adminProfile) {
+    if (profileError || !adminProfile?.aprobado) {
       throw new Error('Forbidden: could not verify administrator profile');
     }
 
@@ -141,29 +143,24 @@ serve(async (req) => {
       .single();
     const ongNombre = ongData?.nombre || 'la Organización';
 
-    // The platform panel gives any role; an Administrador only those of their tenant's type
-    if (!isSuperAdmin) {
-      if (ongError || !ongData) {
-        throw new Error('Could not verify the organization');
-      }
-      const rolesPermitidos =
-        ongData.tipo_organizacion === 'ekklesia' ? ROLES_DE_IGLESIA : ROLES_DE_ONG;
-      if (!rolesPermitidos.includes(rol)) {
-        throw new ForbiddenError('Forbidden: role not allowed for this organization');
-      }
+    // The role belongs to the organization's type
+    if (ongError || !ongData) {
+      throw new Error('Could not verify the organization');
+    }
+    const rolesPermitidos = [
+      ...(ongData.tipo_organizacion === 'ekklesia' ? ROLES_DE_IGLESIA : ROLES_DE_ONG),
+      ...(isSuperAdmin ? ROLES_DE_PLATAFORMA : []),
+    ];
+    if (!rolesPermitidos.includes(rol)) {
+      throw new ForbiddenError('Forbidden: role not allowed for this organization');
     }
 
-    // 1. Create Auth User — aprobado: false (PENDIENTE DE ACTIVACIÓN)
-    // El usuario pasa a ACTIVO automáticamente en su primer inicio de sesión.
+    // 1. Create Auth User
     const { data: authData, error: createError } = await supabase.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: {
-        nombre_completo,
-        ong_id: targetOngId,
-        aprobado: false,
-      },
+      user_metadata: { nombre_completo },
     });
 
     if (createError) throw createError;
@@ -171,7 +168,7 @@ serve(async (req) => {
     // 2. Wait briefly to allow the DB trigger to run
     await new Promise((resolve) => setTimeout(resolve, 800));
 
-    // 3. Upsert the profile as PENDIENTE DE ACTIVACIÓN (aprobado: false)
+    // 3. Put the profile in the organization, still without access
     const { error: upsertError } = await supabase.from('usuarios_perfiles').upsert({
       id: authData.user.id,
       email,
@@ -185,7 +182,15 @@ serve(async (req) => {
     // 4. Replace the initial role with the chosen one
     await darRol(supabase, authData.user.id, rol, targetOngId);
 
-    // 5. Send welcome email with credentials via Resend (if configured)
+    // 5. An Administrador created the account: that is its approval. It goes last,
+    // so an account left without the chosen role has no access.
+    const { error: approvalError } = await supabase
+      .from('usuarios_perfiles')
+      .update({ aprobado: true })
+      .eq('id', authData.user.id);
+    if (approvalError) throw approvalError;
+
+    // 6. Send welcome email with credentials via Resend (if configured)
     let emailResult: { sent: boolean; warning?: string } = { sent: false };
 
     if (RESEND_API_KEY) {
@@ -211,7 +216,7 @@ serve(async (req) => {
                 <strong>${adminProfile.nombre_completo || 'Un Administrador'}</strong> ha creado tu cuenta en el sistema de auditoría y donaciones <strong>MATEO</strong> para la organización <strong>${ongNombre}</strong>.
               </p>
               <p style="font-size: 14px; color: #334155; margin-bottom: 16px;">
-                Tu cuenta está lista. Para activarla, inicia sesión con las siguientes credenciales:
+                Tu cuenta está lista. Inicia sesión con las siguientes credenciales:
               </p>
               <div style="background-color: #f8fafc; padding: 18px; border-radius: 8px; margin-bottom: 24px; border: 1px solid #e2e8f0; line-height: 2;">
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Organización:</strong> <span style="color: #0f172a;">${ongNombre}</span></p>
@@ -219,15 +224,12 @@ serve(async (req) => {
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Correo de acceso:</strong> <span style="color: #0f172a;">${email}</span></p>
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Contraseña temporal:</strong> <span style="color: #800020; font-weight: 700; font-family: monospace;">${password}</span></p>
               </div>
-              <p style="font-size: 13px; color: #64748b; margin-bottom: 20px;">
-                ⚠️ Tu cuenta aparece como <strong>Pendiente de Activación</strong> hasta que inicies sesión por primera vez. Una vez que ingreses, quedará activada automáticamente.
-              </p>
               <p style="font-size: 13px; color: #ef4444; margin-bottom: 20px;">
                 🔒 Por seguridad, cambia tu contraseña después de iniciar sesión.
               </p>
               <div style="text-align: center; margin: 30px 0;">
                 <a href="${loginUrl}" style="background-color: #800020; color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px; display: inline-block;">
-                  Activar mi Cuenta — Iniciar Sesión
+                  Iniciar Sesión
                 </a>
               </div>
               <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;" />

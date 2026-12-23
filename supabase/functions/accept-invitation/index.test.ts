@@ -79,7 +79,7 @@ describe('accept-invitation: the role of the invitation', () => {
       p_roles: ['pastor'],
       p_ong_id: ONG_ID,
     });
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.update.mock.calls).toEqual([[{ aprobado: true }]]);
   });
 
   it('is given with the single role while the base lacks the command', async () => {
@@ -91,5 +91,10 @@ describe('accept-invitation: the role of the invitation', () => {
   it('is never reported as accepted when the base refuses it', async () => {
     mocks.rpc.mockResolvedValue({ error: { code: '23514' } });
     expect((await accept()).status).toBe(500);
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ aprobado: false }),
+      expect.anything(),
+    );
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 });

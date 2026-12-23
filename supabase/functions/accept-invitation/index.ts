@@ -90,8 +90,6 @@ serve(async (req) => {
       email_confirm: true,
       user_metadata: {
         nombre_completo: nombreCompleto.trim(),
-        ong_id: inv.ong_id,
-        aprobado: true,
       },
     });
 
@@ -115,7 +113,7 @@ serve(async (req) => {
         id: authData.user.id,
         email: inv.email,
         nombre_completo: nombreCompleto.trim(),
-        aprobado: true,
+        aprobado: false,
         ong_id: inv.ong_id,
       },
       { onConflict: 'id' },
@@ -139,7 +137,15 @@ serve(async (req) => {
       throw roleError;
     }
 
-    // 6. «Dar acceso» (#101): the new Usuario is linked with the Persona it was invited for.
+    // 6. The invitation is the approval. It goes last, so an account left without
+    // the role of the invitation has no access.
+    const { error: approvalError } = await supabase
+      .from('usuarios_perfiles')
+      .update({ aprobado: true })
+      .eq('id', authData.user.id);
+    if (approvalError) throw approvalError;
+
+    // 7. «Dar acceso» (#101): the new Usuario is linked with the Persona it was invited for.
     if (inv.persona_id) {
       const { data: linked, error: linkError } = await supabase.rpc(
         'vincular_persona_de_invitacion',

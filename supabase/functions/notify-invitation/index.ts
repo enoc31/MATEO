@@ -79,7 +79,7 @@ serve(async (req) => {
     }
     const { data: caller, error: callerError } = await supabase
       .from('usuarios_perfiles')
-      .select('ong_id, nombre_completo')
+      .select('ong_id, nombre_completo, aprobado')
       .eq('id', user.id)
       .maybeSingle();
     if (callerError) throw callerError;
@@ -92,7 +92,7 @@ serve(async (req) => {
     const callerRoles: string[] = (roleRows ?? [])
       .filter((row) => caller && row.ong_id === caller.ong_id)
       .map((row) => row.rol);
-    if (!caller || !callerRoles.some((rol) => ADMIN_ROLES.includes(rol))) {
+    if (!caller?.aprobado || !callerRoles.some((rol) => ADMIN_ROLES.includes(rol))) {
       return reply(403, { error: 'Solo un Administrador envía invitaciones.' });
     }
 
