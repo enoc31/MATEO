@@ -7,6 +7,7 @@ import type { Beneficiary } from '../../services/api';
 import type { NuevaCondicion } from '../../services/condicion';
 import { iglesiaDe } from '../../services/organizacion';
 import {
+  CasoCambiado,
   pendientesApi,
   type CasoPendiente,
   type LiderSinAlcance,
@@ -16,7 +17,7 @@ import {
 import { puedeGestionarAcceso, usuarioPersonaApi } from '../../services/usuarioPersona';
 import { getRoleLabel } from '../../utils/rolePermissions';
 import { CondicionBadge } from './CondicionBadge';
-import { CondicionPanel } from './CondicionPanel';
+import { CondicionPanel, type EdicionCondicion } from './CondicionPanel';
 import './PendienteDeRevisar.css';
 
 const ORGANIGRAMA = '/app/estructura';
@@ -55,23 +56,29 @@ export function PendienteDeRevisar({ personas, onVolver }: PendienteDeRevisarPro
   const [visibles, setVisibles] = useState(CASOS_POR_TANDA);
   // One at a time: the panel of the Condición reads the history of its Persona.
   const [abierto, setAbierto] = useState<string | null>(null);
+  const [edicion, setEdicion] = useState<EdicionCondicion>('sin_cambios');
   const tituloRef = useRef<HTMLHeadingElement>(null);
   // Each new one reads the list again.
   const [lectura, setLectura] = useState(0);
+  const leyendo = useRef(false);
   // A primitive, so a new profile object with the same roles reads nothing again.
   const roles = profile?.roles.join(',') ?? '';
 
   useEffect(() => {
     if (!iglesiaId) return undefined;
     let vigente = true;
+    leyendo.current = true;
     pendientesApi
       .cargar({ id: iglesiaId, nombre: iglesiaNombre }, { roles: roles.split(',') })
       .then(
         (datos) => {
-          if (vigente) setEstado({ tipo: 'listo', datos });
+          if (!vigente) return;
+          leyendo.current = false;
+          setEstado({ tipo: 'listo', datos });
         },
         (err: unknown) => {
           if (!vigente) return;
+          leyendo.current = false;
           setEstado({ tipo: 'error', mensaje: mensajeDe(err, 'No se pudo cargar la lista.') });
         },
       );
@@ -88,12 +95,15 @@ export function PendienteDeRevisar({ personas, onVolver }: PendienteDeRevisarPro
     tituloRef.current?.focus();
   };
 
-  const cambiarCasos = (cambio: (casos: CasoPendiente[]) => CasoPendiente[]) =>
+  const cambiarCasos = (cambio: (casos: CasoPendiente[]) => CasoPendiente[]) => {
+    // A reading that started before this change would undo it, so it starts again.
+    if (leyendo.current) setLectura((n) => n + 1);
     setEstado((antes) =>
       antes.tipo === 'listo'
         ? { tipo: 'listo', datos: { ...antes.datos, casos: cambio(antes.datos.casos) } }
         : antes,
     );
+  };
 
   const vincular = async (lider: LiderSinAlcance, persona: Beneficiary) => {
     await usuarioPersonaApi.vincular(lider.usuarioId, persona.id, {
@@ -106,7 +116,13 @@ export function PendienteDeRevisar({ personas, onVolver }: PendienteDeRevisarPro
   };
 
   const marcar = async (caso: CasoPendiente) => {
-    await pendientesApi.marcarRevisado(iglesia, caso, profile);
+    try {
+      await pendientesApi.marcarRevisado(iglesia, caso, profile);
+    } catch (err) {
+      // The row stays, with the reason, and gets its new data.
+      if (err instanceof CasoCambiado) setLectura((n) => n + 1);
+      throw err;
+    }
     cambiarCasos((casos) => casos.filter((c) => c.persona.id !== caso.persona.id));
     resuelto(`El caso de ${caso.persona.nombre} quedó revisado.`);
   };
@@ -195,6 +211,8 @@ export function PendienteDeRevisar({ personas, onVolver }: PendienteDeRevisarPro
                     caso={c}
                     abierto={abierto === c.persona.id}
                     onAbrir={(abrir) => setAbierto(abrir ? c.persona.id : null)}
+                    edicion={edicion}
+                    onEdicion={setEdicion}
                     onCondicion={(nueva) => condicionCambiada(c, nueva)}
                     onRevisado={() => marcar(c)}
                   />
@@ -307,17 +325,25 @@ function Caso({
   caso,
   abierto,
   onAbrir,
+  edicion,
+  onEdicion,
   onCondicion,
   onRevisado,
 }: {
   caso: CasoPendiente;
   abierto: boolean;
   onAbrir: (abrir: boolean) => void;
+  /** Of the only open panel, which may be another case's. */
+  edicion: EdicionCondicion;
+  onEdicion: (edicion: EdicionCondicion) => void;
   onCondicion: (nueva: NuevaCondicion) => void;
   onRevisado: () => Promise<void>;
 }) {
   const { ocupado, error, ejecutar } = useAccion('No se pudo marcar el caso como revisado.');
   const { persona } = caso;
+  const notaId = `revision-nota-${persona.id}`;
+  const sinGuardar = abierto && edicion !== 'sin_cambios';
+  const cierraDos = caso.motivos.length > 1 && caso.motivos.includes('asignar_cargo');
   const [cargo, ...previos] = caso.cargosAnteriores;
 
   return (
@@ -348,6 +374,8 @@ function Caso({
           type="button"
           className="btn btn-outline"
           aria-expanded={abierto}
+          // Closing a panel while it saves would hide a change that still arrives.
+          disabled={edicion === 'guardando'}
           onClick={() => onAbrir(!abierto)}
         >
           Cambiar Condición
@@ -358,19 +386,29 @@ function Caso({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={ocupado}
+          disabled={ocupado || sinGuardar}
+          aria-describedby={cierraDos || sinGuardar ? notaId : undefined}
           onClick={() => void ejecutar(onRevisado)}
         >
           <CheckCircle2 size={16} aria-hidden="true" />{' '}
           {ocupado ? 'Guardando…' : 'Marcar como revisado'}
         </button>
       </div>
+      {(cierraDos || sinGuardar) && (
+        <p id={notaId} className="revision-nota">
+          {sinGuardar
+            ? 'Guarda la nueva Condición, o deja la que tenía, para marcar el caso.'
+            : 'Al marcarlo se cierran las dos cosas: la Condición y el Cargo, aunque no lo hayas asignado.'}
+        </p>
+      )}
       {error && (
         <p className="revision-error" role="alert">
           {error}
         </p>
       )}
-      {abierto && <CondicionPanel persona={persona} onCambiada={onCondicion} />}
+      {abierto && (
+        <CondicionPanel persona={persona} onCambiada={onCondicion} onEdicion={onEdicion} />
+      )}
     </li>
   );
 }

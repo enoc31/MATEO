@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
+import { condicionApi } from '../../services/condicion';
 import { pendientesApi } from '../../services/pendientes';
 import { personasDemoIglesia, usuariosDemoIglesia } from '../../services/personasDemo';
 import { SIMULATED_IGLESIA } from '../../services/simulatedTenants';
@@ -70,7 +71,9 @@ describe('PendienteDeRevisar', () => {
     fireEvent.click(within(carmen).getByRole('button', { name: 'Guardar Condición' }));
     expect(await within(carmen).findByText(/por Ana Secretaria/)).toBeInTheDocument();
 
-    fireEvent.click(within(carmen).getByRole('button', { name: 'Marcar como revisado' }));
+    const marcar = within(carmen).getByRole('button', { name: 'Marcar como revisado' });
+    await waitFor(() => expect(marcar).toBeEnabled());
+    fireEvent.click(marcar);
     await waitFor(() => expect(carmen).not.toBeInTheDocument());
     const quedan = screen.getByRole('region', { name: /Personas por revisar/ });
     expect(within(quedan).getByRole('listitem', { name: 'Andrés Rojas' })).toBeInTheDocument();
@@ -85,6 +88,53 @@ describe('PendienteDeRevisar', () => {
     fireEvent.click(within(carmen).getByRole('button', { name: 'Marcar como revisado' }));
 
     expect(await within(carmen).findByRole('alert')).toHaveTextContent('Sin conexión.');
+  });
+
+  it('does not mark a case while its new Condición is not saved', async () => {
+    abrirComo('secretario');
+    const carmen = await screen.findByRole('listitem', { name: 'Carmen Díaz' });
+    const marcar = within(carmen).getByRole('button', { name: 'Marcar como revisado' });
+    let guardar = () => {};
+    vi.spyOn(condicionApi, 'cambiar').mockReturnValue(
+      new Promise((resolve) => {
+        guardar = resolve;
+      }),
+    );
+
+    fireEvent.click(within(carmen).getByRole('button', { name: 'Cambiar Condición' }));
+    fireEvent.change(within(carmen).getByLabelText('Nueva Condición'), {
+      target: { value: 'miembro_formal' },
+    });
+    expect(marcar).toBeDisabled();
+
+    fireEvent.click(within(carmen).getByRole('button', { name: 'Guardar Condición' }));
+    // Closing the panel would hide the change, not finish it.
+    fireEvent.click(within(carmen).getByRole('button', { name: 'Cambiar Condición' }));
+    expect(marcar).toBeDisabled();
+
+    guardar();
+    await waitFor(() => expect(marcar).toBeEnabled());
+  });
+
+  it('keeps a reviewed case out when a reading from before arrives', async () => {
+    abrirComo('admin_iglesia');
+    const carmen = await screen.findByRole('listitem', { name: 'Carmen Díaz' });
+    const antes = await pendientesApi.cargar(SIMULATED_IGLESIA, { roles: ['admin_iglesia'] });
+    let responder = (_: typeof antes) => {};
+    vi.spyOn(pendientesApi, 'cargar').mockReturnValueOnce(
+      new Promise((resolve) => {
+        responder = resolve;
+      }),
+    );
+
+    // Linking reads the list again, and that reading is slow.
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
+    await screen.findByText(/quedó vinculado/);
+    fireEvent.click(within(carmen).getByRole('button', { name: 'Marcar como revisado' }));
+    await screen.findByText(/quedó revisado/);
+    await act(async () => responder(antes));
+
+    expect(screen.queryByRole('listitem', { name: 'Carmen Díaz' })).not.toBeInTheDocument();
   });
 
   it('lets the Administrador link a Líder with the Persona of the same email', async () => {
