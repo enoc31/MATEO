@@ -41,13 +41,13 @@ export async function authenticatedTenant(
       return { response: Response.json({ error: 'Sesión inválida' }, { status: 401 }) };
     const { data: profile, error: profileError } = await supabase
       .from('usuarios_perfiles')
-      .select('ong_id, rol, aprobado, ongs(tipo_organizacion)')
+      .select('ong_id, aprobado, ongs(tipo_organizacion)')
       .eq('id', auth.user.id)
       .single();
     if (profileError || !profile) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
-    const roles = await loadUserRoles<string>(supabase, auth.user.id, profile.rol);
+    const roles = await loadUserRoles<string>(supabase, auth.user.id);
     const holder = { roles };
     const requestedOngId = request.headers.get('x-ong-id')?.trim() || '';
     const resolvedOngId = hasRole(holder, 'super_admin')

@@ -22,7 +22,7 @@ describe('The simulated session', () => {
   beforeEach(() => localStorage.clear());
 
   it('reads every role the Administrador gave the Usuario (#88)', async () => {
-    iniciarSesionSimulada({ rol: 'tesorero', roles: ['tesorero', 'secretario'], ong_id: 'ong-1' });
+    iniciarSesionSimulada({ roles: ['tesorero', 'secretario'], ong_id: 'ong-1' });
     render(
       <AuthProvider>
         <RolesDeLaSesion />

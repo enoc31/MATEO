@@ -111,13 +111,16 @@ describe.skipIf(!enabled)('internal income with local Supabase RLS', () => {
       userIds.push(data.user.id);
       const { error: profileError } = await admin
         .from('usuarios_perfiles')
-        .update({
-          ong_id: tenant,
-          rol: 'tesorero',
-          aprobado: true,
-        })
+        .update({ aprobado: true })
         .eq('id', data.user.id);
       if (profileError) throw profileError;
+      // As create-user and accept-invitation give the role and the tenant.
+      const { error: roleError } = await admin.rpc('fijar_acceso_usuario', {
+        p_usuario_id: data.user.id,
+        p_roles: ['tesorero'],
+        p_ong_id: tenant,
+      });
+      if (roleError) throw roleError;
       const client = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -222,10 +225,10 @@ describe.skipIf(!enabled)('internal income with local Supabase RLS', () => {
   });
 
   it('reconciles atomically and rejects cross-tenant or reused transactions', async () => {
-    const { error: roleError } = await admin
-      .from('usuarios_perfiles')
-      .update({ rol: 'administrador' })
-      .eq('id', userIds[0]);
+    const { error: roleError } = await admin.rpc('fijar_acceso_usuario', {
+      p_usuario_id: userIds[0],
+      p_roles: ['administrador'],
+    });
     if (roleError) throw roleError;
     const makeRequest = (kind: string, recordId: string, transactionId: string) =>
       new Request('http://localhost/api/reconciliation', {

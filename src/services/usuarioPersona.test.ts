@@ -23,8 +23,7 @@ const SECRETARIO: ActorAcceso = { id: 'u-sec', ong_id: IGLESIA, roles: ['secreta
 const perfil = (p: Partial<UserWithOng> & Pick<UserWithOng, 'id'>): UserWithOng => ({
   email: `${p.id}@iglesia.org`,
   nombre_completo: p.id,
-  rol: 'tesorero',
-  roles: [p.rol ?? 'tesorero'],
+  roles: ['tesorero'],
   aprobado: true,
   ong_id: IGLESIA,
   created_at: '2026-01-01T00:00:00.000Z',
@@ -55,7 +54,7 @@ describe('Usuario ↔ Persona in the simulation', () => {
       ]),
     );
     guardar([
-      perfil({ id: 'u-luis', nombre_completo: 'Luis', persona_id: 'p-beto', rol: 'pastor' }),
+      perfil({ id: 'u-luis', nombre_completo: 'Luis', persona_id: 'p-beto', roles: ['pastor'] }),
       perfil({ id: 'u-zoe', nombre_completo: 'Zoe' }),
       perfil({ id: 'u-ana', nombre_completo: 'Ana', email: 'ANA@iglesia.org ' }),
       perfil({ id: 'u-pendiente', nombre_completo: 'Pendiente', aprobado: false }),
@@ -182,7 +181,7 @@ describe('Usuario ↔ Persona with Supabase', () => {
               eq: () => ({
                 maybeSingle: () =>
                   Promise.resolve({
-                    data: { id: 'u-1', nombre_completo: 'Luis', email: 'l@i.org', rol: 'pastor' },
+                    data: { id: 'u-1', nombre_completo: 'Luis', email: 'l@i.org' },
                     error: null,
                   }),
               }),

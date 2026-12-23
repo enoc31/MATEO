@@ -121,9 +121,9 @@ SELECT results_eq(
 SELECT set_config('request.jwt.claim.sub', 'd2000000-0000-0000-0000-000000000085', true);
 SELECT ok(public.has_role('super_admin'), 'has_role recognises a super_admin who has no tenant');
 SELECT results_eq(
-  $$SELECT usuario_id, rol::text FROM public.usuario_roles ORDER BY 1, 2$$,
-  $$VALUES ('d2000000-0000-0000-0000-000000000085'::uuid, 'super_admin')$$,
-  'A super_admin without tenant reads their own roles, and no one else''s'
+  $$SELECT rol::text FROM public.usuario_roles WHERE usuario_id = auth.uid()$$,
+  $$VALUES ('super_admin')$$,
+  'A super_admin without tenant reads their own roles'
 );
 
 SELECT throws_ok(

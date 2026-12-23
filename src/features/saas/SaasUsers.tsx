@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
-import type { UserRole } from '../../context/AuthContext';
+import { useAuth, type UserRole } from '../../context/AuthContext';
+import { rolesUsuarioApi } from '../../services/rolesUsuarioApi';
 import { Search, Filter, UserCheck, ShieldAlert, Check, X, UserPlus } from 'lucide-react';
 import { SkeletonTable } from '../../components/SkeletonTable';
 
@@ -8,7 +9,7 @@ interface UserItem {
   id: string;
   email: string;
   nombre_completo: string;
-  rol: UserRole;
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
@@ -22,7 +23,12 @@ interface OngItem {
   nombre: string;
 }
 
+const esSuperAdmin = (user: UserItem) => user.roles.includes('super_admin');
+const nombreDeRoles = (roles: readonly UserRole[]) =>
+  roles.map((rol) => rol.replaceAll('_', ' ')).join(', ') || 'Sin roles';
+
 export const SaasUsers: React.FC = () => {
+  const { profile } = useAuth();
   const [users, setUsers] = useState<UserItem[]>([]);
   const [ongs, setOngs] = useState<OngItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +42,8 @@ export const SaasUsers: React.FC = () => {
 
   // Edit States
   const [isEditingId, setIsEditingId] = useState<string | null>(null);
-  const [editRole, setEditRole] = useState<UserRole>('coordinador');
+  // Empty: the Usuario keeps the roles they have.
+  const [editRole, setEditRole] = useState<UserRole | ''>('');
   const [editOngId, setEditOngId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -86,7 +93,7 @@ export const SaasUsers: React.FC = () => {
 
   const handleStartEdit = (user: UserItem) => {
     setIsEditingId(user.id);
-    setEditRole(user.rol);
+    setEditRole('');
     setEditOngId(user.ong_id || (ongs.length > 0 ? ongs[0].id : ''));
   };
 
@@ -94,15 +101,17 @@ export const SaasUsers: React.FC = () => {
     setIsEditingId(null);
   };
 
-  const handleSaveUserChanges = async (userId: string) => {
+  const handleSaveUserChanges = async (user: UserItem) => {
     setError(null);
     setSuccess(null);
     setSubmitting(true);
     try {
-      await api.updateUserProfile(userId, {
-        rol: editRole,
-        ong_id: editOngId,
-      });
+      await rolesUsuarioApi.fijarAcceso(
+        user.id,
+        editRole ? [editRole] : user.roles,
+        editOngId || undefined,
+        profile ?? { roles: [] },
+      );
       setSuccess('Usuario actualizado correctamente.');
       setIsEditingId(null);
       await loadData();
@@ -115,7 +124,7 @@ export const SaasUsers: React.FC = () => {
   };
 
   const handleDeleteUser = async (user: UserItem) => {
-    if (user.rol === 'super_admin') {
+    if (esSuperAdmin(user)) {
       setError('No puedes eliminar al Super Administrador principal.');
       return;
     }
@@ -430,12 +439,11 @@ export const SaasUsers: React.FC = () => {
                 filteredUsers.map((user) => {
                   const isEditing = isEditingId === user.id;
                   const matchedOng = ongs.find((o) => o.id === user.ong_id);
-                  const displayOng =
-                    user.rol === 'super_admin'
-                      ? 'No aplica (Super Admin SaaS)'
-                      : user.ongs?.nombre ||
-                        matchedOng?.nombre ||
-                        (user.ong_id ? `ONG (${user.ong_id.slice(0, 8)}...)` : 'Sin ONG asignada');
+                  const displayOng = esSuperAdmin(user)
+                    ? 'No aplica (Super Admin SaaS)'
+                    : user.ongs?.nombre ||
+                      matchedOng?.nombre ||
+                      (user.ong_id ? `ONG (${user.ong_id.slice(0, 8)}...)` : 'Sin ONG asignada');
                   return (
                     <tr key={user.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       {/* Name / Email */}
@@ -450,7 +458,7 @@ export const SaasUsers: React.FC = () => {
 
                       {/* ONG Assignment */}
                       <td style={{ padding: '1rem 1.5rem' }}>
-                        {isEditing && user.rol !== 'super_admin' ? (
+                        {isEditing && !esSuperAdmin(user) ? (
                           <select
                             value={editOngId}
                             onChange={(e) => setEditOngId(e.target.value)}
@@ -477,7 +485,7 @@ export const SaasUsers: React.FC = () => {
                         {isEditing ? (
                           <select
                             value={editRole}
-                            onChange={(e) => setEditRole(e.target.value as UserRole)}
+                            onChange={(e) => setEditRole(e.target.value as UserRole | '')}
                             style={{
                               padding: '0.4rem',
                               borderRadius: '6px',
@@ -485,6 +493,7 @@ export const SaasUsers: React.FC = () => {
                               fontSize: '0.8rem',
                             }}
                           >
+                            <option value="">Conservar: {nombreDeRoles(user.roles)}</option>
                             <option value="coordinador">Coordinador de Campo</option>
                             <option value="auxiliar_campo">Auxiliar de Campo</option>
                             <option value="auditor">Auditor de Finanzas</option>
@@ -499,13 +508,13 @@ export const SaasUsers: React.FC = () => {
                               fontSize: '0.7rem',
                               fontWeight: 700,
                               textTransform: 'uppercase',
-                              color: user.rol === 'super_admin' ? '#0d9488' : '#475569',
-                              backgroundColor: user.rol === 'super_admin' ? '#f0fdfa' : '#f1f5f9',
+                              color: esSuperAdmin(user) ? '#0d9488' : '#475569',
+                              backgroundColor: esSuperAdmin(user) ? '#f0fdfa' : '#f1f5f9',
                               padding: '0.15rem 0.5rem',
                               borderRadius: '4px',
                             }}
                           >
-                            {user.rol.replace('_', ' ')}
+                            {nombreDeRoles(user.roles)}
                           </span>
                         )}
                       </td>
@@ -551,7 +560,7 @@ export const SaasUsers: React.FC = () => {
                                 <X size={12} /> Cancelar
                               </button>
                               <button
-                                onClick={() => handleSaveUserChanges(user.id)}
+                                onClick={() => handleSaveUserChanges(user)}
                                 disabled={submitting}
                                 style={{
                                   backgroundColor: '#0d9488',
@@ -608,7 +617,7 @@ export const SaasUsers: React.FC = () => {
                                 {user.aprobado ? 'Suspender' : 'Aprobar'}
                               </button>
 
-                              {user.rol !== 'super_admin' && (
+                              {!esSuperAdmin(user) && (
                                 <button
                                   onClick={() => handleDeleteUser(user)}
                                   disabled={submitting}

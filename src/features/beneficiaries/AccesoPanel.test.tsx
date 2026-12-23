@@ -32,8 +32,7 @@ const persona = (overrides: Partial<Beneficiary> = {}): Beneficiary => ({
 const perfil = (p: Partial<UserWithOng> & Pick<UserWithOng, 'id'>): UserWithOng => ({
   email: `${p.id}@iglesia.org`,
   nombre_completo: p.id,
-  rol: 'tesorero',
-  roles: [p.rol ?? 'tesorero'],
+  roles: ['tesorero'],
   aprobado: true,
   ong_id: IGLESIA,
   created_at: '2026-01-01T00:00:00.000Z',
@@ -82,7 +81,12 @@ describe('AccesoPanel: access of a Persona to the system', () => {
     guardarPerfiles([
       perfil({ id: 'u-zoe', nombre_completo: 'Zoe Ruiz' }),
       perfil({ id: 'u-ana', nombre_completo: 'Ana Díaz', email: 'ana@iglesia.org' }),
-      perfil({ id: 'u-luis', nombre_completo: 'Luis Mora', rol: 'pastor', persona_id: 'p-beto' }),
+      perfil({
+        id: 'u-luis',
+        nombre_completo: 'Luis Mora',
+        roles: ['pastor'],
+        persona_id: 'p-beto',
+      }),
     ]);
   });
 

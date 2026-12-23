@@ -34,7 +34,7 @@ describe('authenticatedTenant: the Roles de sistema of the authenticated Usuario
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
     mocks.getUser.mockResolvedValue({ data: { user: { id: USER_ID } }, error: null });
     mocks.profile.mockResolvedValue({
-      data: { ong_id: ONG_ID, rol: 'secretario', aprobado: true },
+      data: { ong_id: ONG_ID, aprobado: true },
       error: null,
     });
   });
@@ -54,12 +54,15 @@ describe('authenticatedTenant: the Roles de sistema of the authenticated Usuario
     });
   });
 
-  it('keeps the Usuario in with their single role when the role table cannot be read', async () => {
-    mocks.roles.mockResolvedValue({ data: null, error: { message: 'relation does not exist' } });
+  it.each([
+    ['cannot be read', { data: null, error: { message: 'timeout' } }, 503],
+    ['has none of theirs', { data: [], error: null }, 403],
+  ])('keeps the Usuario out when the role table %s', async (_case, roles, status) => {
+    mocks.roles.mockResolvedValue(roles);
 
     const auth = await authenticatedTenant(request(), new Set(['secretario']));
 
-    expect(auth).toMatchObject({ userId: USER_ID, ongId: ONG_ID, roles: ['secretario'] });
+    expect('response' in auth && auth.response.status).toBe(status);
   });
 
   it("authorizes the operation when any of the Usuario's roles allows it", async () => {
@@ -86,7 +89,7 @@ describe('authenticatedTenant: the Roles de sistema of the authenticated Usuario
 
   it('lets a pending Usuario in when any of their roles is an administrator role', async () => {
     mocks.profile.mockResolvedValue({
-      data: { ong_id: ONG_ID, rol: 'secretario', aprobado: false },
+      data: { ong_id: ONG_ID, aprobado: false },
       error: null,
     });
     mocks.roles.mockResolvedValue({
@@ -101,7 +104,7 @@ describe('authenticatedTenant: the Roles de sistema of the authenticated Usuario
 
   it('still denies a pending Usuario without an administrator role', async () => {
     mocks.profile.mockResolvedValue({
-      data: { ong_id: ONG_ID, rol: 'secretario', aprobado: false },
+      data: { ong_id: ONG_ID, aprobado: false },
       error: null,
     });
     mocks.roles.mockResolvedValue({ data: [{ rol: 'secretario' }], error: null });
