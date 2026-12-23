@@ -1,141 +1,116 @@
-import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { atender, exigirRol, Rechazo, responder, type Sesion } from '../_shared/sesion.ts';
+import { generateGoogleAccessToken } from './google.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, traceparent, tracestate, baggage, x-supabase-api-version',
+/**
+ * Uploads a file of the organization to the bucket, in two requests:
+ *
+ * 1. `{ fileName, contentType }` answers the path of the new file and where to
+ *    send it: this same function, with the session of the caller.
+ * 2. `?objeto=<path>` with the file as the body stores it.
+ *
+ * The credential of the bucket stays here. Both requests ask for the session
+ * and the role, the path belongs to the organization of the caller, and a file
+ * that exists is never replaced.
+ */
+
+/** The roles of the screens that upload: Personas, Gastos and the organization's profile. */
+const ROLES = [
+  'super_admin',
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'secretario',
+  'lider_ministerio',
+  'director',
+  'coordinador',
+  'auxiliar_campo',
+];
+
+const MAX_BYTES = 15 * 1024 * 1024;
+
+const EXTENSIONES: Record<string, string> = {
+  'image/webp': 'webp',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
 };
 
-// Genera un token JWT firmado mediante RS256 para Google OAuth 2.0
-async function generateGoogleAccessToken(serviceAccountJson: string): Promise<string> {
-  const credentials = JSON.parse(serviceAccountJson);
-
-  const header = {
-    alg: 'RS256',
-    typ: 'JWT',
-  };
-
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    iss: credentials.client_email,
-    scope: 'https://www.googleapis.com/auth/devstorage.read_write',
-    aud: 'https://oauth2.googleapis.com/token',
-    exp: now + 3600,
-    iat: now,
-  };
-
-  const encodeBase64Url = (obj: Record<string, unknown> | string | number) =>
-    btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-  const encodedHeader = encodeBase64Url(header);
-  const encodedPayload = encodeBase64Url(payload);
-  const signatureInput = `${encodedHeader}.${encodedPayload}`;
-
-  // Importar clave privada
-  const pemHeader = '-----BEGIN PRIVATE KEY-----';
-  const pemFooter = '-----END PRIVATE KEY-----';
-  const pemContents = credentials.private_key
-    .replace(pemHeader, '')
-    .replace(pemFooter, '')
-    .replace(/\s/g, '');
-  const binaryDer = Uint8Array.from(atob(pemContents), (c) => c.charCodeAt(0));
-
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    binaryDer,
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      hash: 'SHA-256',
-    },
-    false,
-    ['sign'],
-  );
-
-  const signatureBuffer = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    key,
-    new TextEncoder().encode(signatureInput),
-  );
-
-  const signature = btoa(String.fromCharCode(...new Uint8Array(signatureBuffer)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-
-  const jwt = `${signatureInput}.${signature}`;
-
-  // Intercambiar JWT por Access Token
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${jwt}`,
-  });
-
-  const data = await res.json();
-  if (!data.access_token) {
-    throw new Error('No se pudo obtener el token de Google: ' + JSON.stringify(data));
-  }
-  return data.access_token;
+/** What the file really is, from its first bytes. */
+function tipoReal(bytes: Uint8Array): string | undefined {
+  const inicio = String.fromCharCode(...bytes.subarray(0, 12));
+  if (inicio.startsWith('RIFF') && inicio.endsWith('WEBP')) return 'image/webp';
+  if (inicio.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (inicio.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (inicio.startsWith('%PDF-')) return 'application/pdf';
+  return undefined;
 }
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+const carpeta = ({ perfil }: Sesion) => `uploads/${perfil.ong_id ?? 'plataforma'}/`;
+const NOMBRE_DE_OBJETO = /^\d+_[0-9a-f-]{36}_[a-zA-Z0-9_-]{1,80}\.(webp|jpg|png|pdf)$/;
+
+function configuracion() {
+  const cuenta = Deno.env.get('GCS_SERVICE_ACCOUNT_JSON');
+  const bucket = Deno.env.get('GCS_BUCKET_NAME');
+  if (!cuenta || !bucket) throw new Error('Missing GCS configuration');
+  return { cuenta, bucket };
+}
+
+async function preparar(req: Request, sesion: Sesion): Promise<Response> {
+  const { fileName, contentType } = await req.json();
+  if (typeof fileName !== 'string' || !fileName || typeof contentType !== 'string') {
+    throw new Rechazo(400, 'Faltan el nombre o el tipo del archivo.');
   }
+  const extension = EXTENSIONES[contentType];
+  if (!extension) throw new Rechazo(400, 'Solo se admiten imágenes JPG, PNG o WebP y PDF.');
 
-  try {
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      throw new Error('Falta el token de autorización');
-    }
+  const nombre =
+    fileName
+      .replace(/\.[^.]*$/, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 80) || 'archivo';
+  const objectPath = `${carpeta(sesion)}${Date.now()}_${crypto.randomUUID()}_${nombre}.${extension}`;
+  return responder(200, {
+    uploadUrl: `${Deno.env.get('SUPABASE_URL')}/functions/v1/gcs-signed-url?objeto=${encodeURIComponent(objectPath)}`,
+    // The caller's own session, under the name the app sends it back with.
+    gcpAccessToken: sesion.token,
+    objectPath,
+    bucket: configuracion().bucket,
+  });
+}
 
-    const { fileName, contentType } = await req.json();
-    if (!fileName || !contentType) {
-      throw new Error('Faltan parámetros: fileName y contentType son obligatorios');
-    }
-
-    const gcsServiceAccountJson = Deno.env.get('GCS_SERVICE_ACCOUNT_JSON');
-    const bucketName = Deno.env.get('GCS_BUCKET_NAME');
-
-    if (!gcsServiceAccountJson || !bucketName) {
-      throw new Error('Faltan variables de entorno GCS en el servidor');
-    }
-
-    // Obtener token de acceso de Google
-    const accessToken = await generateGoogleAccessToken(gcsServiceAccountJson);
-
-    // El objeto a subir
-    // Prependemos un UUID en cliente o limpiamos el nombre para que sea único
-    const objectName = `uploads/${Date.now()}_${fileName.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-
-    // Construimos la Signed URL con el API REST de Google Storage (v1)
-    // Para uploads directos (PUT), el enfoque más robusto desde cliente usando un token corto
-    // No podemos usar firmar con crypto directo fácilmente en Edge Functions sin librerías externas completas,
-    // pero podemos retornar el token y la URL al cliente, O, usar la API de Resumable Upload.
-
-    // Generar URL firmada V4 en Deno es complejo por la firma SHA256 manual,
-    // pero Google permite hacer peticiones con el Access Token directamente.
-    // Retornaremos una URL a la que el cliente le hará PUT adjuntando el Bearer Token temporal.
-    // Esto es seguro porque el token tiene scope estricto y expira en 1 hora.
-
-    const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${bucketName}/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
-
-    return new Response(
-      JSON.stringify({
-        uploadUrl,
-        gcpAccessToken: accessToken,
-        objectPath: objectName,
-        bucket: bucketName,
-      }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    );
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    console.error('GCS Edge Function Error Interno:', error);
-    return new Response(JSON.stringify({ error: msg }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
-    });
+async function guardar(req: Request, sesion: Sesion, objeto: string): Promise<Response> {
+  const prefijo = carpeta(sesion);
+  if (!objeto.startsWith(prefijo) || !NOMBRE_DE_OBJETO.test(objeto.slice(prefijo.length))) {
+    throw new Rechazo(403, 'Ese archivo no es de tu organización.');
   }
-});
+  const demasiado = new Rechazo(413, 'El archivo supera los 15 MB.');
+  if (Number(req.headers.get('Content-Length')) > MAX_BYTES) throw demasiado;
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length > MAX_BYTES) throw demasiado;
+  // Some browsers send a PNG where the app asks for WebP: the real type is the one stored.
+  const tipo = tipoReal(bytes);
+  if (!tipo) throw new Rechazo(400, 'Solo se admiten imágenes JPG, PNG o WebP y PDF.');
+
+  const { cuenta, bucket } = configuracion();
+  const googleToken = await generateGoogleAccessToken(cuenta);
+  const subida = await fetch(
+    `https://storage.googleapis.com/upload/storage/v1/b/${bucket}/o?uploadType=media&ifGenerationMatch=0&name=${encodeURIComponent(objeto)}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${googleToken}`, 'Content-Type': tipo },
+      body: bytes,
+    },
+  );
+  if (!subida.ok) throw new Error(`GCS ${subida.status}: ${await subida.text()}`);
+  return responder(200, { objectPath: objeto });
+}
+
+serve(
+  atender('gcs-signed-url', async (req) => {
+    const sesion = await exigirRol(req, ROLES);
+    const objeto = new URL(req.url).searchParams.get('objeto');
+    return objeto === null ? preparar(req, sesion) : guardar(req, sesion, objeto);
+  }),
+);

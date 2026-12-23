@@ -167,6 +167,7 @@ export const CreateOngWizardForm: React.FC<{
       }
     } catch (err) {
       console.warn('Error al subir logo:', err);
+      setError('No se pudo subir el logo. Puedes continuar y agregarlo luego en tu organización.');
     } finally {
       setUploadingLogo(false);
     }
