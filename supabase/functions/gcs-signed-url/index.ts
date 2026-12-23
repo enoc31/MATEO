@@ -37,6 +37,8 @@ const ROLES = [
 ];
 
 const MB = 1024 * 1024;
+/** The largest file of each way in, in MB. */
+const LIMITE_MB = { organizacion: 15, publico: 5 };
 
 const EXTENSIONES: Record<string, string> = {
   'image/webp': 'webp',
@@ -61,11 +63,11 @@ interface Destino {
 }
 
 async function elegirDestino(req: Request): Promise<Destino> {
-  const publico = { carpeta: 'uploads/publico/', maxMb: 5 };
+  const publico = { carpeta: 'uploads/publico/', maxMb: LIMITE_MB.publico };
   if (esClavePublica(leerToken(req))) return publico;
   try {
     const { perfil } = await exigirRol(req, ROLES);
-    return { carpeta: `uploads/${perfil.ong_id ?? 'plataforma'}/`, maxMb: 15 };
+    return { carpeta: `uploads/${perfil.ong_id ?? 'plataforma'}/`, maxMb: LIMITE_MB.organizacion };
   } catch (error: unknown) {
     // A valid session without an upload role: someone filling in a public form.
     if (error instanceof Rechazo && error.status === 403) return publico;
