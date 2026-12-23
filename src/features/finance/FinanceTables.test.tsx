@@ -1,9 +1,43 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { FinanceIncomesTable } from './FinanceIncomesTable';
 import { VerificationQueueTab } from './VerificationQueueTab';
 import type { Donation } from '../../services/api';
 import type { ReporteAporte } from '../../services/financeApi';
+
+const reporte: ReporteAporte = {
+  id: 'rep-1',
+  codigo_confirmacion: 'APO-VSKL8Y',
+  ong_id: 'ong-1',
+  cuenta_receptora_id: null,
+  miembro_id: 'ben-1',
+  miembro_nombre: 'Diego Martínez',
+  miembro_cedula: 'V-12345678',
+  es_anonimo: false,
+  nombre_aportante: 'Diego M.',
+  telefono_aportante: null,
+  cedula_aportante: null,
+  categoria_aporte: 'ofrenda',
+  moneda: 'USD',
+  monto_original: 15000,
+  tasa_bcv: 918.7662,
+  monto_usd: 15000,
+  monto_ves: null,
+  medio_pago: 'transferencia',
+  referencia: '124569',
+  sin_referencia_mismo_banco: false,
+  banco_emisor: 'Banco Bicentenario',
+  telefono_emisor: null,
+  fecha_pago: '2026-11-21',
+  actividad_o_responsable: null,
+  comprobante_url: null,
+  estado: 'pendiente',
+  motivo_rechazo: null,
+  verificado_por: null,
+  verificado_at: null,
+  donacion_id: null,
+  created_at: '2026-11-21T00:00:00Z',
+};
 
 const sampleDonations: Donation[] = [
   {
@@ -100,45 +134,9 @@ describe('Finance Figma Data Tables', () => {
   });
 
   it('renders VerificationQueueTab with a Ver comprobante link on every pending report and opens viewer modal', () => {
-    const sampleReportes: ReporteAporte[] = [
-      {
-        id: 'rep-1',
-        codigo_confirmacion: 'APO-VSKL8Y',
-        ong_id: 'ong-1',
-        cuenta_receptora_id: null,
-        miembro_id: 'ben-1',
-        miembro_nombre: 'Diego Martínez',
-        miembro_cedula: 'V-12345678',
-        es_anonimo: false,
-        nombre_aportante: 'Diego M.',
-        telefono_aportante: null,
-        cedula_aportante: null,
-        categoria_aporte: 'ofrenda',
-        moneda: 'USD',
-        monto_original: 15000,
-        tasa_bcv: 918.7662,
-        monto_usd: 15000,
-        monto_ves: null,
-        medio_pago: 'transferencia',
-        referencia: '124569',
-        sin_referencia_mismo_banco: false,
-        banco_emisor: 'Banco Bicentenario',
-        telefono_emisor: null,
-        fecha_pago: '2026-11-21',
-        actividad_o_responsable: null,
-        comprobante_url: null,
-        estado: 'pendiente',
-        motivo_rechazo: null,
-        verificado_por: null,
-        verificado_at: null,
-        donacion_id: null,
-        created_at: '2026-11-21T00:00:00Z',
-      },
-    ];
-
     render(
       <VerificationQueueTab
-        reportes={sampleReportes}
+        reportes={[reporte]}
         donations={[]}
         bankTxs={[]}
         canManage={true}
@@ -155,5 +153,51 @@ describe('Finance Figma Data Tables', () => {
     fireEvent.click(receiptBtn);
     expect(screen.getByRole('dialog', { name: /Visor de comprobante/i })).toBeInTheDocument();
     expect(screen.getByAltText(/Comprobante APO-VSKL8Y/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['another name', 'Diego M.', true],
+    ['the same name in another way', '  DIEGO   martinez ', false],
+  ])('approves with the Persona and %s in sight', (_caso, nombre, avisa) => {
+    render(
+      <VerificationQueueTab
+        reportes={[{ ...reporte, nombre_aportante: nombre, cedula_aportante: 'V-12345678' }]}
+        donations={[]}
+        bankTxs={[]}
+        canManage={true}
+        onRefresh={vi.fn()}
+        onFeedback={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }));
+    const dialogo = within(screen.getByRole('dialog', { name: /Aprobar Aporte/i }));
+    expect(dialogo.getByText(/Persona relacionada/)).toHaveTextContent('Diego Martínez');
+    expect(dialogo.getByText(/Escrito en el reporte/)).toHaveTextContent(
+      nombre.trim().split(' ')[0],
+    );
+    expect(dialogo.queryAllByText(/Los nombres no coinciden/)).toHaveLength(avisa ? 1 : 0);
+  });
+
+  it('shows the cédula of a report without a Persona', () => {
+    render(
+      <VerificationQueueTab
+        reportes={[
+          {
+            ...reporte,
+            miembro_id: null,
+            miembro_nombre: null,
+            miembro_cedula: null,
+            cedula_aportante: 'V-99999999',
+          },
+        ]}
+        donations={[]}
+        bankTxs={[]}
+        canManage={false}
+        onRefresh={vi.fn()}
+        onFeedback={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Diego M\. · C\.I\. V-99999999/)).toBeInTheDocument();
+    expect(screen.getByText('Cédula sin Persona relacionada')).toBeInTheDocument();
   });
 });
