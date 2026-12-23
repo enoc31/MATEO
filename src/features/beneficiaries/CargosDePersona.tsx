@@ -21,10 +21,10 @@ export const CargosDePersona: React.FC<{
   }
   const suyos = cargos.porPersona.get(personaId) ?? [];
   if (suyos.length === 0) {
-    // A Usuario who reads the Cargos de liderazgo only cannot tell that she has none.
+    // A Usuario who reads only their Alcance cannot tell that she has none elsewhere.
     return (
       <span className="cargos-persona-nota">
-        {cargos.soloLiderazgo ? 'Sin Cargos de liderazgo' : 'Sin Cargos'}
+        {cargos.soloAlcance ? 'Sin Cargos en tu Alcance' : 'Sin Cargos'}
       </span>
     );
   }

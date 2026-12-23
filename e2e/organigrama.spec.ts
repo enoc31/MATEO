@@ -352,6 +352,34 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
     });
   });
 
+  test('un Líder entra con su Unidad arriba al centro y ve marcado lo que está fuera de su Alcance', async ({
+    page,
+  }) => {
+    // The same demo session, as a Líder linked to Andrés Rojas, who leads Jóvenes.
+    await page.evaluate(() => {
+      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') ?? '{}');
+      Object.assign(profiles['user-admin_iglesia'], {
+        rol: 'lider_ministerio',
+        roles: ['lider_ministerio'],
+        persona_id: 'demo-persona-3',
+      });
+      localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
+    });
+    await page.goto('/app/estructura');
+
+    const jovenes = box(page, 'Ministerio de Jóvenes');
+    await expect(jovenes).toContainText('4 Personas');
+    await expect(async () => {
+      const canvas = await page.locator('.org-canvas').boundingBox();
+      const b = await jovenes.boundingBox();
+      if (!canvas || !b) throw new Error('The chart is not on screen');
+      expect(Math.abs(b.x + b.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(4);
+      expect(b.y - canvas.y).toBeGreaterThan(0);
+      expect(b.y - canvas.y).toBeLessThan(120);
+    }).toPass();
+    await expect(page.locator('.org-box.is-fuera', { hasText: 'Damas' })).toHaveCount(1);
+  });
+
   test('bajo 900 px se ve el mismo organigrama, sin navegador ni minimapa', async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 900 });
     await page.goto('/app/estructura');

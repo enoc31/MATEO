@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { crearAlcance } from '../../services/alcance';
 import { crearCargos, type Asignacion } from '../../services/cargos';
+import { crearOrganizacion } from '../../services/organizacion';
 import { avisoDeLiderazgo, iniciales, loTienen, resumenCargos, textoPersonas } from './cargosTexto';
 
 const lider = (id: string, personaId: string): Asignacion => ({
@@ -11,7 +13,12 @@ const lider = (id: string, personaId: string): Asignacion => ({
   hasta: null,
 });
 
-const cargosDePrueba = (leeTodas: boolean, activas: Asignacion[]) =>
+const ORG = crearOrganizacion(
+  [{ id: 'u-jov', nombre: 'Jóvenes', tipoId: null, parentId: null, archivada: false }],
+  [],
+);
+
+const cargosDePrueba = (enAlcance: boolean, activas: Asignacion[]) =>
   crearCargos({
     catalogo: [{ id: 'c-lider', nombre: 'Líder', liderazgo: true, orden: 1, activo: true }],
     activas,
@@ -20,7 +27,7 @@ const cargosDePrueba = (leeTodas: boolean, activas: Asignacion[]) =>
       { id: 'p-2', nombre: 'Luis Gómez', condicion: 'congregante', fotoUrl: null },
       { id: 'p-3', nombre: 'Eva Ríos', condicion: 'miembro_formal', fotoUrl: null },
     ],
-    leeTodas,
+    alcance: crearAlcance(ORG, { roles: [enAlcance ? 'secretario' : 'pastor'], lideradas: [] }),
   });
 
 describe('What the Organigrama says of the Cargos', () => {
@@ -30,14 +37,14 @@ describe('What the Organigrama says of the Cargos', () => {
     expect(textoPersonas(4)).toBe('4 Personas');
   });
 
-  it('tells a screen reader every leader, and the Personas when the Usuario sees them', () => {
+  it('tells a screen reader every leader, and the Personas or that they are outside the Alcance', () => {
     const tres = [lider('a-1', 'p-1'), lider('a-2', 'p-2'), lider('a-3', 'p-3')];
 
     expect(resumenCargos(cargosDePrueba(true, tres), 'u-jov')).toBe(
       'Líderes: Ana Pérez, Eva Ríos, Luis Gómez. 3 Personas.',
     );
     expect(resumenCargos(cargosDePrueba(false, [lider('a-1', 'p-1')]), 'u-jov')).toBe(
-      'Líder: Ana Pérez.',
+      'Líder: Ana Pérez. Fuera de tu Alcance.',
     );
     expect(resumenCargos(cargosDePrueba(true, []), 'u-jov')).toBe('Sin líder. Sin Personas.');
   });
@@ -51,13 +58,14 @@ describe('What the Organigrama says of the Cargos', () => {
     expect(loTienen(3)).toBe('Lo tienen 3 Personas');
   });
 
-  it('warns of a change of leadership only when someone has the Cargo', () => {
-    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 0)).toBeNull();
-    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 2)).toBe(
-      'Hoy lo tienen 2 Personas. Si «Maestro» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para los Usuarios que solo ven los Cargos de liderazgo.',
+  it('always warns that marking a Cargo gives access to data; taking it away, when someone has it', () => {
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 0)).toMatch(/acceso a datos/);
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 2)).toMatch(
+      /^Hoy lo tienen 2 Personas\. .*acceso a datos/,
     );
+    expect(avisoDeLiderazgo({ nombre: 'Líder', liderazgo: true }, 0)).toBeNull();
     expect(avisoDeLiderazgo({ nombre: 'Líder', liderazgo: true }, 1)).toMatch(
-      /^Hoy lo tiene 1 Persona\. Si «Líder» deja de ser de liderazgo/,
+      /^Hoy lo tiene 1 Persona\. .*perderán el acceso/,
     );
   });
 });

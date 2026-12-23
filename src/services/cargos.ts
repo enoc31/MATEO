@@ -1,11 +1,12 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import {
-  GLOBAL_ROLES,
-  ORG_EDIT_ROLES,
-  hasAnyRole,
-  type RoleHolder,
-} from '../utils/rolePermissions';
+  cargarAlcance,
+  crearAlcance,
+  daCargos,
+  type Alcance,
+  type UsuarioDeIglesia,
+} from './alcance';
 import { nombreDeAutor, nombresDeAutores } from './autores';
 import {
   conCargosTerminados,
@@ -113,16 +114,18 @@ export interface VisitanteConCargo {
 /** What one Usuario knows of an Iglesia's Cargos. */
 export interface DatosDeCargos {
   catalogo: readonly Cargo[];
-  /** The active Cargos this Usuario may read: all, or only those of leadership. */
+  /** The active Cargos this Usuario may read: those in their Alcance, and who leads every Unidad. */
   activas: readonly Asignacion[];
   personas: readonly PersonaCargo[];
-  /** Whether this Usuario reads every Cargo, and not only those of leadership. */
-  leeTodas: boolean;
+  /** The Unidades this Usuario reads and where they give Cargos (#102). */
+  alcance: Alcance;
 }
 
 /** The queries over an Iglesia's Cargos. */
 export interface CargosDeIglesia {
   readonly datos: DatosDeCargos;
+  /** The Unidades this Usuario reads and where they give Cargos (#102). */
+  readonly alcance: Alcance;
   /** The catalog, in its order. */
   readonly catalogo: readonly Cargo[];
   cargo(id: string): Cargo | undefined;
@@ -145,18 +148,22 @@ export interface CargosDeIglesia {
   /**
    * The Personas this Usuario sees (#99), by name. The Roles globales see
    * every Persona of the Iglesia, with a Cargo or without one, Inactivas too;
-   * the others, until the Alcance (#102), those with a Cargo de liderazgo.
+   * the others, those with an active Cargo in their Alcance (#102).
    */
   personasVisibles(): PersonaCargo[];
   /** The Persona's active Cargos this Usuario may read, in the catalog's order. */
   cargosDePersona(personaId: string): Asignacion[];
+  /** Whether this Usuario may end that Cargo, or replace it with another one (#102). */
+  puedeTerminar(asignacion: Asignacion): boolean;
 }
 
 /** Who gives or ends a Cargo, as the screen knows them. */
-export type ActorCargos = RoleHolder & { nombre: string };
+export type ActorCargos = UsuarioDeIglesia & { nombre: string };
 
-export const SIN_PERMISO_CARGOS =
-  'Solo el Administrador o el Secretario asignan y terminan Cargos.';
+export const SIN_PERMISO_CARGOS = 'Tu Rol de sistema no permite asignar ni terminar Cargos.';
+export const FUERA_DE_ALCANCE = 'Esa Unidad está fuera de tu Alcance.';
+export const LIDERAZGO_RESERVADO =
+  'Solo Administración asigna, reemplaza o termina Cargos de liderazgo.';
 export const CARGO_YA_TERMINADO = 'Ese Cargo ya terminó o no es de tu Iglesia.';
 const PERSONA_NO_ENCONTRADA = 'No encontramos a esa Persona en tu Iglesia.';
 const PERSONA_INACTIVA = 'Una Persona Inactiva no recibe Cargos nuevos.';
@@ -165,16 +172,6 @@ const PERSONA_INACTIVA = 'Una Persona Inactiva no recibe Cargos nuevos.';
 export const BUSQUEDA_MINIMA = 2;
 /** The most Personas the search gives back, as in the database. */
 export const BUSQUEDA_MAXIMA = 20;
-
-/** The Administrador and the Secretario give and end Cargos, until the Alcance (#102). */
-export function puedeAsignarCargos(actor: RoleHolder | null | undefined): boolean {
-  return hasAnyRole(actor, ORG_EDIT_ROLES);
-}
-
-/** The Roles globales read every Cargo; the others, only those of leadership (#102 widens it). */
-export function leeTodasLasAsignaciones(lector: RoleHolder | null | undefined): boolean {
-  return hasAnyRole(lector, GLOBAL_ROLES);
-}
 
 /** Builds the queries over what a Usuario knows of an Iglesia's Cargos. */
 export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
@@ -195,12 +192,16 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     porPersona.set(a.personaId, [...(porPersona.get(a.personaId) ?? []), a]);
   }
   for (const suyas of porPersona.values()) suyas.sort((a, b) => orden(a) - orden(b));
+  const { alcance } = datos;
   const visibles = datos.personas
-    .filter((p) => datos.leeTodas || porPersona.has(p.id))
+    .filter(
+      (p) => alcance.esGlobal || porPersona.get(p.id)?.some((a) => alcance.alcance.has(a.unidadId)),
+    )
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
   return {
     datos,
+    alcance,
     catalogo,
     cargo: (id) => cargoPorId.get(id),
     persona: (id) => personaPorId.get(id),
@@ -209,17 +210,27 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
     lideres: (unidadId) =>
       integrantes(unidadId).filter((a) => cargoPorId.get(a.cargoId)?.liderazgo),
     integrantes,
-    personasConCargo: (unidadId) => (datos.leeTodas ? integrantes(unidadId).length : null),
+    personasConCargo: (unidadId) =>
+      alcance.alcance.has(unidadId) ? integrantes(unidadId).length : null,
     cargoActivo: (personaId, unidadId) =>
       datos.activas.find((a) => a.personaId === personaId && a.unidadId === unidadId),
     personasVisibles: () => [...visibles],
     cargosDePersona: (personaId) => [...(porPersona.get(personaId) ?? [])],
+    puedeTerminar: (a) =>
+      alcance.puedeAsignarEn(a.unidadId) &&
+      alcance.puedeAsignarCargo({ liderazgo: cargoPorId.get(a.cargoId)?.liderazgo ?? true }),
   };
 }
 
 /** The Cargos that can be given now, in their order. */
 export function cargosActivos(cargos: CargosDeIglesia): Cargo[] {
   return cargos.catalogo.filter((c) => c.activo);
+}
+
+/** The same Cargos once the Organigrama changed: the Alcance follows it. */
+export function conOrganigrama(cargos: CargosDeIglesia, org: Organizacion): CargosDeIglesia {
+  const { datos } = cargos;
+  return crearCargos({ ...datos, alcance: crearAlcance(org, cargos.alcance.datos) });
 }
 
 /** Why the Cargo cannot be given, or null when it can. The rules of the database. */
@@ -229,10 +240,16 @@ export function validarAsignacion(
   nueva: NuevaAsignacion,
 ): string | null {
   if (nueva.persona.condicion === 'inactivo') return PERSONA_INACTIVA;
-  return validarUnidadYCargo(org, cargos, nueva.unidadId, nueva.cargoId);
+  const rechazo = validarUnidadYCargo(org, cargos, nueva.unidadId, nueva.cargoId);
+  if (rechazo) return rechazo;
+  const actual = cargos.cargoActivo(nueva.persona.id, nueva.unidadId);
+  return actual && !cargos.puedeTerminar(actual) ? LIDERAZGO_RESERVADO : null;
 }
 
-/** Where and which Cargo: a Unidad of the Iglesia, not archived, and an active Cargo. */
+/**
+ * Where and which Cargo: a Unidad of the Iglesia, in the Alcance and not
+ * archived, and an active Cargo that this Usuario may give.
+ */
 function validarUnidadYCargo(
   org: Organizacion,
   cargos: CargosDeIglesia,
@@ -242,8 +259,11 @@ function validarUnidadYCargo(
   const unidad = org.unidad(unidadId);
   if (!unidad) return UNIDAD_NO_ENCONTRADA;
   if (unidad.archivada) return 'Una Unidad archivada no admite Cargos nuevos.';
-  if (!cargos.cargo(cargoId)?.activo) return 'Elige un Cargo activo del catálogo.';
-  return null;
+  const { alcance } = cargos;
+  if (!alcance.puedeAsignarEn(unidadId)) return FUERA_DE_ALCANCE;
+  const cargo = cargos.cargo(cargoId);
+  if (!cargo?.activo) return 'Elige un Cargo activo del catálogo.';
+  return alcance.puedeAsignarCargo(cargo) ? null : LIDERAZGO_RESERVADO;
 }
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -321,15 +341,16 @@ export function sinCargosEnUnidad(cargos: CargosDeIglesia, unidadId: string): Ca
   return crearCargos({ ...datos, activas: datos.activas.filter((a) => a.unidadId !== unidadId) });
 }
 
-/** The assignments a Usuario may read: all, or only those of leadership. */
+/** The assignments a Usuario may read: those in their Alcance, and who leads every Unidad today. */
 function legibles<A extends Asignacion>(
   asignaciones: readonly A[],
   catalogo: readonly Cargo[],
-  leeTodas: boolean,
+  { alcance }: Alcance,
 ): A[] {
-  if (leeTodas) return [...asignaciones];
   const liderazgo = new Set(catalogo.filter((c) => c.liderazgo).map((c) => c.id));
-  return asignaciones.filter((a) => liderazgo.has(a.cargoId));
+  return asignaciones.filter(
+    (a) => alcance.has(a.unidadId) || (a.hasta === null && liderazgo.has(a.cargoId)),
+  );
 }
 
 const SIN_TILDE: Record<string, string> = {
@@ -395,13 +416,12 @@ function directorioDemo(iglesiaId: string): PersonaDelDirectorio[] {
   }
 }
 
-function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
+function datosDemo(iglesiaId: string, alcance: Alcance): DatosDeCargos {
   const { catalogo, asignaciones } = leerCargosDemo(iglesiaId);
-  const leeTodas = leeTodasLasAsignaciones(lector);
   const activas = legibles(
     asignaciones.filter((a) => a.hasta === null),
     catalogo,
-    leeTodas,
+    alcance,
   ).map(({ id, personaId, unidadId, cargoId, desde, hasta }) => ({
     id,
     personaId,
@@ -416,14 +436,14 @@ function datosDemo(iglesiaId: string, lector: RoleHolder): DatosDeCargos {
     activas,
     // The Roles globales see the whole directory (#99); the others, who serves.
     personas: directorioDemo(iglesiaId)
-      .filter((p) => leeTodas || conCargo.has(p.id))
+      .filter((p) => alcance.esGlobal || conCargo.has(p.id))
       .map((p) => ({
         id: p.id,
         nombre: nombreCompleto(p),
         condicion: condicionDe(p),
         fotoUrl: p.foto_url ?? null,
       })),
-    leeTodas,
+    alcance,
   };
 }
 
@@ -570,15 +590,18 @@ interface CargoConPersona {
   cargo: CargoDePersona;
 }
 
-/**
- * The active Cargos of the demo, named: all of them, or only those of
- * leadership, as the database lets a Usuario who is not a Rol global (#96).
- */
-async function activosDemo(iglesia: IglesiaRef, leeTodas: boolean): Promise<CargoConPersona[]> {
+/** The active Cargos of the demo, named: all of them, or those the reader may read. */
+async function activosDemo(
+  iglesia: IglesiaRef,
+  lector: UsuarioDeIglesia | null,
+): Promise<CargoConPersona[]> {
   const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
   const org = await organizacionApi.cargar(iglesia);
   const activas = asignaciones.filter((a) => a.hasta === null);
-  return legibles(activas, catalogo, leeTodas).map((a) => ({
+  const leidas = lector
+    ? legibles(activas, catalogo, await cargarAlcance(iglesia, org, lector))
+    : activas;
+  return leidas.map((a) => ({
     personaId: a.personaId,
     cargo: {
       id: a.id,
@@ -641,12 +664,30 @@ function conAsignacion(
   });
 }
 
+/**
+ * The Alcance to give or end a Cargo with. In the demo it is read again, as the
+ * database does: a Líder whose Cargo ended meanwhile no longer gives any.
+ */
+async function alcanceParaDarCargos(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  cargos: CargosDeIglesia,
+  actor: ActorCargos,
+): Promise<Alcance> {
+  if (!daCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
+  return supabaseConfig.isSimulationMode ? cargarAlcance(iglesia, org, actor) : cargos.alcance;
+}
+
 export const cargosApi = {
   /** The catalog and the active Cargos the Usuario may read. RLS decides what each one reads. */
-  async cargar(iglesia: IglesiaRef, lector: RoleHolder): Promise<CargosDeIglesia> {
-    if (supabaseConfig.isSimulationMode) return crearCargos(datosDemo(iglesia.id, lector));
+  async cargar(
+    iglesia: IglesiaRef,
+    org: Organizacion,
+    lector: UsuarioDeIglesia,
+  ): Promise<CargosDeIglesia> {
+    const alcance = await cargarAlcance(iglesia, org, lector);
+    if (supabaseConfig.isSimulationMode) return crearCargos(datosDemo(iglesia.id, alcance));
 
-    const leeTodas = leeTodasLasAsignaciones(lector);
     const [catalogoRes, activasRes, directorioRes] = await Promise.all([
       supabase.from('cargos').select(CARGO_COLUMNAS).eq('ong_id', iglesia.id),
       todasLasFilas<FilaActiva>((desde, hasta) =>
@@ -659,7 +700,7 @@ export const cargosApi = {
           .range(desde, hasta),
       ),
       // The Roles globales see every Persona of the Iglesia, with a Cargo or not (#99).
-      leeTodas
+      alcance.esGlobal
         ? todasLasFilas<FilaPersona>((desde, hasta) =>
             supabase
               .from('beneficiarios')
@@ -695,7 +736,7 @@ export const cargosApi = {
       catalogo: ((catalogoRes.data ?? []) as FilaCargo[]).map(deFilaCargo),
       activas: filas.map(deFilaAsignacion),
       personas: [...personas.values()],
-      leeTodas,
+      alcance,
     });
   },
 
@@ -703,7 +744,7 @@ export const cargosApi = {
   async historial(
     iglesia: IglesiaRef,
     unidadId: string,
-    lector: RoleHolder,
+    alcance: Alcance,
   ): Promise<CargoEnHistorial[]> {
     if (supabaseConfig.isSimulationMode) {
       const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
@@ -711,7 +752,7 @@ export const cargosApi = {
       return legibles(
         asignaciones.filter((a) => a.unidadId === unidadId),
         catalogo,
-        leeTodasLasAsignaciones(lector),
+        alcance,
       )
         .map((a) => ({ ...a, personaNombre: nombres.get(a.personaId) ?? PERSONA_SIN_NOMBRE }))
         .sort(ordenDeHistorial);
@@ -751,8 +792,8 @@ export const cargosApi = {
     nueva: NuevaAsignacion,
     actor: ActorCargos,
   ): Promise<CargosDeIglesia> {
-    if (!puedeAsignarCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
-    const rechazo = validarAsignacion(org, cargos, nueva);
+    const alcance = await alcanceParaDarCargos(iglesia, org, cargos, actor);
+    const rechazo = validarAsignacion(org, crearCargos({ ...cargos.datos, alcance }), nueva);
     if (rechazo) throw new Error(rechazo);
     if (cargos.cargoActivo(nueva.persona.id, nueva.unidadId)?.cargoId === nueva.cargoId) {
       return cargos;
@@ -763,7 +804,7 @@ export const cargosApi = {
       if (!persona) throw new Error(PERSONA_NO_ENCONTRADA);
       if (condicionDe(persona) === 'inactivo') throw new Error(PERSONA_INACTIVA);
       asignarDemo(iglesia.id, nueva.persona.id, nueva.unidadId, nueva.cargoId, actor.nombre);
-      return crearCargos(datosDemo(iglesia.id, actor));
+      return crearCargos(datosDemo(iglesia.id, await cargarAlcance(iglesia, org, actor)));
     }
 
     const { data, error } = await supabase
@@ -792,8 +833,8 @@ export const cargosApi = {
     nueva: VisitanteConCargo,
     actor: ActorCargos,
   ): Promise<CargosDeIglesia> {
-    if (!puedeAsignarCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
-    const rechazo = validarVisitanteConCargo(org, cargos, nueva);
+    const alcance = await alcanceParaDarCargos(iglesia, org, cargos, actor);
+    const rechazo = validarVisitanteConCargo(org, crearCargos({ ...cargos.datos, alcance }), nueva);
     if (rechazo) throw new Error(rechazo);
     const visitante = {
       ...nueva.visitante,
@@ -803,7 +844,7 @@ export const cargosApi = {
 
     if (supabaseConfig.isSimulationMode) {
       registrarVisitanteDemo(iglesia.id, { ...nueva, visitante }, actor.nombre);
-      return crearCargos(datosDemo(iglesia.id, actor));
+      return crearCargos(datosDemo(iglesia.id, await cargarAlcance(iglesia, org, actor)));
     }
 
     const { nombre, apellido, fechaNacimiento } = visitante;
@@ -829,13 +870,19 @@ export const cargosApi = {
   /** Ends an active Cargo today, keeping who ended it. */
   async terminar(
     iglesia: IglesiaRef,
+    org: Organizacion,
     cargos: CargosDeIglesia,
     asignacionId: string,
     actor: ActorCargos,
   ): Promise<CargosDeIglesia> {
-    if (!puedeAsignarCargos(actor)) throw new Error(SIN_PERMISO_CARGOS);
+    const alcance = await alcanceParaDarCargos(iglesia, org, cargos, actor);
     const asignacion = cargos.datos.activas.find((a) => a.id === asignacionId);
     if (!asignacion) throw new Error(CARGO_YA_TERMINADO);
+    if (!crearCargos({ ...cargos.datos, alcance }).puedeTerminar(asignacion)) {
+      throw new Error(
+        alcance.puedeAsignarEn(asignacion.unidadId) ? LIDERAZGO_RESERVADO : FUERA_DE_ALCANCE,
+      );
+    }
 
     if (supabaseConfig.isSimulationMode) {
       const guardados = leerCargosDemo(iglesia.id);
@@ -850,7 +897,7 @@ export const cargosApi = {
           actor.nombre,
         ),
       });
-      return crearCargos(datosDemo(iglesia.id, actor));
+      return crearCargos(datosDemo(iglesia.id, await cargarAlcance(iglesia, org, actor)));
     }
 
     const { error } = await supabase
@@ -903,7 +950,7 @@ export const cargosApi = {
    */
   async activosDePersona(iglesia: IglesiaRef, personaId: string): Promise<CargoDePersona[]> {
     if (supabaseConfig.isSimulationMode) {
-      const activos = await activosDemo(iglesia, true);
+      const activos = await activosDemo(iglesia, null);
       return ordenadosPorUnidad(
         activos.filter((a) => a.personaId === personaId).map((a) => a.cargo),
       );
@@ -930,11 +977,11 @@ export const cargosApi = {
    */
   async activosPorPersona(
     iglesia: IglesiaRef,
-    lector: RoleHolder,
+    lector: UsuarioDeIglesia,
   ): Promise<Map<string, CargoDePersona[]>> {
     let activos: CargoConPersona[];
     if (supabaseConfig.isSimulationMode) {
-      activos = await activosDemo(iglesia, leeTodasLasAsignaciones(lector));
+      activos = await activosDemo(iglesia, lector);
     } else {
       // The database lets each Usuario read the Cargos they may.
       const { filas, error } = await todasLasFilas<FilaCargoDePersona>((desde, hasta) =>

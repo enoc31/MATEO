@@ -26,7 +26,7 @@ const CARMEN: Beneficiary = {
   condicion: 'congregante',
 };
 
-function abrirFicha(soloLiderazgo: boolean) {
+function abrirFicha(soloAlcance: boolean) {
   vi.mocked(AuthContextModule.useAuth).mockReturnValue({
     activeOng: {
       id: 'iglesia-1',
@@ -42,7 +42,7 @@ function abrirFicha(soloLiderazgo: boolean) {
       onClose={vi.fn()}
       cargos={{
         estado: 'listo',
-        soloLiderazgo,
+        soloAlcance,
         porPersona: new Map([
           [
             'p-carmen',
@@ -74,9 +74,9 @@ describe('The ficha of a Persona: her Cargos (#99)', () => {
     expect(within(cargos).queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('says when the Usuario reads the Cargos de liderazgo only', () => {
+  it('says when the Usuario reads only the Cargos of their Alcance', () => {
     const cargos = abrirFicha(true);
 
-    expect(cargos).toHaveTextContent('Por ahora ves solo los Cargos de liderazgo.');
+    expect(cargos).toHaveTextContent('Ves sus Cargos en tu Alcance');
   });
 });

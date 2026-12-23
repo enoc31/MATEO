@@ -91,6 +91,17 @@ function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] =
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
 }
 
+const SECRETARIA = { id: 'u-1', nombre: 'Marta Ruiz', roles: ['secretario'] };
+
+/** Signs in as Andrés Rojas, who leads Jóvenes in the demo (#102). */
+function comoLiderDeJovenes(roles: string[] = ['lider_ministerio']) {
+  localStorage.setItem(
+    'cnbv_profiles',
+    JSON.stringify({ 'u-1': { id: 'u-1', ong_id: 'iglesia-1', persona_id: 'demo-persona-3' } }),
+  );
+  inOrganization('ekklesia', roles);
+}
+
 const chart = () => screen.getByRole('region', { name: 'Organigrama' });
 const navigator = () => screen.getByRole('complementary', { name: 'Navegador del Organigrama' });
 /** A box of the chart by the Unidad's name («Coro, Ministerio»), not its +N / − toggle. */
@@ -188,6 +199,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
   it('shows the Organigrama without the Convención when it cannot be read, and says so', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     localStorage.setItem('cnbv_ongs', '{dañado');
+    inOrganization('ekklesia', ['secretario']);
 
     await openOrganigrama();
 
@@ -431,7 +443,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
     expect(within(raiz).getByRole('button', { name: 'Comité Pro-Templo' })).toBeInTheDocument();
   });
 
-  it('an archived Unidad admits no new sub-Unidades, but is still renamed', async () => {
+  it('an archived Unidad is read, and nothing on it is offered to edit', async () => {
     inOrganization('ekklesia', ['admin_iglesia']);
     await openOrganigrama();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Archivadas' }));
@@ -440,26 +452,13 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
 
     const detalle = await screen.findByRole('dialog', { name: 'Comité Pro-Templo' });
     expect(
-      within(detalle).getByText('Unidad archivada: no admite sub-Unidades ni Cargos nuevos.'),
+      within(detalle).getByText('Unidad archivada: se puede consultar, pero no editar.'),
     ).toBeInTheDocument();
     expect(
-      within(detalle).queryByRole('button', { name: 'Agregar sub-Unidad' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
-    ).not.toBeInTheDocument();
-    expect(within(detalle).getByRole('button', { name: 'Cambiar Tipo' })).toBeInTheDocument();
-    expect(within(detalle).queryByRole('button', { name: 'Archivar' })).not.toBeInTheDocument();
-
-    fireEvent.click(within(detalle).getByRole('button', { name: 'Renombrar' }));
-    fireEvent.change(within(detalle).getByLabelText('Nombre'), {
-      target: { value: 'Comité Pro-Templo (2019)' },
-    });
-    fireEvent.click(within(detalle).getByRole('button', { name: 'Guardar nombre' }));
-
-    expect(await within(detalle).findByRole('status')).toHaveTextContent(
-      'Unidad renombrada: «Comité Pro-Templo (2019)».',
-    );
+      within(detalle).queryAllByRole('button', {
+        name: /^(Agregar|Asignar|Renombrar|Cambiar|Mover|Archivar)/,
+      }),
+    ).toEqual([]);
   });
 
   it('Escape leaves a step for the detail, and nothing closes the dialog while saving', async () => {
@@ -609,7 +608,7 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
     const iglesia = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
     const [org, cargos, [pedro]] = await Promise.all([
       organizacionApi.cargar(iglesia),
-      cargosApi.cargar(iglesia, { roles: ['secretario'] }),
+      organizacionApi.cargar(iglesia).then((o) => cargosApi.cargar(iglesia, o, SECRETARIA)),
       cargosApi.buscarPersonas(iglesia, 'salazar'),
     ]);
     await cargosApi.asignar(
@@ -617,7 +616,7 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
       org,
       cargos,
       { persona: pedro, unidadId: 'demo-u-jovenes', cargoId: 'demo-cargo-lider' },
-      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+      SECRETARIA,
     );
 
     await openOrganigrama();
@@ -666,31 +665,51 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
     expect(await within(jovenes).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
   });
 
-  it('until the Alcance, a Pastor sees the leaders but not the integrantes', async () => {
-    inOrganization('ekklesia', ['pastor']);
+  it('a Líder enters at their Unidad, and outside their Alcance sees only structure and leaders', async () => {
+    comoLiderDeJovenes();
     await openOrganigrama();
 
+    // Their branch is open; the others are not.
+    expect(await findBox('Adolescentes')).toHaveAccessibleDescription('Sin líder. Sin Personas.');
+    await expectNoBox('Misiones');
     const jovenes = await findBox('Ministerio de Jóvenes');
-    expect(jovenes).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz.');
-    expect(jovenes).toHaveTextContent('Carmen Díaz');
-    expect(jovenes).not.toHaveTextContent('Personas');
-    expect(
-      within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
-    ).not.toHaveTextContent('Personas');
+    expect(jovenes).toHaveTextContent('4 Personas');
+    expect(jovenes.closest('.org-box')).not.toHaveClass('is-fuera');
 
-    fireEvent.click(jovenes);
-    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
+    const damas = await findBox('Ministerio de Damas');
+    expect(damas).toHaveAccessibleDescription('Líder: Lucía Fernández. Fuera de tu Alcance.');
+    expect(damas.closest('.org-box')).toHaveClass('is-fuera');
+    expect(screen.queryByText(/Todavía no tienes Alcance/)).not.toBeInTheDocument();
+
+    fireEvent.click(damas);
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Damas' });
     expect(
       within(detalle).getByText(
-        'Por ahora solo Administración, Secretaría, Tesorería y Auditoría ven los integrantes y el historial de las Unidades. Tú ves su estructura y sus líderes.',
+        'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.',
       ),
     ).toBeInTheDocument();
     expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(
-      'Andrés Rojas',
+      'Lucía Fernández',
     );
     expect(within(detalle).queryByRole('region', { name: /Integrantes/ })).toBeNull();
     expect(within(detalle).queryByRole('region', { name: 'Historial de Cargos' })).toBeNull();
+    expect(within(detalle).queryByRole('button', { name: 'Asignar Cargo' })).toBeNull();
   });
+
+  it.each([
+    { roles: ['pastor'], aviso: true },
+    { roles: ['lider_ministerio'], aviso: true },
+    { roles: ['tesorero', 'lider_ministerio'], aviso: false },
+    { roles: ['auditor_iglesia'], aviso: false },
+  ])(
+    '$roles without a Persona: «Todavía no tienes Alcance» is $aviso',
+    async ({ roles, aviso }) => {
+      inOrganization('ekklesia', roles);
+      await openOrganigrama();
+
+      expect(screen.queryAllByText(/^Todavía no tienes Alcance/)).toHaveLength(aviso ? 1 : 0);
+    },
+  );
 
   it('shows the Organigrama without its Cargos when they cannot be read, and says so', async () => {
     inOrganization('ekklesia', ['secretario']);
@@ -945,16 +964,40 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
     );
   });
 
-  it('a Pastor neither assigns nor ends Cargos', async () => {
-    inOrganization('ekklesia', ['pastor']);
-    const detalle = await abrirDetalle('Ministerio de Jóvenes');
+  it('a Líder gives and ends Cargos in their Alcance, but those of leadership are blocked', async () => {
+    comoLiderDeJovenes();
+    const { detalle, form } = await abrirAsignar('Ministerio de Jóvenes');
+
+    for (const nombre of ['Pastor', 'Copastor', 'Líder', 'Colíder']) {
+      const chip = within(form).getByRole('radio', { name: nombre });
+      expect(chip).toBeDisabled();
+      expect(chip.closest('label')).toHaveAttribute(
+        'title',
+        'Solo Administración asigna Cargos de liderazgo',
+      );
+    }
+    expect(within(form).getByText(/De quien está fuera de tu Alcance/)).toBeInTheDocument();
+
+    // Carmen is a Colíder there: a Líder does not replace that Cargo.
+    await elegirPersona(form, 'carmen', 'Carmen Díaz');
+    fireEvent.click(within(form).getByRole('radio', { name: 'Miembro' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/Cargos de liderazgo/);
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Cambiar Persona' }));
+    await elegirPersona(form, 'salazar', 'Pedro Salazar');
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    await within(detalle).findByText('Pedro Salazar ahora es Miembro en Ministerio de Jóvenes.');
 
     expect(
-      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(detalle).queryByRole('button', { name: /^Terminar el Cargo/ }),
-    ).not.toBeInTheDocument();
+      within(detalle)
+        .getAllByRole('button', { name: /^Terminar el Cargo/ })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual([
+      'Terminar el Cargo de Javier Torres (Miembro)',
+      'Terminar el Cargo de Pedro Salazar (Miembro)',
+      'Terminar el Cargo de Sofía Herrera (Miembro)',
+    ]);
   });
 });
 
@@ -1157,7 +1200,7 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     inOrganization('ekklesia', ['secretario']);
     // Carmen also serves in Adolescentes, a sub-Unidad of Jóvenes the chart starts with closed.
     const org = await organizacionApi.cargar(IGLESIA);
-    const cargos = await cargosApi.cargar(IGLESIA, { roles: ['secretario'] });
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIA);
     await cargosApi.asignar(
       IGLESIA,
       org,
@@ -1167,7 +1210,7 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
         unidadId: 'demo-u-adolescentes',
         cargoId: 'demo-cargo-miembro',
       },
-      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+      SECRETARIA,
     );
     const lista = await abrirPersonas();
     await expectNoBox('Adolescentes');
@@ -1315,18 +1358,15 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     expect(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' })).toBeVisible();
   });
 
-  it('shows a Pastor the leaders only, and says so', async () => {
-    inOrganization('ekklesia', ['pastor']);
+  it('lists to a Líder the Personas with a Cargo in their Alcance', async () => {
+    comoLiderDeJovenes();
     const lista = await abrirPersonas();
 
     expect(
       within(lista)
         .getAllByRole('button')
         .map((f) => f.querySelector('.org-persona-nombre')?.textContent),
-    ).toEqual(['Andrés Rojas', 'Carmen Díaz', 'Lucía Fernández', 'Pedro Salazar']);
-    expect(
-      within(navigator()).getByText('Por ahora ves a quienes tienen un Cargo de liderazgo.'),
-    ).toBeInTheDocument();
+    ).toEqual(['Andrés Rojas', 'Carmen Díaz', 'Javier Torres', 'Sofía Herrera']);
   });
 });
 
