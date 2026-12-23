@@ -37,6 +37,12 @@ export function textoPersonas(cuantas: number): string {
   return cuantas === 1 ? '1 Persona' : `${cuantas} Personas`;
 }
 
+/** «4 Personas», or «Fuera de tu Alcance» when this Usuario may not see them. */
+export function personasDeUnidad(cargos: CargosDeIglesia, unidadId: string): string {
+  const cuantas = cargos.personasConCargo(unidadId);
+  return cuantas === null ? FUERA_DE_TU_ALCANCE : textoPersonas(cuantas);
+}
+
 /** «Lo tiene 1 Persona» or «Lo tienen 3 Personas»: who holds a Cargo. */
 export function loTienen(personas: number): string {
   return `Lo ${tienen(personas)}`;
@@ -61,9 +67,8 @@ function textoLideres(cargos: CargosDeIglesia, unidadId: string): string {
 
 /** What a box or a row says of its Cargos to a screen reader: every leader, and the Personas. */
 export function resumenCargos(cargos: CargosDeIglesia, unidadId: string): string {
-  const personas = cargos.personasConCargo(unidadId);
   const lideres = `${textoLideres(cargos, unidadId)}.`;
-  return `${lideres} ${personas === null ? FUERA_DE_TU_ALCANCE : textoPersonas(personas)}.`;
+  return `${lideres} ${personasDeUnidad(cargos, unidadId)}.`;
 }
 
 /**

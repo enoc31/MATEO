@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { FalloDelPaso } from './falloDelPaso';
 
 /** How a step of the dialog ends: done with what it did, or cancelled; and while it saves. */
 export interface SalidaDelPaso {
@@ -43,6 +44,7 @@ export function PasoFormulario({
   modo,
   children,
 }: PasoFormularioProps) {
+  const alFallar = useContext(FalloDelPaso);
   const enviarRef = useRef<HTMLButtonElement>(null);
   const cancelarRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -74,8 +76,10 @@ export function PasoFormulario({
       await enviar();
       onGuardando(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el cambio.');
+      const mensaje = err instanceof Error ? err.message : 'No se pudo guardar el cambio.';
+      setError(mensaje);
       marcar(false);
+      alFallar?.(mensaje);
     }
   };
 

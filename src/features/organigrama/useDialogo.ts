@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 const ENFOCABLES =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -9,13 +9,15 @@ const ENFOCABLES =
  */
 export function useDialogo(dialogo: RefObject<HTMLElement | null>, onEscape: () => void): void {
   const alEscape = useRef(onEscape);
+  // Read before anything inside the dialog takes the focus.
+  const [abridor] = useState(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
   useEffect(() => {
     alEscape.current = onEscape;
   }, [onEscape]);
 
   useEffect(() => {
-    const abridor = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -46,5 +48,5 @@ export function useDialogo(dialogo: RefObject<HTMLElement | null>, onEscape: () 
       // The chart must not scroll to the box that gets the focus back.
       if (abridor?.isConnected) abridor.focus({ preventScroll: true });
     };
-  }, [dialogo]);
+  }, [dialogo, abridor]);
 }
