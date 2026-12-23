@@ -184,33 +184,45 @@ COMMENT ON FUNCTION public.personas_con_cargo(UUID) IS
 -- -----------------------------------------------------------------------------
 -- Deleting a jornada touches its Personas
 -- -----------------------------------------------------------------------------
--- RLS skips the ones the caller does not read, without an error. The app asks
--- first, so a jornada is not deleted leaving some of them behind.
-CREATE FUNCTION public.jornada_con_personas_sin_acceso(p_jornada_id TEXT)
+-- RLS skips the ones the caller may not change, without an error. The app asks
+-- first, so a jornada is not deleted leaving some of them behind: unlinking
+-- them follows beneficiarios_update, and deleting them beneficiarios_delete.
+-- Whoever deletes a jornada (jornadas_delete) always manages Personas.
+CREATE FUNCTION public.jornada_con_personas_sin_acceso(p_jornada_id TEXT, p_eliminarlas BOOLEAN)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT NOT public.lee_todas_las_personas() AND EXISTS (
+  SELECT EXISTS (
     SELECT 1
     FROM public.beneficiarios b
     WHERE b.jornada_id = p_jornada_id
       AND b.ong_id = public.get_user_ong_id()
-      AND b.id NOT IN (SELECT public.personas_en_alcance('pastor'))
+      AND (
+        NOT (
+          (SELECT public.lee_todas_las_personas())
+          OR b.id IN (SELECT public.personas_en_alcance('pastor'))
+        )
+        OR (
+          p_eliminarlas
+          AND NOT (SELECT public.has_any_role(ARRAY['administrador', 'admin_iglesia', 'secretario']))
+          AND public.persona_con_historial(b.id)
+        )
+      )
   );
 $$;
 
-COMMENT ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT) IS
-  'If a jornada has Personas the current Usuario does not read, so cannot unlink nor delete (#103).';
+COMMENT ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT, BOOLEAN) IS
+  'If a jornada has Personas the current Usuario cannot unlink or, with p_eliminarlas, delete (#103).';
 
 REVOKE ALL ON FUNCTION public.tarjetas_de_personas() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.personas_con_cargo(UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.tarjetas_de_personas() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.personas_con_cargo(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.jornada_con_personas_sin_acceso(TEXT, BOOLEAN) TO authenticated;
 
 RESET lock_timeout;
 RESET statement_timeout;

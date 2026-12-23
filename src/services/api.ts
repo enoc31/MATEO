@@ -962,8 +962,17 @@ const ensureCategoriesAndPartidas = async () => {
 export const PERSONA_NO_EDITADA =
   'No se guardaron los cambios: ya no puedes editar a esta Persona. Recarga el directorio.';
 
-export const JORNADA_CON_PERSONAS_SIN_ACCESO =
-  'No se eliminó la actividad: tiene Personas registradas fuera de tu Alcance. Pide a Administración que la elimine.';
+/** The base would skip some Persona of the jornada, so nothing was deleted; the message is for the Usuario. */
+export class JornadaNoEliminada extends Error {
+  constructor(conPersonas: boolean) {
+    super(
+      conPersonas
+        ? 'No se eliminó la actividad: no puedes eliminar a todas sus Personas. Elimínala sin borrar a sus participantes o pide ayuda a Administración.'
+        : 'No se eliminó la actividad: tiene Personas registradas fuera de tu Alcance. Pide a Administración que la elimine.',
+    );
+    this.name = 'JornadaNoEliminada';
+  }
+}
 
 export const PERSONA_NO_ELIMINADA =
   'No se pudo eliminar a esta Persona. Si tiene Cargos o cambios de Condición, solo el Administrador o el Secretario la eliminan.';
@@ -2246,10 +2255,10 @@ export const api = {
       // RLS would skip those Personas without an error, and leave them behind.
       const { data: sinAcceso, error: aError } = await supabase.rpc(
         'jornada_con_personas_sin_acceso',
-        { p_jornada_id: id },
+        { p_jornada_id: id, p_eliminarlas: deleteBeneficiaries },
       );
       if (aError) throw aError;
-      if (sinAcceso) throw new Error(JORNADA_CON_PERSONAS_SIN_ACCESO);
+      if (sinAcceso) throw new JornadaNoEliminada(deleteBeneficiaries);
       if (deleteBeneficiaries) {
         const { error: bError } = await supabase
           .from('beneficiarios')

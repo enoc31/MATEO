@@ -2,7 +2,7 @@
 -- Líder de ministerio gets instead of the whole file.
 BEGIN;
 
-SELECT plan(42);
+SELECT plan(50);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000103', 'Iglesia Directorio', 'ekklesia'),
@@ -41,7 +41,8 @@ JOIN public.tipos_unidad t
 
 INSERT INTO public.jornadas (id, nombre, fecha, activa, ong_id) VALUES
   ('j103-mixta', 'Mixta', CURRENT_DATE, true, 'a1000000-0000-0000-0000-000000000103'),
-  ('j103-jovenes', 'Jóvenes', CURRENT_DATE, true, 'a1000000-0000-0000-0000-000000000103');
+  ('j103-jovenes', 'Jóvenes', CURRENT_DATE, true, 'a1000000-0000-0000-0000-000000000103'),
+  ('j103-ong', 'De la ONG', CURRENT_DATE, true, 'c1000000-0000-0000-0000-000000000103');
 
 INSERT INTO public.beneficiarios
   (id, nombre, apellido, ong_id, condicion, cedula, direccion, enfermedad, telefono, foto_url, jornada_id)
@@ -55,7 +56,7 @@ FROM (VALUES
   ('eva', 'a1000000-0000-0000-0000-000000000103', NULL),
   ('sola', 'a1000000-0000-0000-0000-000000000103', NULL),
   ('ajena', 'b1000000-0000-0000-0000-000000000103', NULL),
-  ('ong', 'c1000000-0000-0000-0000-000000000103', NULL)
+  ('ong', 'c1000000-0000-0000-0000-000000000103', 'j103-ong')
 ) AS v (id, ong_id, jornada);
 
 -- jefa leads Jóvenes · luis serves in Adolescentes · salio did · dama leads
@@ -90,7 +91,8 @@ INSERT INTO quien (nombre, ong, roles, persona, fichas, tarjetas) VALUES
   ('Sin rol', 'a', '{}', NULL, '', ''),
   ('Pastor de otra Iglesia', 'b', '{pastor}', 'ajena', 'ajena', ''),
   ('Líder de otra Iglesia', 'b', '{lider_ministerio}', 'ajena', '', 'ajena'),
-  ('Donante de una ONG', 'c', '{donante}', NULL, 'ong', '');
+  ('Donante de una ONG', 'c', '{donante}', NULL, 'ong', ''),
+  ('Coordinador de una ONG', 'c', '{coordinador}', NULL, 'ong', '');
 ALTER TABLE quien ADD COLUMN id UUID;
 UPDATE quien SET id = ('e1000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid;
 GRANT SELECT ON quien TO authenticated;
@@ -189,13 +191,28 @@ SELECT pg_temp.vincula('Pastor'), pg_temp.entra('Pastor');
 -- Without WHERE nor RETURNING, PostgreSQL does not ask the SELECT policy.
 UPDATE public.beneficiarios SET telefono = '0212';
 DELETE FROM public.beneficiarios;
-SELECT is(public.jornada_con_personas_sin_acceso('j103-mixta'), true,
-  'A Pastor knows a jornada has Personas they do not read');
-SELECT is(public.jornada_con_personas_sin_acceso('j103-jovenes'), false,
-  'and when they read them all');
-SELECT pg_temp.entra('Secretario');
-SELECT is(public.jornada_con_personas_sin_acceso('j103-mixta'), false,
-  'Whoever reads every Persona has none out of reach');
+
+-- ── Deleting a jornada: which Personas would be left behind ───────────────
+-- luis has a Cargo in the Alcance of the Pastor, who edits him but cannot
+-- delete him; dama is outside.
+SELECT is(
+  public.jornada_con_personas_sin_acceso(v.jornada, v.eliminarlas),
+  v.esperado,
+  format('%s, %s, deleting its Personas %s', v.quien, v.jornada, v.eliminarlas)
+)
+FROM (VALUES
+  ('Pastor', 'j103-mixta', false, true),
+  ('Pastor', 'j103-mixta', true, true),
+  ('Pastor', 'j103-jovenes', false, false),
+  ('Pastor', 'j103-jovenes', true, true),
+  ('Rol de ONG en una Iglesia', 'j103-jovenes', false, false),
+  ('Rol de ONG en una Iglesia', 'j103-jovenes', true, true),
+  ('Administrador', 'j103-mixta', true, false),
+  ('Coordinador de una ONG', 'j103-ong', false, false),
+  ('Coordinador de una ONG', 'j103-ong', true, false)
+) AS v (quien, jornada, eliminarlas, esperado)
+CROSS JOIN LATERAL (SELECT pg_temp.entra(v.quien)) AS sesion (id)
+WHERE sesion.id IS NOT NULL;
 RESET ROLE;
 SELECT is(
   (SELECT string_agg(id, ',' ORDER BY id) FROM public.beneficiarios

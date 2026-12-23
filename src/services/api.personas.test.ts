@@ -44,11 +44,21 @@ describe('Writing on a Persona with Supabase', () => {
     );
   });
 
-  it('leaves a jornada whole when it has Personas the Usuario does not read', async () => {
-    const { api, JORNADA_CON_PERSONAS_SIN_ACCESO } = await import('./api');
-    rpc.mockResolvedValue({ data: true, error: null });
+  it.each([
+    [true, 'no puedes eliminar a todas sus Personas'],
+    [false, 'fuera de tu Alcance'],
+  ])(
+    'leaves a jornada whole when the base would skip a Persona (deleting them: %s)',
+    async (conPersonas, motivo) => {
+      const { api } = await import('./api');
+      rpc.mockResolvedValue({ data: true, error: null });
 
-    await expect(api.deleteJornada('j-1', true)).rejects.toThrow(JORNADA_CON_PERSONAS_SIN_ACCESO);
-    expect(from).not.toHaveBeenCalled();
-  });
+      await expect(api.deleteJornada('j-1', conPersonas)).rejects.toThrow(motivo);
+      expect(rpc).toHaveBeenCalledWith('jornada_con_personas_sin_acceso', {
+        p_jornada_id: 'j-1',
+        p_eliminarlas: conPersonas,
+      });
+      expect(from).not.toHaveBeenCalled();
+    },
+  );
 });

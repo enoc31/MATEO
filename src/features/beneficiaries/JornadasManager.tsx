@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, JORNADA_CON_PERSONAS_SIN_ACCESO } from '../../services/api';
+import { api, JornadaNoEliminada } from '../../services/api';
 import { directorioApi } from '../../services/directorio';
 import { iglesiaDe } from '../../services/organizacion';
 import type { Jornada, Project, Beneficiary } from '../../services/api';
@@ -170,9 +170,7 @@ export const JornadasManager: React.FC = () => {
     } catch (err) {
       console.error(err);
       addNotification(
-        err instanceof Error && err.message === JORNADA_CON_PERSONAS_SIN_ACCESO
-          ? err.message
-          : 'Error al eliminar la actividad',
+        err instanceof JornadaNoEliminada ? err.message : 'Error al eliminar la actividad',
         'warning',
       );
     } finally {
