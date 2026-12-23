@@ -23,6 +23,10 @@ import { personaVinculadaDemo } from './personasDemo';
  * Unidades they lead.
  */
 
+/** What a Pastor or a Líder de ministerio who leads no Unidad is told, and what to ask for. */
+export const SIN_ALCANCE =
+  'Todavía no tienes Alcance. Tu Usuario no tiene un Cargo de liderazgo activo en ninguna Unidad. Pide a Secretaría que te asigne uno para ver tu ministerio.';
+
 /** Who reads or acts, as the screen knows them. */
 export interface UsuarioDeIglesia {
   id: string;

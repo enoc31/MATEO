@@ -3,7 +3,7 @@ import { Library } from 'lucide-react';
 import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion } from '../../services/organizacion';
 import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
-import { SIN_ALCANCE } from './cargosTexto';
+import { SIN_ALCANCE } from '../../services/alcance';
 
 interface CabeceraOrganigramaProps {
   org: Organizacion;
