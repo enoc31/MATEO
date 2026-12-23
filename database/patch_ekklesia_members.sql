@@ -19,7 +19,8 @@ ADD COLUMN IF NOT EXISTS cargo_eclesiastico TEXT DEFAULT 'MIEMBRO GENERAL',
 ADD COLUMN IF NOT EXISTS areas_ministeriales TEXT[];
 
 -- 2. Crear vista dedicada para consulta limpia del Padrón de Ekklesia
-CREATE OR REPLACE VIEW public.v_miembros_ekklesia AS
+CREATE OR REPLACE VIEW public.v_miembros_ekklesia
+WITH (security_invoker = true) AS
 SELECT 
     id,
     ong_id,

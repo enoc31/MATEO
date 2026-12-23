@@ -7,14 +7,7 @@ export const PERSONAS_DEMO_KEY = PERSONAS_KEY;
 
 type PersonaDemo = Pick<
   Beneficiary,
-  | 'nombre'
-  | 'apellido'
-  | 'sexo'
-  | 'condicion'
-  | 'motivo_inactividad'
-  | 'bautizado'
-  | 'cargo_eclesiastico'
-  | 'email'
+  'nombre' | 'apellido' | 'sexo' | 'condicion' | 'motivo_inactividad' | 'bautizado' | 'email'
 >;
 
 /** Personas of the demonstration Iglesia, in every Condición de membresía (#95). */
@@ -26,7 +19,6 @@ const PERSONAS: PersonaDemo[] = [
     sexo: 'Masculino',
     condicion: 'miembro_formal',
     bautizado: true,
-    cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
   },
   {
     nombre: 'Lucía',
@@ -35,7 +27,6 @@ const PERSONAS: PersonaDemo[] = [
     sexo: 'Femenino',
     condicion: 'miembro_formal',
     bautizado: true,
-    cargo_eclesiastico: 'DIÁCONO / ANCIANO O SIMILAR',
   },
   {
     nombre: 'Andrés',
@@ -43,7 +34,6 @@ const PERSONAS: PersonaDemo[] = [
     sexo: 'Masculino',
     condicion: 'congregante',
     bautizado: true,
-    cargo_eclesiastico: 'MINISTRO / COORDINADOR / LÍDER O SIMILAR',
   },
   {
     nombre: 'Carmen',
@@ -106,7 +96,6 @@ export function nuevaPersonaDemo(
     ong_id: iglesiaId,
     created_at: new Date().toISOString(),
     bautizado: false,
-    cargo_eclesiastico: 'MIEMBRO GENERAL',
     condicion: 'visitante',
     motivo_inactividad: null,
   };
@@ -143,7 +132,6 @@ export function personasDemoIglesia(): Beneficiary[] {
     created_at: `2026-0${(i % 9) + 1}-15T12:00:00.000Z`,
     ong_id: SIMULATED_IGLESIA.id,
     tipo_donacion: ['Ekklesia'],
-    cargo_eclesiastico: 'MIEMBRO GENERAL',
     motivo_inactividad: null,
     ...p,
   }));

@@ -56,7 +56,6 @@ const PERSONAS: Beneficiary[] = [
     cedula: 'V-21651947',
     sexo: 'Masculino',
     bautizado: true,
-    cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
     condicion: 'miembro_formal',
   }),
   persona({
@@ -220,7 +219,7 @@ describe('ChurchMembersManager', () => {
     await waitFor(() => expect(api.saveBeneficiary).toHaveBeenCalled());
     const [guardado] = vi.mocked(api.saveBeneficiary).mock.calls[0];
     expect(guardado).toMatchObject({ condicion: 'inactivo', motivo_inactividad: 'trasladado' });
-    expect(guardado.tipo_donacion).toEqual(['Ekklesia', 'MIEMBRO GENERAL']);
+    expect(guardado.tipo_donacion).toEqual(['Ekklesia']);
   });
 
   it('registers a new Persona as Visitante when a Pastor adds it', async () => {
