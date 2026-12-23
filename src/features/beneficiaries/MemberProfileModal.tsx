@@ -17,6 +17,7 @@ import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
 import { CargosDePersona } from './CargosDePersona';
 import type { CargosDelDirectorio } from './useCargosDelDirectorio';
+import { AccesoPanel } from './AccesoPanel';
 
 interface MemberProfileModalProps {
   member: Beneficiary | null;
@@ -674,6 +675,9 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     Se asignan y terminan en «Estructura y Ministerios».
                   </p>
                 </section>
+              )}
+              {isEkklesia && (
+                <AccesoPanel key={`acceso-${activeMember.id}`} persona={activeMember} />
               )}
               <div
                 style={{

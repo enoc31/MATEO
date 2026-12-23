@@ -21,7 +21,7 @@ describe('IngresosGastosDashboardPage', () => {
     render(
       <IngresosGastosDashboardContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-lid', role: 'lider_ministerio', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-lid', roles: ['lider_ministerio'], ongId: 'ong-sim' }}
       />,
     );
     expect(screen.getByText(/Acceso restringido al tablero financiero/i)).toBeInTheDocument();
@@ -31,7 +31,7 @@ describe('IngresosGastosDashboardPage', () => {
     render(
       <IngresosGastosDashboardContent
         navigate={vi.fn()}
-        actor={{ userId: 'u-tes', role: 'tesorero', ongId: 'ong-sim' }}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
       />,
     );
     expect(
