@@ -959,6 +959,9 @@ const ensureCategoriesAndPartidas = async () => {
 // =========================================================================
 // SERVICIOS / MÉTODOS DE LA API (SUPABASE O LOCALSTORAGE)
 // =========================================================================
+export const PERSONA_NO_ELIMINADA =
+  'No se pudo eliminar a esta Persona. Si tiene Cargos o cambios de Condición, solo el Administrador o el Secretario la eliminan.';
+
 export const api = {
   // --- DONANTES ---
   getDonantes: async (): Promise<Donante[]> => {
@@ -2556,8 +2559,10 @@ export const api = {
       if (ongId) {
         query = query.eq('ong_id', ongId);
       }
-      const { error } = await query;
+      // RLS skips the rows the Usuario may not delete, without an error.
+      const { data, error } = await query.select('id');
       if (error) throw error;
+      if (!data?.length) throw new Error(PERSONA_NO_ELIMINADA);
     } else {
       const all = JSON.parse(localStorage.getItem('cnbv_beneficiaries') || '[]');
       const filtered = all.filter((b: any) => b.id !== id);
