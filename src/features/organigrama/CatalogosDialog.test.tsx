@@ -352,6 +352,28 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     expect(screen.getByRole('button', { name: 'Desactivar Consejo' })).toHaveFocus();
   });
 
+  it('gives the focus back in the same update that shows the failure', async () => {
+    const { catalogos, dialogo } = abrir();
+    vi.mocked(catalogos.tipos.cambiar).mockRejectedValueOnce(new Error('Sin conexión.'));
+    const boton = screen.getByRole('button', { name: 'Desactivar Consejo' });
+    // It runs right after the DOM changes, before React's passive effects.
+    let conFoco: boolean | null = null;
+    const observador = new MutationObserver(() => {
+      if (conFoco === null && within(dialogo).queryByRole('alert')) {
+        conFoco = document.activeElement === boton;
+      }
+    });
+    observador.observe(dialogo, { childList: true, subtree: true });
+
+    // As in the browser, a button that is disabled loses the focus.
+    fireEvent.click(boton);
+    boton.blur();
+    await within(dialogo).findByRole('alert');
+    observador.disconnect();
+
+    expect(conFoco).toBe(true);
+  });
+
   it('closes with its button', () => {
     const { onClose, dialogo } = abrir();
 

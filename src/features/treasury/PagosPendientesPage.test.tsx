@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../supabaseConfig', () => ({
   supabaseConfig: {
@@ -108,5 +108,28 @@ describe('PagosPendientesPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(/reversado/i);
     });
+  });
+
+  it('loads once on opening, and does not load again when the account changes', async () => {
+    const getOverview = vi.spyOn(ekklesiaV2Api, 'getOverview');
+    // Everything pending, any further load included, ends inside act.
+    await act(async () => {
+      render(
+        <PagosPendientesContent
+          navigate={vi.fn()}
+          actor={{ ongId: 'ong-sim', userId: 'u-1', roles: ['tesorero'] }}
+        />,
+      );
+    });
+    const cuenta = screen.getByLabelText<HTMLSelectElement>(/Cuenta de pago/i);
+    const [primera, segunda] = [...cuenta.options].map((o) => o.value);
+    expect(cuenta).toHaveValue(primera);
+    expect(getOverview).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.change(cuenta, { target: { value: segunda } });
+    });
+    expect(cuenta).toHaveValue(segunda);
+    expect(getOverview).toHaveBeenCalledTimes(1);
   });
 });
