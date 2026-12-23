@@ -25,7 +25,8 @@ import { MembersDataTable } from './MembersDataTable';
 import { CargosDePersona } from './CargosDePersona';
 import { useCargosDelDirectorio } from './useCargosDelDirectorio';
 import { SIN_ALCANCE } from '../../services/alcance';
-import { directorioApi, leeTodasLasPersonas } from '../../services/directorio';
+import { directorioApi, leeDatosSensibles, leeTodasLasPersonas } from '../../services/directorio';
+import { fuenteDePersonas } from '../../services/fuentes';
 import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { SkeletonMembers } from '../../components/SkeletonMembers';
@@ -39,6 +40,7 @@ import {
   type FiltroCondicion,
   type NuevaCondicion,
 } from '../../services/condicion';
+import { cambiosDeFicha, valoresDelFormulario } from './fichaEditada';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionFields, CondicionOptions } from './CondicionFields';
 import { puedeRevisarPendientes } from '../../services/pendientes';
@@ -135,29 +137,27 @@ export const ChurchMembersManager: React.FC = () => {
 
   const handleOpenEditModal = (member: Beneficiary) => {
     setEditingMember(member);
-    setEditNombre(member.nombre || '');
-    setEditApellido(member.apellido || '');
-    setEditCedula(member.cedula || '');
-    setEditSexo(member.sexo === 'Femenino' ? 'Femenino' : 'Masculino');
-    setEditFechaNacimiento(member.fecha_nacimiento || '');
-
-    // Desglosar dirección estructurada
-    const parsedLoc = parseFullAddress(member.direccion);
-    setEditEstado(parsedLoc.estado);
-    setEditMunicipio(parsedLoc.municipio);
-    setEditParroquia(parsedLoc.parroquia);
-    setEditDireccionDetalle(parsedLoc.direccionDetalle);
-
-    setEditTelefono(member.telefono || '');
-    setEditEmail(member.email || '');
-    setEditRedesSociales(member.redes_sociales || '');
-    setEditFotoUrl(member.foto_url || '');
-    setEditFotoCedulaUrl(member.foto_cedula_url || '');
-    setEditBautizado(Boolean(member.bautizado));
-    setEditGradoInstruccion(member.grado_instruccion || 'Universitario');
-    setEditEnfermedad(member.enfermedad || '');
-    setEditFechaMembresia(member.fecha_membresia || '');
-    setEditAreas(member.areas_ministeriales || []);
+    const valores = valoresDelFormulario(member);
+    const lugar = parseFullAddress(member.direccion);
+    setEditNombre(valores.nombre);
+    setEditApellido(valores.apellido);
+    setEditCedula(valores.cedula);
+    setEditSexo(valores.sexo === 'Femenino' ? 'Femenino' : 'Masculino');
+    setEditFechaNacimiento(valores.fecha_nacimiento);
+    setEditEstado(lugar.estado);
+    setEditMunicipio(lugar.municipio);
+    setEditParroquia(lugar.parroquia);
+    setEditDireccionDetalle(lugar.direccionDetalle);
+    setEditTelefono(valores.telefono);
+    setEditEmail(valores.email);
+    setEditRedesSociales(valores.redes_sociales);
+    setEditFotoUrl(valores.foto_url || '');
+    setEditFotoCedulaUrl(valores.foto_cedula_url || '');
+    setEditBautizado(valores.bautizado);
+    setEditGradoInstruccion(valores.grado_instruccion);
+    setEditEnfermedad(valores.enfermedad);
+    setEditFechaMembresia(valores.fecha_membresia);
+    setEditAreas(valores.areas_ministeriales);
     setIsEditModalOpen(true);
   };
 
@@ -220,7 +220,14 @@ export const ChurchMembersManager: React.FC = () => {
         areas_ministeriales: editAreas as any,
       };
 
-      const updated = await api.updateBeneficiary(editingMember.id, updatedData, activeOng?.id);
+      const cambios = cambiosDeFicha(editingMember, updatedData);
+      const iglesia = iglesiaDe(activeOng);
+      if (!iglesia || !profile || Object.keys(cambios).length === 0) {
+        setIsEditModalOpen(false);
+        setEditingMember(null);
+        return;
+      }
+      const updated = await directorioApi.editar(iglesia, profile, editingMember.id, cambios);
 
       addNotification(
         `Miembro ${updated.nombre} ${updated.apellido} actualizado correctamente`,
@@ -249,7 +256,7 @@ export const ChurchMembersManager: React.FC = () => {
     }
 
     try {
-      await api.deleteBeneficiary(member.id, activeOng?.id);
+      await api.deleteBeneficiary(member.id, activeOng?.id, fuenteDePersonas(profile, true));
       addNotification(
         `Miembro ${member.nombre} ${member.apellido} eliminado correctamente`,
         'info',
@@ -2071,38 +2078,40 @@ export const ChurchMembersManager: React.FC = () => {
                 </div>
               </div>
 
-              <div
-                style={{
-                  marginBottom: '1.2rem',
-                  paddingTop: '0.8rem',
-                  borderTop: '1px dashed #E2E8F0',
-                }}
-              >
-                <label
+              {editingMember && leeDatosSensibles(editingMember) && (
+                <div
                   style={{
-                    fontSize: '0.85rem',
-                    fontWeight: 800,
-                    color: '#1B5CB6',
-                    display: 'block',
-                    marginBottom: '0.6rem',
+                    marginBottom: '1.2rem',
+                    paddingTop: '0.8rem',
+                    borderTop: '1px dashed #E2E8F0',
                   }}
                 >
-                  📍 Ubicación y Dirección de Habitación (Venezuela)
-                </label>
-                <LocationSelector
-                  estado={editEstado}
-                  municipio={editMunicipio}
-                  parroquia={editParroquia}
-                  direccionDetalle={editDireccionDetalle}
-                  onChangeEstado={setEditEstado}
-                  onChangeMunicipio={setEditMunicipio}
-                  onChangeParroquia={setEditParroquia}
-                  onChangeDireccionDetalle={setEditDireccionDetalle}
-                  required={false}
-                  labelDireccion="Dirección Detallada (Calle, Res., Casa/Apto, Punto de Referencia)"
-                  placeholderDireccion="Ej. Calle 5, Res. Las Palmeras, Apto 4-B, frente a la plaza"
-                />
-              </div>
+                  <label
+                    style={{
+                      fontSize: '0.85rem',
+                      fontWeight: 800,
+                      color: '#1B5CB6',
+                      display: 'block',
+                      marginBottom: '0.6rem',
+                    }}
+                  >
+                    📍 Ubicación y Dirección de Habitación (Venezuela)
+                  </label>
+                  <LocationSelector
+                    estado={editEstado}
+                    municipio={editMunicipio}
+                    parroquia={editParroquia}
+                    direccionDetalle={editDireccionDetalle}
+                    onChangeEstado={setEditEstado}
+                    onChangeMunicipio={setEditMunicipio}
+                    onChangeParroquia={setEditParroquia}
+                    onChangeDireccionDetalle={setEditDireccionDetalle}
+                    required={false}
+                    labelDireccion="Dirección Detallada (Calle, Res., Casa/Apto, Punto de Referencia)"
+                    placeholderDireccion="Ej. Calle 5, Res. Las Palmeras, Apto 4-B, frente a la plaza"
+                  />
+                </div>
+              )}
 
               <div
                 style={{

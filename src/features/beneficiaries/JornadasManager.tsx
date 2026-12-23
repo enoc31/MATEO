@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, JornadaNoEliminada } from '../../services/api';
 import { directorioApi } from '../../services/directorio';
+import { fuenteDePersonas } from '../../services/fuentes';
 import { iglesiaDe } from '../../services/organizacion';
 import type { Jornada, Project, Beneficiary } from '../../services/api';
 import {
@@ -161,7 +162,11 @@ export const JornadasManager: React.FC = () => {
     if (!selectedJornadaForDetails) return;
     setDeletingJornada(true);
     try {
-      await api.deleteJornada(selectedJornadaForDetails.id, deleteBeneficiariesOpt);
+      await api.deleteJornada(
+        selectedJornadaForDetails.id,
+        deleteBeneficiariesOpt,
+        fuenteDePersonas(profile, iglesiaDe(activeOng) !== null),
+      );
       addNotification('Actividad eliminada correctamente', 'success');
       setShowDeleteConfirm(false);
       setSelectedJornadaForDetails(null);

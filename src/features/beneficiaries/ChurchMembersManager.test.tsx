@@ -276,4 +276,25 @@ describe('ChurchMembersManager', () => {
       visible ? 1 : 0,
     );
   });
+
+  it('sends only what was edited, without the address for whoever does not read it', async () => {
+    signIn(['tesorero']);
+    const limitada = persona({ id: 'mem-9', nombre: 'Rita', lee_datos_sensibles: false });
+    vi.mocked(directorioApi.fichas).mockResolvedValue([limitada]);
+    const editar = vi
+      .spyOn(directorioApi, 'editar')
+      .mockResolvedValue({ ...limitada, cedula: 'V-2' });
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Rita/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Rita' }));
+    fireEvent.click(screen.getByText(/Editar miembro/));
+    const cedula = await screen.findByDisplayValue('V-1');
+    expect(screen.queryByText(/Dirección de Habitación/)).not.toBeInTheDocument();
+    fireEvent.change(cedula, { target: { value: 'V-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/ }));
+
+    await waitFor(() => expect(editar).toHaveBeenCalledTimes(1));
+    expect(editar.mock.calls[0].slice(2)).toEqual(['mem-9', { cedula: 'V-2' }]);
+  });
 });
