@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { formatAmount, formatUsd } from '../../utils/formatters';
 import { Check, CheckCircle2, CreditCard, Landmark, Send, Smartphone, Upload } from 'lucide-react';
@@ -58,6 +58,8 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
   // Envío y confirmación
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [intentos, setIntentos] = useState(0);
+  const avisoRef = useRef<HTMLDivElement>(null);
   const [submittedReport, setSubmittedReport] = useState<ReporteAporte | null>(null);
 
   useEffect(() => {
@@ -148,8 +150,14 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
     setFormError(null);
   };
 
+  // The notice is above the form: each attempt that fails takes the focus to it.
+  useEffect(() => {
+    if (formError) avisoRef.current?.focus();
+  }, [formError, intentos]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIntentos((n) => n + 1);
     setFormError(null);
 
     if (parsedMonto <= 0) {
@@ -497,6 +505,8 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
         >
           {formError && (
             <div
+              ref={avisoRef}
+              tabIndex={-1}
               role="alert"
               style={{
                 padding: '0.85rem 1rem',

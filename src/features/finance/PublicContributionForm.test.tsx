@@ -145,7 +145,11 @@ describe('PublicContributionForm', () => {
     fireEvent.click(screen.getByLabelText(/Transferencia del mismo banco/i));
 
     fireEvent.click(screen.getByRole('button', { name: /Enviar Reporte de Aporte/i }));
-    expect(await screen.findByText(/Ingresa tu nombre completo/i)).toBeInTheDocument();
+    const aviso = await screen.findByText(/Ingresa tu nombre completo/i);
+    expect(aviso).toHaveFocus();
+    aviso.blur();
+    fireEvent.click(screen.getByRole('button', { name: /Enviar Reporte de Aporte/i }));
+    expect(screen.getByRole('alert')).toHaveFocus();
     fireEvent.change(screen.getByLabelText(/Nombre completo/i), {
       target: { value: 'María González' },
     });
