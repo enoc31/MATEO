@@ -4,7 +4,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 const profile = vi.hoisted(() => ({ id: 'yo', roles: ['super_admin'] }));
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ profile }) }));
-vi.mock('../../services/api', () => ({ api: { getUsers: vi.fn(), getOngs: vi.fn() } }));
+vi.mock('../../services/api', () => ({
+  api: { getUsers: vi.fn(), getOngs: vi.fn(), updateUserProfile: vi.fn() },
+}));
 vi.mock('../../services/rolesUsuarioApi', () => ({ rolesUsuarioApi: { fijarAcceso: vi.fn() } }));
 
 import { SaasUsers } from './SaasUsers';
@@ -51,6 +53,28 @@ describe('SaasUsers: editing the access of a Usuario', () => {
         'iglesia-b',
         profile,
       ),
+    );
+  });
+
+  it('asks before suspending another Usuario, and never offers it for oneself', async () => {
+    const [ana] = await api.getUsers();
+    vi.mocked(api.getUsers).mockResolvedValue([
+      ana,
+      { ...ana, id: 'yo', nombre_completo: 'Mi Cuenta', roles: ['super_admin'] },
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<SaasUsers />);
+    await screen.findByText('Mi Cuenta');
+
+    const suspender = screen.getByRole('button', { name: 'Suspender' });
+    expect(suspender.closest('tr')).toHaveTextContent('Ana Díaz');
+    fireEvent.click(suspender);
+    expect(api.updateUserProfile).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(suspender);
+    await waitFor(() =>
+      expect(api.updateUserProfile).toHaveBeenCalledWith('u-1', { aprobado: false }),
     );
   });
 });

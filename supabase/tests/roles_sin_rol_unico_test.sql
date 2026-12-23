@@ -19,7 +19,7 @@ INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
   ('a1000000-0000-0000-0000-0000000089a3', 'sin-a3@example.test', '{}'),
   ('c1000000-0000-0000-0000-0000000089c1', 'sin-c1@example.test', '{}'),
   ('c1000000-0000-0000-0000-0000000089c2', 'sin-c2@example.test',
-   '{"rol": "administrador", "ong_id": "c1000000-0000-0000-0000-000000000089"}'),
+   '{"rol": "administrador"}'),
   ('c1000000-0000-0000-0000-0000000089c3', 'sin-c3@example.test', '{}'),
   ('c1000000-0000-0000-0000-0000000089c4', 'sin-c4@example.test', '{}'),
   ('d1000000-0000-0000-0000-0000000089d1', 'sin-d1@example.test', '{}'),
@@ -32,10 +32,14 @@ SELECT p.id, p.ong_id, p.rol::text AS rol_unico,
 FROM public.usuarios_perfiles p;
 
 SELECT results_eq(
-  $$SELECT roles, ong_id FROM acceso_de WHERE id = 'c1000000-0000-0000-0000-0000000089c2'$$,
-  $$VALUES ('coordinador', 'c1000000-0000-0000-0000-000000000089'::uuid)$$,
+  $$SELECT roles FROM acceso_de WHERE id = 'c1000000-0000-0000-0000-0000000089c2'$$,
+  $$VALUES ('coordinador')$$,
   'Whoever signs up starts as coordinador, whatever role their metadata asks for'
 );
+
+UPDATE public.usuarios_perfiles SET aprobado = true WHERE email LIKE 'sin-%@example.test';
+UPDATE public.usuarios_perfiles SET ong_id = 'c1000000-0000-0000-0000-000000000089'
+WHERE id = 'c1000000-0000-0000-0000-0000000089c2';
 
 -- Every change is checked as it happens, so each refusal shows up here.
 SET CONSTRAINTS ALL IMMEDIATE;

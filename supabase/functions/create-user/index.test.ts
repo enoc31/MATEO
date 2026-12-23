@@ -46,7 +46,7 @@ const ROLES_ONG = ONG_ROLE_OPTIONS.map((option) => option.value);
 
 function scenario(callerRole: string | string[], tipo: string | null, rolesOngId = ONG_ID) {
   mocks.profile.mockResolvedValue({
-    data: { ong_id: ONG_ID, nombre_completo: 'Quien crea' },
+    data: { ong_id: ONG_ID, nombre_completo: 'Quien crea', aprobado: true },
     error: null,
   });
   mocks.roles.mockResolvedValue({
@@ -84,6 +84,7 @@ async function expectCreated(rol: string, ongId: string) {
     p_roles: [rol],
     p_ong_id: ongId,
   });
+  expect(mocks.update).toHaveBeenLastCalledWith({ aprobado: true });
 }
 
 async function expectRejected(rol: unknown, status: number) {
@@ -128,6 +129,15 @@ describe('create-user: the role of the new Usuario', () => {
     await expectRejected('pastor', 400);
   });
 
+  it('refuses an Administrador whose profile is not approved', async () => {
+    scenario('admin_iglesia', 'ekklesia');
+    mocks.profile.mockResolvedValue({
+      data: { ong_id: ONG_ID, nombre_completo: 'Quien crea', aprobado: false },
+      error: null,
+    });
+    await expectRejected('pastor', 400);
+  });
+
   it('gives the role with the single role while the base lacks the command', async () => {
     scenario('admin_iglesia', 'ekklesia');
     mocks.rpc.mockResolvedValue({ error: { code: 'PGRST202', message: 'not found' } });
@@ -135,7 +145,7 @@ describe('create-user: the role of the new Usuario', () => {
     expect(mocks.update).toHaveBeenCalledWith({ rol: 'pastor', ong_id: ONG_ID });
   });
 
-  it('reports a role the base refuses instead of announcing the Usuario', async () => {
+  it('leaves the account without approval when the base refuses its role', async () => {
     scenario('admin_iglesia', 'ekklesia');
     mocks.rpc.mockResolvedValue({ error: { code: '23514', message: 'refused' } });
     expect((await create('pastor')).status).toBe(400);
@@ -189,7 +199,12 @@ describe('create-user: the role of the new Usuario', () => {
     await expectRejected('coordinador', 400);
   });
 
-  it.each(['administrador', 'coordinador', 'super_admin'])(
+  it('rejects a role of an ONG from the platform panel in an Iglesia', async () => {
+    scenario('super_admin', 'ekklesia');
+    await expectRejected('coordinador', 403);
+  });
+
+  it.each(['administrador', 'pastor', 'super_admin'])(
     'lets the platform panel give %s in the chosen tenant',
     async (rol) => {
       scenario('super_admin', 'ekklesia');

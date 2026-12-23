@@ -117,7 +117,7 @@ describe.skipIf(!enabled)('internal income with local Supabase RLS', () => {
       // As create-user and accept-invitation give the role and the tenant.
       const { error: roleError } = await admin.rpc('fijar_acceso_usuario', {
         p_usuario_id: data.user.id,
-        p_roles: ['tesorero'],
+        p_roles: ['director'],
         p_ong_id: tenant,
       });
       if (roleError) throw roleError;

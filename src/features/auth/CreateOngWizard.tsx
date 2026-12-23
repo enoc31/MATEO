@@ -226,34 +226,19 @@ export const CreateOngWizardForm: React.FC<{
 
       // 2. Registrar la cuenta del Administrador en Supabase Auth
       if (!isSimulationMode) {
-        const { data: authData, error: authErr } = await supabase.auth.signUp({
+        const { error: authErr } = await supabase.auth.signUp({
           email: emailAdmin.trim(),
           password,
           options: {
             data: {
               nombre_completo: nombreAdmin.trim(),
               cargo: cargo.trim(),
-              aprobado: true, // El primer creador de la ONG es aprobado automáticamente como su Admin
-              ong_id: newOng.id,
             },
           },
         });
         if (authErr) throw authErr;
 
-        // Asegurar la inserción/actualización directa con aprobado=true
-        if (authData?.user) {
-          const { error: profileUpsertErr } = await supabase.from('usuarios_perfiles').upsert({
-            id: authData.user.id,
-            email: emailAdmin.trim(),
-            nombre_completo: nombreAdmin.trim(),
-            aprobado: true,
-            ong_id: newOng.id,
-          });
-          if (profileUpsertErr) {
-            console.warn('Aviso al sincronizar perfil de administrador:', profileUpsertErr.message);
-          }
-        }
-
+        // La cuenta espera aprobación: la plataforma le da su Iglesia y su rol.
         // 3. Notificar al Super Admin vía Edge Function
         supabase.functions
           .invoke('notify-registration', {
@@ -905,8 +890,8 @@ export const CreateOngWizardForm: React.FC<{
                 <p className="cow-email-verify-text">
                   Hemos enviado un enlace de confirmación a{' '}
                   <span className="cow-email-highlight">{emailAdmin}</span>. Por favor, revisa tu
-                  bandeja de entrada y haz clic en el enlace para habilitar tu cuenta e ingresar al
-                  sistema.
+                  bandeja de entrada y haz clic en el enlace. Podrás ingresar cuando el equipo de
+                  MATEO apruebe tu cuenta.
                 </p>
               </div>
 

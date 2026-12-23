@@ -193,6 +193,13 @@ describe('UserManagement', () => {
     });
   });
 
+  it('does not offer to suspend oneself', async () => {
+    vi.mocked(api.getUsers).mockResolvedValue([{ ...mockUsers[0], id: auth.profile.id }] as never);
+    render(<UserManagement />);
+    expect(await screen.findByText('Antonio Alvarado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Suspender/i })).not.toBeInTheDocument();
+  });
+
   describe('Roles de sistema in an Iglesia', () => {
     const ANTONIO = {
       id: '2bccc06f-5132-4290-bd5d-c94edfc3e37d',
