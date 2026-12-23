@@ -74,6 +74,26 @@ async function main() {
           'tests/local-postgres/usuario-roles-check.sql',
         ],
       },
+      {
+        name: 'retirar-cargo-eclesiastico',
+        db: 'cargo_eclesiastico_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/cargo-eclesiastico-setup.sql',
+          'supabase/migrations/20261209040000_condicion_membresia.sql',
+          'tests/local-postgres/condicion-transicion-check.sql',
+          'tests/local-postgres/cargo-eclesiastico-after-95.sql',
+          // First, with a cargo that would be lost: it must abort and change nothing.
+          {
+            file: 'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
+            falla: 'No se retira cargo_eclesiastico: 1 cargos',
+          },
+          'tests/local-postgres/cargo-eclesiastico-aborted-check.sql',
+          'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
+          'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
+          'tests/local-postgres/cargo-eclesiastico-check.sql',
+        ],
+      },
     ];
 
     for (const suite of suites) {
@@ -97,7 +117,9 @@ async function main() {
         }
       }
 
-      for (const file of suite.files) {
+      for (const paso of suite.files) {
+        // `falla`: the file must be refused with that message.
+        const { file, falla } = typeof paso === 'string' ? { file: paso } : paso;
         const result = docker(
           [
             'exec',
@@ -114,6 +136,12 @@ async function main() {
           ],
           { input: readFileSync(file, 'utf8') },
         );
+        if (falla) {
+          if (result.status === 0 || !result.stderr.includes(falla)) {
+            throw new Error(`${file}: expected «${falla}», got: ${result.stderr || 'success'}`);
+          }
+          continue;
+        }
         if (result.status !== 0) throw new Error(`${file}: ${result.stderr || result.stdout}`);
       }
       console.log(`Local PostgreSQL ${suite.name} checks passed.`);
