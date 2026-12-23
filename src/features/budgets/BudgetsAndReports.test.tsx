@@ -33,7 +33,6 @@ vi.mock('xlsx', () => ({
 type MockProfile = {
   id: string;
   ong_id: string;
-  rol: string;
   roles: string[];
   aprobado: boolean;
   email: string;
@@ -70,7 +69,6 @@ const setupMocks = (
     profile: {
       id: 'user-1',
       ong_id: userOngId,
-      rol: 'administrador',
       roles: ['administrador'],
       aprobado: true,
       email: 'test@test.com',

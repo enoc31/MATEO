@@ -233,7 +233,6 @@ export const CreateOngWizardForm: React.FC<{
             data: {
               nombre_completo: nombreAdmin.trim(),
               cargo: cargo.trim(),
-              rol: 'administrador',
               aprobado: true, // El primer creador de la ONG es aprobado automáticamente como su Admin
               ong_id: newOng.id,
             },
@@ -241,13 +240,12 @@ export const CreateOngWizardForm: React.FC<{
         });
         if (authErr) throw authErr;
 
-        // Asegurar la inserción/actualización directa con rol administrador y aprobado=true
+        // Asegurar la inserción/actualización directa con aprobado=true
         if (authData?.user) {
           const { error: profileUpsertErr } = await supabase.from('usuarios_perfiles').upsert({
             id: authData.user.id,
             email: emailAdmin.trim(),
             nombre_completo: nombreAdmin.trim(),
-            rol: 'administrador',
             aprobado: true,
             ong_id: newOng.id,
           });

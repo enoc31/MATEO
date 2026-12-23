@@ -4,7 +4,7 @@ import {
   ACCESS_MANAGE_ROLES,
   EKKLESIA_ROLE_OPTIONS,
   hasAnyRole,
-  resolveUserRoles,
+  rolesDelPerfil,
 } from '../utils/rolePermissions';
 import { requisitionsApi, type Invitation, type UserRole, type UserWithOng } from './api';
 import { PERSONAS_KEY, PERSONA_NO_ENCONTRADA } from './personas';
@@ -141,7 +141,6 @@ interface PerfilRow {
   id: string;
   nombre_completo: string | null;
   email: string | null;
-  rol: UserRole;
 }
 
 export const usuarioPersonaApi = {
@@ -154,13 +153,13 @@ export const usuarioPersonaApi = {
         id: perfil.id,
         nombre: nombreDeUsuario(perfil.nombre_completo),
         email: perfil.email,
-        roles: resolveUserRoles(perfil.rol, null),
+        roles: rolesDelPerfil(perfil),
       };
     }
 
     const { data, error } = await supabase
       .from('usuarios_perfiles')
-      .select('id, nombre_completo, email, rol')
+      .select('id, nombre_completo, email')
       .eq('persona_id', personaId)
       .maybeSingle<PerfilRow>();
     if (error) throw new Error('No se pudo consultar el acceso de la Persona.', { cause: error });
@@ -169,7 +168,7 @@ export const usuarioPersonaApi = {
       id: data.id,
       nombre: nombreDeUsuario(data.nombre_completo),
       email: data.email ?? '',
-      roles: await loadUserRoles(supabase, data.id, data.rol),
+      roles: await loadUserRoles(supabase, data.id),
     };
   },
 
@@ -186,7 +185,7 @@ export const usuarioPersonaApi = {
     } else {
       const { data, error } = await supabase
         .from('usuarios_perfiles')
-        .select('id, nombre_completo, email, rol')
+        .select('id, nombre_completo, email')
         .eq('ong_id', ongId)
         .eq('aprobado', true)
         .is('persona_id', null)

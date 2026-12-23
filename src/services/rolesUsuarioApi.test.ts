@@ -2,23 +2,36 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const config = vi.hoisted(() => ({ isSimulationMode: true }));
 const rpc = vi.hoisted(() => vi.fn());
+const update = vi.hoisted(() => vi.fn());
 
 vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
-vi.mock('../supabaseClient', () => ({ supabase: { rpc } }));
+vi.mock('../supabaseClient', () => ({
+  supabase: {
+    rpc,
+    from: () => ({
+      update: (cambios: unknown) => ({ eq: () => ({ select: () => update(cambios) }) }),
+    }),
+  },
+}));
 
 import {
   ROLES_DE_IGLESIA,
   QUITARSE_ADMINISTRADOR,
+  SIN_PERMISO_PLATAFORMA,
+  SIN_PERMISO_ROL_ONG,
   SIN_PERMISO_ROLES,
+  UN_SOLO_ROL_EN_ONG,
   rolesOfrecidos,
   rolesUsuarioApi,
   validarRoles,
   type UsuarioConRoles,
 } from './rolesUsuarioApi';
+import type { UserRole } from '../context/AuthContext';
 import { EKKLESIA_ROLE_OPTIONS } from '../utils/rolePermissions';
+import { SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
 
 const ADMIN = { roles: ['admin_iglesia' as const] };
-const TESORERO: UsuarioConRoles = { id: 'u-1', rol: 'tesorero', roles: ['tesorero'] };
+const TESORERO: UsuarioConRoles = { id: 'u-1', roles: ['tesorero'] };
 
 const guardarPerfil = (perfil: Record<string, unknown>) =>
   localStorage.setItem('cnbv_profiles', JSON.stringify({ 'u-1': perfil }));
@@ -31,9 +44,7 @@ describe('The roles a Usuario of an Iglesia may hold', () => {
 
   it('include the legacy administrador only where it is held', () => {
     expect(rolesOfrecidos(TESORERO)).toEqual([...ROLES_DE_IGLESIA]);
-    expect(rolesOfrecidos({ id: 'u-2', rol: 'administrador', roles: ['administrador'] })[0]).toBe(
-      'administrador',
-    );
+    expect(rolesOfrecidos({ id: 'u-2', roles: ['administrador'] })[0]).toBe('administrador');
   });
 
   it('are at least one, all of them from the Iglesia', () => {
@@ -53,24 +64,41 @@ describe('Changing the roles in the simulation', () => {
     rpc.mockReset();
   });
 
-  it('keeps every role and the single role among them', async () => {
+  it('keeps exactly the chosen roles, also in a profile saved with a single role', async () => {
     guardarPerfil({ id: 'u-1', rol: 'tesorero' });
 
     await expect(
       rolesUsuarioApi.cambiar(TESORERO, ['secretario', 'tesorero'], ADMIN),
     ).resolves.toEqual(['tesorero', 'secretario']);
-    expect(perfilGuardado()).toMatchObject({ rol: 'tesorero', roles: ['tesorero', 'secretario'] });
+    expect(perfilGuardado()).toEqual({ id: 'u-1', roles: ['tesorero', 'secretario'] });
   });
 
-  it('moves the single role to the first role kept when it goes', async () => {
-    guardarPerfil({ id: 'u-1', rol: 'tesorero', roles: ['tesorero', 'secretario'] });
+  it('leaves a Usuario of an ONG with one role, chosen by its Administrador', async () => {
+    guardarPerfil({ id: 'u-1', roles: ['coordinador'] });
+    const admin = { roles: ['administrador'] };
 
-    await rolesUsuarioApi.cambiar(
-      { id: 'u-1', rol: 'tesorero', roles: ['tesorero', 'secretario'] },
-      ['secretario', 'pastor'],
-      ADMIN,
+    await rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', admin);
+    expect(perfilGuardado()).toEqual({ id: 'u-1', roles: ['auditor'] });
+
+    await expect(rolesUsuarioApi.cambiarEnOng('u-1', 'super_admin', admin)).rejects.toThrow();
+    await expect(
+      rolesUsuarioApi.cambiarEnOng('u-1', 'administrador', { roles: ['auditor'] }),
+    ).rejects.toThrow(SIN_PERMISO_ROL_ONG);
+    expect(perfilGuardado()).toEqual({ id: 'u-1', roles: ['auditor'] });
+  });
+
+  it('lets only the platform move a Usuario, with one role into an ONG', async () => {
+    guardarPerfil({ id: 'u-1', roles: ['pastor', 'tesorero'], ong_id: SIMULATED_IGLESIA.id });
+    const plataforma = { roles: ['super_admin'] };
+    const mover = (roles: UserRole[], actor: { roles: string[] }) =>
+      rolesUsuarioApi.fijarAcceso('u-1', roles, SIMULATED_ONG.id, actor);
+
+    await expect(mover(['auditor'], { roles: ['administrador'] })).rejects.toThrow(
+      SIN_PERMISO_PLATAFORMA,
     );
-    expect(perfilGuardado()).toMatchObject({ rol: 'pastor', roles: ['pastor', 'secretario'] });
+    await expect(mover(['pastor', 'tesorero'], plataforma)).rejects.toThrow(UN_SOLO_ROL_EN_ONG);
+    await mover(['auditor'], plataforma);
+    expect(perfilGuardado()).toEqual({ id: 'u-1', roles: ['auditor'], ong_id: SIMULATED_ONG.id });
   });
 
   it('refuses a Usuario left without roles, and anyone but the Administrador', async () => {
@@ -97,7 +125,7 @@ describe('The Administrador and their own roles', () => {
   it('cannot take away their own Administrador role, but may add others', async () => {
     guardarPerfil({ id: 'u-1', rol: 'admin_iglesia' });
     const yo = { id: 'u-1', roles: ['admin_iglesia' as const] };
-    const usuario: UsuarioConRoles = { id: 'u-1', rol: 'admin_iglesia', roles: ['admin_iglesia'] };
+    const usuario: UsuarioConRoles = { id: 'u-1', roles: ['admin_iglesia'] };
 
     await expect(rolesUsuarioApi.cambiar(usuario, ['tesorero'], yo)).rejects.toThrow(
       QUITARSE_ADMINISTRADOR,
@@ -112,6 +140,37 @@ describe('Changing the roles with Supabase', () => {
   beforeEach(() => {
     config.isSimulationMode = false;
     rpc.mockReset();
+    update.mockReset();
+  });
+
+  describe('while the base lacks the new commands', () => {
+    const PLATAFORMA = { roles: ['super_admin'] };
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+      update.mockResolvedValue({ data: [{ id: 'u-1' }], error: null });
+    });
+
+    it('writes the single role, with the tenant when it changes', async () => {
+      await rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', { roles: ['administrador'] });
+      expect(update).toHaveBeenLastCalledWith({ rol: 'auditor' });
+      await rolesUsuarioApi.fijarAcceso('u-1', ['director'], 'ong-2', PLATAFORMA);
+      expect(update).toHaveBeenLastCalledWith({ rol: 'director', ong_id: 'ong-2' });
+    });
+
+    it('never drops roles it cannot write', async () => {
+      await expect(
+        rolesUsuarioApi.fijarAcceso('u-1', ['pastor', 'tesorero'], 'ong-2', PLATAFORMA),
+      ).rejects.toThrow('No se pudieron guardar los roles');
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('does not report as saved a write that RLS ignored', async () => {
+      update.mockResolvedValue({ data: [], error: null });
+      await expect(
+        rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', { roles: ['administrador'] }),
+      ).rejects.toThrow('No se pudieron guardar los roles');
+    });
   });
 
   it('sends the whole set at once and resolves with what the base kept', async () => {

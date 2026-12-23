@@ -10,29 +10,18 @@ import {
   hasRole,
   isMinistryLeaderOnly,
   maskPersonName,
-  resolveUserRoles,
+  rolesDelPerfil,
   rolesOrDefault,
   slugifyCategoriaAporte,
 } from './rolePermissions';
 
-describe('resolveUserRoles: the set of Roles de sistema of a Usuario', () => {
-  it('uses the rows of the role table, without repeating the single role', () => {
-    expect(
-      resolveUserRoles('secretario', [{ rol: 'secretario' }, { rol: 'lider_ministerio' }]),
-    ).toEqual(['secretario', 'lider_ministerio']);
-  });
-
-  it('falls back to the single role when the role table could not be read or is empty', () => {
-    expect(resolveUserRoles('tesorero', null)).toEqual(['tesorero']);
-    expect(resolveUserRoles('tesorero', undefined)).toEqual(['tesorero']);
-    expect(resolveUserRoles('tesorero', [])).toEqual(['tesorero']);
-  });
-
-  it('always keeps the single role while it exists, even before the table catches up', () => {
-    expect(resolveUserRoles('super_admin', [{ rol: 'coordinador' }])).toEqual([
-      'super_admin',
-      'coordinador',
-    ]);
+describe('rolesDelPerfil: the roles of a simulated profile', () => {
+  it.each([
+    ['its roles', { roles: ['pastor', 'tesorero'] }, ['pastor', 'tesorero']],
+    ['the single role of a profile saved before', { rol: 'pastor' }, ['pastor']],
+    ['none when it has none', {}, []],
+  ])('are %s', (_case, perfil, roles) => {
+    expect(rolesDelPerfil<string>(perfil)).toEqual(roles);
   });
 });
 

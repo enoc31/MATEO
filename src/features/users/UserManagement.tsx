@@ -14,7 +14,6 @@ interface UserItem {
   id: string;
   email: string;
   nombre_completo: string;
-  rol: UserRole;
   roles: UserRole[];
   aprobado: boolean;
   ong_id?: string;
@@ -63,7 +62,7 @@ export const UserManagement: React.FC = () => {
       // Inicializar roles temporales con los roles actuales
       const roles: { [userId: string]: UserRole } = {};
       typedUsers.forEach((user) => {
-        roles[user.id] = user.rol;
+        roles[user.id] = user.roles[0];
       });
       setTempRoles(roles);
     } catch (err: unknown) {
@@ -85,16 +84,17 @@ export const UserManagement: React.FC = () => {
     }));
   };
 
-  const handleApprove = async (userId: string) => {
+  const handleApprove = async (user: UserItem) => {
     setError(null);
     setSuccess(null);
-    const selectedRole = tempRoles[userId];
+    const selectedRole = tempRoles[user.id];
     try {
-      // In an Iglesia the roles are already chosen with «Cambiar roles».
-      await api.updateUserProfile(
-        userId,
-        esIglesia ? { aprobado: true } : { aprobado: true, rol: selectedRole },
-      );
+      // In an Iglesia the roles are already chosen with «Cambiar roles». In an ONG
+      // the role goes first: nobody is approved with one that was not chosen.
+      if (!esIglesia && selectedRole && !user.roles.includes(selectedRole)) {
+        await rolesUsuarioApi.cambiarEnOng(user.id, selectedRole, profile ?? { roles: [] });
+      }
+      await api.updateUserProfile(user.id, { aprobado: true });
       setSuccess('Usuario aprobado correctamente.');
       await loadUsers();
     } catch (err: unknown) {
@@ -108,7 +108,7 @@ export const UserManagement: React.FC = () => {
     setSuccess(null);
     const selectedRole = tempRoles[userId];
     try {
-      await api.updateUserProfile(userId, { rol: selectedRole });
+      await rolesUsuarioApi.cambiarEnOng(userId, selectedRole, profile ?? { roles: [] });
       setSuccess('Rol de usuario actualizado correctamente.');
       await loadUsers();
     } catch (err: unknown) {
@@ -192,7 +192,7 @@ export const UserManagement: React.FC = () => {
   const targetOngId = activeOng?.id || profile?.ong_id;
 
   const filteredUsers = users.filter((user) => {
-    if (user.rol === 'super_admin') return false;
+    if (user.roles.includes('super_admin')) return false;
     if (targetOngId && user.ong_id && user.ong_id !== targetOngId) return false;
 
     const matchesSearch =
@@ -652,8 +652,8 @@ export const UserManagement: React.FC = () => {
             </thead>
             <tbody>
               {filteredUsers.map((user) => {
-                const currentTempRole = tempRoles[user.id] || user.rol;
-                const isRoleChanged = !esIglesia && currentTempRole !== user.rol;
+                const currentTempRole = tempRoles[user.id] || user.roles[0];
+                const isRoleChanged = !esIglesia && currentTempRole !== user.roles[0];
 
                 return (
                   <tr
@@ -732,7 +732,7 @@ export const UserManagement: React.FC = () => {
                         {!user.aprobado ? (
                           // Usuario Pendiente
                           <button
-                            onClick={() => handleApprove(user.id)}
+                            onClick={() => handleApprove(user)}
                             className="btn btn-primary"
                             style={{
                               padding: '0.4rem 0.8rem',
