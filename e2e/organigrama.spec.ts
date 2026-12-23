@@ -380,14 +380,17 @@ test.describe('Organigrama de la Iglesia en escritorio', () => {
     await expect(page.locator('.org-box.is-fuera', { hasText: 'Damas' })).toHaveCount(1);
   });
 
-  test('bajo 900 px se ve el mismo organigrama, sin navegador ni minimapa', async ({ page }) => {
-    await page.setViewportSize({ width: 820, height: 900 });
+  test('desde 900 px se ve el organigrama con su navegador; por debajo, por niveles', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
     await page.goto('/app/estructura');
-
+    const nav = page.getByRole('complementary', { name: 'Navegador del Organigrama' });
+    await expect(nav).toBeVisible();
     await expect(box(page, 'Ministerio de Jóvenes')).toBeVisible();
-    await expect(
-      page.getByRole('complementary', { name: 'Navegador del Organigrama' }),
-    ).toBeHidden();
-    await expect(page.locator('.org-minimap')).toBeHidden();
+
+    await page.setViewportSize({ width: 899, height: 900 });
+    await expect(page.getByRole('tab', { name: /^Sub-unidades/ })).toBeVisible();
+    await expect(nav).toHaveCount(0);
   });
 });
