@@ -7,6 +7,8 @@ import {
   toActiveIncomeCategoryOptions,
   type MedioPagoAporte,
 } from '../../services/financeApi';
+import { directorioApi } from '../../services/directorio';
+import { iglesiaDe } from '../../services/organizacion';
 import { useAuth } from '../../context/AuthContext';
 import {
   BANCOS_VENEZUELA,
@@ -53,6 +55,7 @@ export const InternalBankIncomePageContent: React.FC<{
   navigate: (path: string | number) => void;
 }> = ({ navigate }) => {
   const { profile, activeOng } = useAuth();
+  const roles = profile?.roles.join(',');
   const resolvedOngId = activeOng?.id || profile?.ong_id || '11111111-1111-1111-1111-111111111111';
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
@@ -74,9 +77,10 @@ export const InternalBankIncomePageContent: React.FC<{
 
   useEffect(() => {
     const loadData = async () => {
+      const iglesia = iglesiaDe(activeOng);
       try {
         const [memList, rateByDate, catList] = await Promise.all([
-          api.getBeneficiaries(),
+          iglesia && profile ? directorioApi.fichas(iglesia, profile) : api.getBeneficiaries(),
           api.getTasaByDate(fecha),
           typeof financeApi.getCategoriasIngreso === 'function'
             ? financeApi.getCategoriasIngreso(resolvedOngId)
@@ -103,7 +107,7 @@ export const InternalBankIncomePageContent: React.FC<{
       }
     };
     void loadData();
-  }, [fecha, resolvedOngId]);
+  }, [fecha, resolvedOngId, roles]);
 
   const handleMemberSelect = (member: Beneficiary | null) => {
     if (member) {
@@ -499,6 +503,7 @@ export const InternalIncomePageContent: React.FC<{
   navigate: (path: string | number) => void;
 }> = ({ navigate }) => {
   const { profile, activeOng } = useAuth();
+  const roles = profile?.roles.join(',');
   const resolvedOngId = activeOng?.id || profile?.ong_id || '11111111-1111-1111-1111-111111111111';
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
@@ -528,9 +533,10 @@ export const InternalIncomePageContent: React.FC<{
 
   useEffect(() => {
     const loadData = async () => {
+      const iglesia = iglesiaDe(activeOng);
       try {
         const [memList, rateByDate, catList] = await Promise.all([
-          api.getBeneficiaries(),
+          iglesia && profile ? directorioApi.fichas(iglesia, profile) : api.getBeneficiaries(),
           api.getTasaByDate(fecha),
           typeof financeApi.getCategoriasIngreso === 'function'
             ? financeApi.getCategoriasIngreso(resolvedOngId)
@@ -564,7 +570,7 @@ export const InternalIncomePageContent: React.FC<{
       }
     };
     void loadData();
-  }, [fecha, resolvedOngId]);
+  }, [fecha, resolvedOngId, roles]);
 
   const sessionSummary = calculateMultiCurrencySessionSummary(cashCounts, cashRates);
   const activeConeCodesKey = sessionSummary.activeCones.map((c) => c.code).join(',');

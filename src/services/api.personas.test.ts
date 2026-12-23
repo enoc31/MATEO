@@ -44,6 +44,17 @@ describe('Writing on a Persona with Supabase', () => {
     );
   });
 
+  it('of a limited file goes to its view, without the tags that only the base keeps', async () => {
+    const { api } = await import('./api');
+    editada.mockResolvedValue({ data: { id: 'p-1' }, error: null });
+
+    await api.updateBeneficiary('p-1', { telefono: '1' }, 'ong-1', 'fichas_limitadas');
+    borradas.mockResolvedValue({ data: [{ id: 'p-1' }], error: null });
+    await api.deleteBeneficiary('p-1', 'ong-1', 'fichas_limitadas');
+
+    expect(new Set(from.mock.calls.flat())).toEqual(new Set(['fichas_limitadas']));
+  });
+
   it.each([
     [true, 'no puedes eliminar a todas sus Personas'],
     [false, 'fuera de tu Alcance'],

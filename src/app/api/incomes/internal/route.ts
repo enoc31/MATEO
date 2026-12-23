@@ -1,4 +1,5 @@
 import { parseInternalIncome } from '../../../../services/internalIncomeCommand';
+import { fuenteDePersonas } from '../../../../services/fuentes';
 import { authenticatedTenant } from '../../../../server/authenticatedTenant';
 
 export const runtime = 'nodejs';
@@ -9,7 +10,7 @@ const allowedRoles = new Set(['administrador', 'admin_iglesia', 'tesorero', 'dir
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticatedTenant(request, allowedRoles);
   if ('response' in auth) return auth.response;
-  const { supabase, ongId } = auth;
+  const { supabase, ongId, roles, tipoOrganizacion } = auth;
 
   let input: unknown;
   let row: ReturnType<typeof parseInternalIncome>;
@@ -25,7 +26,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   for (const [table, id] of [
-    ['beneficiarios', row.miembro_id],
+    [fuenteDePersonas({ roles }, tipoOrganizacion === 'ekklesia'), row.miembro_id],
     ['cuentas_receptoras_iglesia', row.cuenta_receptora_id],
   ] as const) {
     if (!id) continue;

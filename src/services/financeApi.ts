@@ -10,6 +10,7 @@ import {
 } from './api';
 import type { UsuarioDeIglesia } from './alcance';
 import { directorioApi } from './directorio';
+import { fuenteDePersonas } from './fuentes';
 import type { IglesiaRef } from './organizacion';
 import { uploadToGCS } from './storage';
 import { compressImage } from '../utils/imageCompression';
@@ -622,7 +623,7 @@ export const financeApi = {
       );
       if (memberIds.length > 0) {
         const { data: membersData } = await supabase
-          .from('beneficiarios')
+          .from(fuenteDePersonas(lector?.usuario, Boolean(lector)))
           .select('id, nombre, apellido, cedula')
           .in('id', memberIds);
         const memberMap = new Map<string, { nombre: string; cedula: string | null }>();

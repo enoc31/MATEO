@@ -1,3 +1,4 @@
+import type { FuenteDePersonas } from './fuentes';
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
@@ -169,6 +170,8 @@ export interface Beneficiary {
   /** Condición de membresía of an Iglesia's Persona (#95); changed only through condicionApi. */
   condicion?: Condicion;
   motivo_inactividad?: MotivoInactividad | null;
+  /** False when the reader gets her file without direccion nor enfermedad. */
+  lee_datos_sensibles?: boolean;
 }
 
 export interface ExpenseReceipt {
@@ -2250,7 +2253,11 @@ export const api = {
     }
   },
 
-  deleteJornada: async (id: string, deleteBeneficiaries: boolean): Promise<void> => {
+  deleteJornada: async (
+    id: string,
+    deleteBeneficiaries: boolean,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<void> => {
     if (!isSimulationMode) {
       // RLS would skip those Personas without an error, and leave them behind.
       const { data: sinAcceso, error: aError } = await supabase.rpc(
@@ -2260,14 +2267,11 @@ export const api = {
       if (aError) throw aError;
       if (sinAcceso) throw new JornadaNoEliminada(deleteBeneficiaries);
       if (deleteBeneficiaries) {
-        const { error: bError } = await supabase
-          .from('beneficiarios')
-          .delete()
-          .eq('jornada_id', id);
+        const { error: bError } = await supabase.from(fuente).delete().eq('jornada_id', id);
         if (bError) throw bError;
       } else {
         const { error: uError } = await supabase
-          .from('beneficiarios')
+          .from(fuente)
           .update({ jornada_id: null })
           .eq('jornada_id', id);
         if (uError) throw uError;
@@ -2292,14 +2296,19 @@ export const api = {
     }
   },
 
-  getBeneficiaries: async (ongId?: string): Promise<Beneficiary[]> => {
+  getBeneficiaries: async (
+    ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<Beneficiary[]> => {
     let rawList: Beneficiary[];
     if (!isSimulationMode) {
-      const SELECT_COLUMNS =
-        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, areas_ministeriales, condicion, motivo_inactividad';
+      const SELECT_COLUMNS: string =
+        fuente === 'fichas_limitadas'
+          ? '*'
+          : 'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, areas_ministeriales, condicion, motivo_inactividad';
 
       let query = supabase
-        .from('beneficiarios')
+        .from(fuente)
         .select(SELECT_COLUMNS)
         .order('created_at', { ascending: false });
 
@@ -2312,7 +2321,7 @@ export const api = {
       if (error && error.code !== '42P01') {
         console.warn('Error getBeneficiaries con select optimizado, intentando fallback:', error);
         let fallbackQuery = supabase
-          .from('beneficiarios')
+          .from(fuente)
           .select('*')
           .order('created_at', { ascending: false });
         if (ongId) {
@@ -2325,7 +2334,7 @@ export const api = {
           console.warn('Error getBeneficiaries fallback:', fallbackRes.error);
         }
       }
-      rawList = (resultData as Beneficiary[]) || [];
+      rawList = (resultData as unknown as Beneficiary[] | null) || [];
     } else {
       const all = JSON.parse(localStorage.getItem('cnbv_beneficiaries') || '[]');
       rawList = ongId ? all.filter((b: any) => b.ong_id === ongId) : all;
@@ -2507,14 +2516,15 @@ export const api = {
     id: string,
     updates: Partial<Beneficiary>,
     ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
   ): Promise<Beneficiary> => {
     if (!isSimulationMode) {
       // 1. Obtener registro previo para actualizar la etiqueta META en tipo_donacion si existe
-      const { data: currentRecord } = await supabase
-        .from('beneficiarios')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
+      // En fichas_limitadas la actualiza la base.
+      const { data: currentRecord } =
+        fuente === 'beneficiarios'
+          ? await supabase.from(fuente).select('*').eq('id', id).maybeSingle()
+          : { data: null };
 
       const finalUpdates: Record<string, any> = { ...updates };
 
@@ -2539,7 +2549,7 @@ export const api = {
         }
       }
 
-      let query = supabase.from('beneficiarios').update(finalUpdates).eq('id', id);
+      let query = supabase.from(fuente).update(finalUpdates).eq('id', id);
       if (ongId) {
         query = query.eq('ong_id', ongId);
       }
@@ -2577,9 +2587,13 @@ export const api = {
     }
   },
 
-  deleteBeneficiary: async (id: string, ongId?: string): Promise<void> => {
+  deleteBeneficiary: async (
+    id: string,
+    ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<void> => {
     if (!isSimulationMode) {
-      let query = supabase.from('beneficiarios').delete().eq('id', id);
+      let query = supabase.from(fuente).delete().eq('id', id);
       if (ongId) {
         query = query.eq('ong_id', ongId);
       }
