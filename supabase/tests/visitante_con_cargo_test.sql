@@ -111,7 +111,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$SELECT public.registrar_visitante_con_cargo(
       'Rita', 'Ajena', '1999-09-09', (SELECT otra_raiz FROM ids), (SELECT miembro FROM ids))$$,
-  '23503',
+  '42501',
   NULL,
   'nor a Unidad of another Iglesia'
 );
@@ -157,7 +157,7 @@ SELECT throws_ok(
   'that is not in the future'
 );
 
--- ── The Administrador too; the Pastor not yet (#102) ─────────────────────
+-- ── The Administrador too; not a Pastor without Alcance (#102) ─────────────────────
 SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-0000-0000-000000000098', true);
 SELECT is(
   (SELECT unidad_id FROM public.registrar_visitante_con_cargo(
@@ -171,8 +171,8 @@ SELECT throws_ok(
   $$SELECT public.registrar_visitante_con_cargo(
       'Rita', 'Pastoral', '1999-09-09', 'd1000000-0000-0000-0000-000000000098', (SELECT miembro FROM ids))$$,
   '42501',
-  'Solo el Administrador o el Secretario registran Visitantes con Cargo.',
-  'The Pastor does not, until the Alcance'
+  'Esa Unidad está fuera de tu Alcance.',
+  'A Pastor without Alcance does not'
 );
 SELECT is(
   (SELECT count(*)::int FROM public.beneficiarios WHERE nombre = 'Rita'),

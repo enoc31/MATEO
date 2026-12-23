@@ -1,14 +1,14 @@
 import { useId } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { AvatarDePersona, MasLideres } from './Avatares';
-import { LIDERES_EN_CAJA, resumenCargos, textoPersonas } from './cargosTexto';
+import { FUERA_DE_TU_ALCANCE, LIDERES_EN_CAJA, resumenCargos, textoPersonas } from './cargosTexto';
 import { tipoMeta, tonoClase, unidadLabel, useChartUi } from './chartUi';
 import type { UnidadNode } from './orgLayout';
 
 /**
  * One box of the chart: Tipo, name, up to two leaders and «+N» (#96), how many
- * Personas have a Cargo there when the Usuario sees them, and the +N / −
- * toggle of its sub-Unidades.
+ * Personas have a Cargo there or that it is outside the Alcance (#102), and the
+ * +N / − toggle of its sub-Unidades.
  */
 export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
   const ui = useChartUi();
@@ -26,6 +26,7 @@ export function UnidadNodeView({ data }: NodeProps<UnidadNode>) {
     'org-box',
     tonoClase(ui.org, u),
     u.archivada ? 'is-archived' : '',
+    cargos && cargos.personasConCargo(u.id) === null ? 'is-fuera' : '',
     u.id === ui.focusUnit ? 'is-focus' : '',
     cargoResaltado ? 'is-persona' : '',
   ]
@@ -108,11 +109,9 @@ function CargosDeLaCaja({ unidadId, resumenId }: { unidadId: string; resumenId: 
           </span>
         ))}
       </span>
-      {personas !== null && (
-        <span className="org-box-personas" aria-hidden="true">
-          {textoPersonas(personas)}
-        </span>
-      )}
+      <span className="org-box-personas" aria-hidden="true">
+        {personas === null ? FUERA_DE_TU_ALCANCE : textoPersonas(personas)}
+      </span>
       <span id={resumenId} className="org-sr">
         {resumenCargos(cargos, unidadId)}
       </span>

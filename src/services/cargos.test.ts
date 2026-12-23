@@ -9,15 +9,14 @@ const supabase = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
 vi.mock('../supabaseClient', () => ({ supabase }));
 
+import { crearAlcance } from './alcance';
 import {
   CARGO_YA_TERMINADO,
-  SIN_PERMISO_CARGOS,
   avisosDeAsignacion,
   avisosDeVisitanteConCargo,
   cargosActivos,
   cargosApi,
   crearCargos,
-  puedeAsignarCargos,
   sinCargosEnUnidad,
   validarVisitante,
   validarAsignacion,
@@ -26,20 +25,32 @@ import {
   type PersonaBuscada,
 } from './cargos';
 import { condicionApi } from './condicion';
-import { organizacionApi, type Organizacion } from './organizacion';
+import { crearOrganizacion, organizacionApi, type Organizacion } from './organizacion';
 import { personasDemoIglesia } from './personasDemo';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
 
 const IGLESIA = { id: SIMULATED_IGLESIA.id, nombre: SIMULATED_IGLESIA.nombre };
-const SECRETARIO = { nombre: 'Marta Ruiz', roles: ['secretario'] };
-const ADMINISTRADOR = { nombre: 'Elena Mora', roles: ['admin_iglesia'] };
-const PASTOR = { nombre: 'Juan Pérez', roles: ['pastor'] };
+const SECRETARIO = { id: 'u-marta', nombre: 'Marta Ruiz', roles: ['secretario'] };
+/** Linked with no Persona: what a Pastor or Líder with an Alcance does is in alcance.test.ts. */
+const PASTOR = { id: 'u-juan', nombre: 'Juan Pérez', roles: ['pastor'] };
 const JOVENES = 'demo-u-jovenes';
 const LIDER = 'demo-cargo-lider';
 const COLIDER = 'demo-cargo-colider';
 const MIEMBRO = 'demo-cargo-miembro';
 /** Today in Venezuela, where the Iglesias are. */
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+
+/** The Alcance of a Usuario who leads no Unidad. */
+const alcanceDe = (org: Organizacion, { roles }: { roles: string[] }) =>
+  crearAlcance(org, { roles, lideradas: [] });
+/** The Organigrama of the tests with Supabase. */
+const ORG_SUPABASE = crearOrganizacion(
+  [
+    { id: 'u-raiz', nombre: 'Iglesia', tipoId: null, parentId: null, archivada: false },
+    { id: 'u-jov', nombre: 'Jóvenes', tipoId: 't', parentId: 'u-raiz', archivada: false },
+  ],
+  [{ id: 't', nombre: 'Ministerio', orden: 1, activo: true }],
+);
 
 /** The first Persona the search gives for the text. */
 async function buscar(texto: string): Promise<PersonaBuscada> {
@@ -64,7 +75,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('shows the leaders of a Unidad by Cargo, and counts every Persona with a Cargo', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
 
     expect(nombres(cargos, cargos.lideres(JOVENES))).toEqual([
       'Andrés Rojas · Líder',
@@ -82,7 +93,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('lists every Persona of the Iglesia to a Rol global, by name, each with her Cargos in the catalog order', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const enUnidades = (personaId: string) =>
       cargos
         .cargosDePersona(personaId)
@@ -111,7 +122,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('keeps listing a Persona whose last Cargo ended, without Cargos', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     // As the screen keeps them once a Cargo ends: the Persona stays, her Cargo goes.
     const despues = crearCargos({
       ...cargos.datos,
@@ -123,36 +134,34 @@ describe('Cargos in the simulation', () => {
     expect(despues.cargosDePersona('demo-persona-5')).toEqual([]);
   });
 
-  it('lets a Pastor read only the Cargos de liderazgo, without the number of Personas', async () => {
-    const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
-    const delTesorero = await cargosApi.cargar(IGLESIA, { roles: ['tesorero'] });
+  it('without Alcance, a Pastor reads who leads today, but nobody else nor any number of Personas', async () => {
+    const delPastor = await cargosApi.cargar(IGLESIA, org, PASTOR);
+    const delTesorero = await cargosApi.cargar(IGLESIA, org, { id: 'u-teo', roles: ['tesorero'] });
 
     expect(nombres(delPastor, delPastor.integrantes(JOVENES))).toEqual([
       'Andrés Rojas · Líder',
       'Carmen Díaz · Colíder',
     ]);
     expect(delPastor.personasConCargo(JOVENES)).toBeNull();
-    // Until the Alcance (#102), the Personas a Pastor sees serving are the leaders.
-    expect(delPastor.personasVisibles().map((p) => p.nombre)).toEqual([
-      'Andrés Rojas',
-      'Carmen Díaz',
-      'Lucía Fernández',
-      'Pedro Salazar',
-    ]);
+    expect(delPastor.personasVisibles()).toEqual([]);
     expect(delPastor.cargosDePersona('demo-persona-1').map((a) => a.cargoId)).toEqual([
       'demo-cargo-pastor',
     ]);
     expect(delTesorero.integrantes(JOVENES)).toHaveLength(4);
     expect(
-      (await cargosApi.historial(IGLESIA, 'demo-u-coro', PASTOR)).map((c) => c.personaNombre),
+      (await cargosApi.historial(IGLESIA, 'demo-u-coro', alcanceDe(org, PASTOR))).map(
+        (c) => c.personaNombre,
+      ),
     ).toEqual([]);
     expect(
-      (await cargosApi.historial(IGLESIA, 'demo-u-coro', SECRETARIO)).map((c) => c.personaNombre),
+      (await cargosApi.historial(IGLESIA, 'demo-u-coro', alcanceDe(org, SECRETARIO))).map(
+        (c) => c.personaNombre,
+      ),
     ).toEqual(['Rosa Villalobos']);
   });
 
   it('replaces the Cargo a Persona has in the Unidad: the old one ends today, by the author', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const javier = await buscar('torres');
 
     const nuevos = await cargosApi.asignar(
@@ -166,7 +175,7 @@ describe('Cargos in the simulation', () => {
     expect(nuevos.cargoActivo(javier.id, JOVENES)?.cargoId).toBe(COLIDER);
     expect(nuevos.integrantes(JOVENES).filter((a) => a.personaId === javier.id)).toHaveLength(1);
     expect(nuevos.personasConCargo(JOVENES)).toBe(4);
-    const historial = await cargosApi.historial(IGLESIA, JOVENES, SECRETARIO);
+    const historial = await cargosApi.historial(IGLESIA, JOVENES, alcanceDe(org, SECRETARIO));
     const deJavier = historial.filter((c) => c.personaId === javier.id);
     expect(deJavier).toMatchObject([
       { cargoId: COLIDER, desde: hoy(), hasta: null, asignadoPor: 'Marta Ruiz' },
@@ -175,7 +184,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('changes nothing when the Persona already has that Cargo', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const andres = await buscar('rojas');
 
     const igual = await cargosApi.asignar(
@@ -190,7 +199,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('gives a Persona Cargos in several Unidades, and a Unidad several leaders', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, ADMINISTRADOR);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const pedro = await buscar('salazar');
 
     const nuevos = await cargosApi.asignar(
@@ -198,7 +207,7 @@ describe('Cargos in the simulation', () => {
       org,
       cargos,
       { persona: pedro, unidadId: JOVENES, cargoId: LIDER },
-      ADMINISTRADOR,
+      SECRETARIO,
     );
 
     expect(nombres(nuevos, nuevos.lideres(JOVENES))).toEqual([
@@ -211,7 +220,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('gives no Cargo to an Inactiva Persona nor in an archived Unidad', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const sofia = await buscar('herrera');
     const asignar = (persona: PersonaBuscada, unidadId: string) =>
       cargosApi.asignar(IGLESIA, org, cargos, { persona, unidadId, cargoId: MIEMBRO }, SECRETARIO);
@@ -230,7 +239,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('a replacement that fails leaves the Cargo the Persona had', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const sinDiacono = crearCargos({
       ...cargos.datos,
       catalogo: cargos.catalogo.map((c) =>
@@ -249,12 +258,12 @@ describe('Cargos in the simulation', () => {
       ),
     ).rejects.toThrow('Elige un Cargo activo del catálogo.');
 
-    const despues = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const despues = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     expect(despues.cargoActivo(javier.id, JOVENES)?.cargoId).toBe(MIEMBRO);
   });
 
   it('registers a new Visitante with her Cargo, and she is in the directory and its search', async () => {
-    const antes = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const antes = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
 
     const cargos = await cargosApi.registrarVisitante(
       IGLESIA,
@@ -284,12 +293,12 @@ describe('Cargos in the simulation', () => {
     expect(await condicionApi.historial(directorio[0])).toMatchObject([
       { condicion: 'visitante', motivo: null, autorNombre: 'Marta Ruiz' },
     ]);
-    const [linea] = await cargosApi.historial(IGLESIA, JOVENES, SECRETARIO);
+    const [linea] = await cargosApi.historial(IGLESIA, JOVENES, alcanceDe(org, SECRETARIO));
     expect(linea).toMatchObject({ personaNombre: 'Nora Vega', asignadoPor: 'Marta Ruiz' });
   });
 
   it('registers nobody when the Visitante or her Cargo is refused', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const visitante = { nombre: 'Rita', apellido: 'Paz', fechaNacimiento: '1999-09-09' };
     const registrar = (
       nueva: Partial<Parameters<typeof cargosApi.registrarVisitante>[3]>,
@@ -312,14 +321,12 @@ describe('Cargos in the simulation', () => {
     await expect(registrar({ visitante: { ...visitante, apellido: '  ' } })).rejects.toThrow(
       'Escribe el nombre y el apellido del Visitante.',
     );
-    await expect(registrar({}, PASTOR)).rejects.toThrow(
-      'Solo el Administrador o el Secretario asignan y terminan Cargos.',
-    );
+    await expect(registrar({}, PASTOR)).rejects.toThrow('Esa Unidad está fuera de tu Alcance.');
     expect(await cargosApi.buscarPersonas(IGLESIA, 'rita')).toEqual([]);
   });
 
   it('leaves the directory as it was when the Cargo cannot be saved', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const directorio = localStorage.getItem('cnbv_beneficiaries');
     const historial = localStorage.getItem('mateo_condicion_historial_v1');
     // The setup's localStorage is a mock: saving the Cargos fails, the rest is kept.
@@ -353,7 +360,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('gives only the active Cargos of the catalog', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const sinDiacono = crearCargos({
       ...cargos.datos,
       catalogo: cargos.catalogo.map((c) =>
@@ -380,7 +387,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('warns, without blocking, when a Cargo de liderazgo goes to someone who is not a Miembro formal', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const javier = await buscar('torres');
     const pedro = await buscar('salazar');
     const avisoPara = (persona: PersonaBuscada, cargoId: string) =>
@@ -401,7 +408,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('says which Cargo a new one replaces', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const javier = await buscar('torres');
     const reemplaza = (unidadId: string, cargoId: string) =>
       avisosDeAsignacion(cargos, { persona: javier, unidadId, cargoId }).reemplaza;
@@ -412,46 +419,22 @@ describe('Cargos in the simulation', () => {
   });
 
   it('ends a Cargo today with its author, and the history shows it', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     const sofia = cargos.cargoActivo('demo-persona-6', JOVENES);
     if (!sofia) throw new Error('Sofía has a Cargo in Jóvenes');
 
-    const nuevos = await cargosApi.terminar(IGLESIA, cargos, sofia.id, SECRETARIO);
+    const nuevos = await cargosApi.terminar(IGLESIA, org, cargos, sofia.id, SECRETARIO);
 
     expect(nuevos.cargoActivo('demo-persona-6', JOVENES)).toBeUndefined();
     expect(nuevos.personasConCargo(JOVENES)).toBe(3);
-    const historial = await cargosApi.historial(IGLESIA, JOVENES, SECRETARIO);
+    const historial = await cargosApi.historial(IGLESIA, JOVENES, alcanceDe(org, SECRETARIO));
     expect(historial.find((c) => c.id === sofia.id)).toMatchObject({
       personaNombre: 'Sofía Herrera',
       hasta: hoy(),
       terminadoPor: 'Marta Ruiz',
     });
-    await expect(cargosApi.terminar(IGLESIA, nuevos, sofia.id, SECRETARIO)).rejects.toThrow(
+    await expect(cargosApi.terminar(IGLESIA, org, nuevos, sofia.id, SECRETARIO)).rejects.toThrow(
       CARGO_YA_TERMINADO,
-    );
-  });
-
-  it('lets only the Administrador and the Secretario give and end Cargos', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, PASTOR);
-    const javier = await buscar('torres');
-    const lider = cargos.lideres(JOVENES)[0];
-
-    expect(puedeAsignarCargos(ADMINISTRADOR)).toBe(true);
-    expect(puedeAsignarCargos(SECRETARIO)).toBe(true);
-    for (const rol of ['pastor', 'lider_ministerio', 'tesorero', 'auditor_iglesia']) {
-      expect(puedeAsignarCargos({ roles: [rol] })).toBe(false);
-    }
-    await expect(
-      cargosApi.asignar(
-        IGLESIA,
-        org,
-        cargos,
-        { persona: javier, unidadId: 'demo-u-coro', cargoId: MIEMBRO },
-        PASTOR,
-      ),
-    ).rejects.toThrow(SIN_PERMISO_CARGOS);
-    await expect(cargosApi.terminar(IGLESIA, cargos, lider.id, PASTOR)).rejects.toThrow(
-      SIN_PERMISO_CARGOS,
     );
   });
 
@@ -467,7 +450,7 @@ describe('Cargos in the simulation', () => {
   });
 
   it('once a Unidad is archived, the Cargos on screen keep none of its active Cargos', async () => {
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
 
     const sin = sinCargosEnUnidad(cargos, JOVENES);
 
@@ -479,10 +462,14 @@ describe('Cargos in the simulation', () => {
   it('archiving a Unidad ends its active Cargos today, by whoever archives it (#97)', async () => {
     await organizacionApi.archivar(IGLESIA, org, 'demo-u-diaconos', SECRETARIO);
 
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     expect(cargos.integrantes('demo-u-diaconos')).toEqual([]);
     expect(cargos.cargoActivo('demo-persona-3', JOVENES)).toBeDefined();
-    const [linea] = await cargosApi.historial(IGLESIA, 'demo-u-diaconos', SECRETARIO);
+    const [linea] = await cargosApi.historial(
+      IGLESIA,
+      'demo-u-diaconos',
+      alcanceDe(org, SECRETARIO),
+    );
     expect(linea).toMatchObject({
       personaNombre: 'Andrés Rojas',
       hasta: hoy(),
@@ -505,7 +492,7 @@ describe('Cargos in the simulation', () => {
       'Miembro en Ministerio de Jóvenes (demo-u-jovenes)',
     ]);
     expect(delSecretario.has('demo-persona-7')).toBe(false);
-    // A Pastor reads only the Cargos de liderazgo (#96).
+    // Without Alcance, a Pastor reads only who leads.
     expect(nombrados(delPastor.get('demo-persona-3'))).toEqual([
       'Líder en Ministerio de Jóvenes (demo-u-jovenes)',
     ]);
@@ -533,10 +520,14 @@ describe('Cargos in the simulation', () => {
       SECRETARIO,
     );
 
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIO);
     expect(cargos.cargoActivo('demo-persona-3', JOVENES)).toBeUndefined();
     expect(cargos.cargoActivo('demo-persona-3', 'demo-u-diaconos')).toBeUndefined();
-    const historial = await cargosApi.historial(IGLESIA, 'demo-u-diaconos', SECRETARIO);
+    const historial = await cargosApi.historial(
+      IGLESIA,
+      'demo-u-diaconos',
+      alcanceDe(org, SECRETARIO),
+    );
     expect(historial[0]).toMatchObject({
       personaNombre: 'Andrés Rojas',
       hasta: hoy(),
@@ -546,12 +537,6 @@ describe('Cargos in the simulation', () => {
 });
 
 describe('Cargos with Supabase', () => {
-  const ORG_SUPABASE = {
-    unidad: (id: string) =>
-      id === 'u-jov'
-        ? { id, nombre: 'Jóvenes', tipoId: 't', parentId: 'u-raiz', archivada: false }
-        : undefined,
-  } as unknown as Organizacion;
   const CATALOGO = [
     { id: 'c-lider', nombre: 'Líder', liderazgo: true, orden: 3, activo: true },
     { id: 'c-miembro', nombre: 'Miembro', liderazgo: false, orden: 7, activo: true },
@@ -571,7 +556,7 @@ describe('Cargos with Supabase', () => {
         },
       ],
       personas: [{ ...LUIS, fotoUrl: 'https://example.test/luis.jpg' }],
-      leeTodas: true,
+      alcance: alcanceDe(ORG_SUPABASE, SECRETARIO),
     });
 
   beforeEach(() => {
@@ -839,7 +824,13 @@ describe('Cargos with Supabase', () => {
   it('ends a Cargo with the database command and drops it from the count', async () => {
     supabase.rpc.mockReturnValue({ single: vi.fn().mockResolvedValue({ data: {}, error: null }) });
 
-    const nuevos = await cargosApi.terminar(IGLESIA, conLuisMiembro(), 'a-1', SECRETARIO);
+    const nuevos = await cargosApi.terminar(
+      IGLESIA,
+      ORG_SUPABASE,
+      conLuisMiembro(),
+      'a-1',
+      SECRETARIO,
+    );
 
     expect(supabase.rpc).toHaveBeenCalledWith('terminar_cargo', { p_asignacion_id: 'a-1' });
     expect(nuevos.integrantes('u-jov')).toEqual([]);
@@ -913,8 +904,9 @@ describe('Cargos with Supabase', () => {
       },
     });
 
-    const delPastor = await cargosApi.cargar(IGLESIA, PASTOR);
-    const delSecretario = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    supabase.rpc.mockResolvedValue({ data: [], error: null });
+    const delPastor = await cargosApi.cargar(IGLESIA, ORG_SUPABASE, PASTOR);
+    const delSecretario = await cargosApi.cargar(IGLESIA, ORG_SUPABASE, SECRETARIO);
 
     expect(delPastor.lideres('u-jov').map((a) => delPastor.persona(a.personaId)?.nombre)).toEqual([
       'Luis Gómez',
@@ -958,7 +950,11 @@ describe('Cargos with Supabase', () => {
       },
     });
 
-    const historial = await cargosApi.historial(IGLESIA, 'u-jov', SECRETARIO);
+    const historial = await cargosApi.historial(
+      IGLESIA,
+      'u-jov',
+      alcanceDe(ORG_SUPABASE, SECRETARIO),
+    );
 
     expect(historial).toMatchObject([
       { id: 'a-2', personaNombre: 'Persona de la Iglesia', asignadoPor: 'Marta Ruiz' },
@@ -998,7 +994,7 @@ describe('Cargos with Supabase', () => {
       },
     });
 
-    const delSecretario = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const delSecretario = await cargosApi.cargar(IGLESIA, ORG_SUPABASE, SECRETARIO);
 
     expect(delSecretario.personasConCargo('u-jov')).toBe(1001);
     expect(delSecretario.personasVisibles().find((p) => p.id === 'p-ana')).toEqual({
@@ -1010,7 +1006,8 @@ describe('Cargos with Supabase', () => {
     expect(delSecretario.cargosDePersona('p-ana')).toEqual([]);
 
     supabase.from.mockClear();
-    await cargosApi.cargar(IGLESIA, PASTOR);
+    supabase.rpc.mockResolvedValue({ data: [], error: null });
+    await cargosApi.cargar(IGLESIA, ORG_SUPABASE, PASTOR);
     expect(supabase.from).not.toHaveBeenCalledWith('beneficiarios');
   });
 
@@ -1021,7 +1018,7 @@ describe('Cargos with Supabase', () => {
       asignaciones_cargo: { data: [], error: null },
     });
 
-    const carga = cargosApi.cargar(IGLESIA, SECRETARIO);
+    const carga = cargosApi.cargar(IGLESIA, ORG_SUPABASE, SECRETARIO);
 
     await expect(carga).rejects.toThrow(
       'No se pudieron cargar los Cargos. Revisa tu conexión e inténtalo de nuevo.',
@@ -1039,7 +1036,7 @@ describe('validarVisitante', () => {
       ],
       activas: [],
       personas: [],
-      leeTodas: true,
+      alcance: alcanceDe(ORG_SUPABASE, SECRETARIO),
     });
     expect(avisosDeVisitanteConCargo(cargos, 'c-lider').liderazgoSinMiembroFormal).toBe(true);
     expect(avisosDeVisitanteConCargo(cargos, 'c-miembro').liderazgoSinMiembroFormal).toBe(false);

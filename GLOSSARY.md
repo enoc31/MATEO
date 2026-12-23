@@ -17,7 +17,7 @@ Nodo del Organigrama, como un Consejo, un Pastorado o un Ministerio. Cuelga de e
 _Avoid_: nodo, área, departamento, grupo
 
 **Unidad archivada**:
-Unidad cerrada que conserva su historial pero ya no admite Cargos nuevos.
+Unidad cerrada que conserva su historial: se puede leer, pero no editar, y ya no admite Cargos nuevos.
 _Avoid_: unidad eliminada
 
 **Tipo de unidad**:

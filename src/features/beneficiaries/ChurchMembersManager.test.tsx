@@ -146,11 +146,9 @@ describe('ChurchMembersManager', () => {
       'href',
       '/app/estructura?unidad=u-raiz',
     );
-    // A Pastor reads the Cargos de liderazgo only, and the directory says so.
-    expect(screen.getAllByText('Sin Cargos de liderazgo').length).toBeGreaterThan(0);
-    expect(
-      screen.getByText('Por ahora ves solo los Cargos de liderazgo de cada Persona.'),
-    ).toBeInTheDocument();
+    // A Pastor reads the Cargos of their Alcance, and the directory says so.
+    expect(screen.getAllByText('Sin Cargos en tu Alcance').length).toBeGreaterThan(0);
+    expect(screen.getByText(/ves sus Cargos en tu Alcance/)).toBeInTheDocument();
     expect(activos).toHaveBeenCalledWith(
       { id: IGLESIA_ID, nombre: 'Primera Iglesia Bautista de Los Teques' },
       expect.objectContaining({ roles: ['pastor'] }),

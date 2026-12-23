@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
+import { crearAlcance } from '../../services/alcance';
 import { crearCargos, type Asignacion } from '../../services/cargos';
+import { crearOrganizacion } from '../../services/organizacion';
 import { AvataresDeLideres } from './Avatares';
 
 const lider = (n: number): Asignacion => ({
@@ -12,6 +14,11 @@ const lider = (n: number): Asignacion => ({
   hasta: null,
 });
 
+const ORG = crearOrganizacion(
+  [{ id: 'u-jov', nombre: 'Jóvenes', tipoId: null, parentId: null, archivada: false }],
+  [],
+);
+
 const cargos = crearCargos({
   catalogo: [{ id: 'c-lider', nombre: 'Líder', liderazgo: true, orden: 1, activo: true }],
   activas: [1, 2, 3, 4].map(lider),
@@ -21,7 +28,7 @@ const cargos = crearCargos({
     { id: 'p-3', nombre: 'Eva Ríos', condicion: 'miembro_formal', fotoUrl: null },
     { id: 'p-4', nombre: 'Juan Mora', condicion: 'miembro_formal', fotoUrl: null },
   ],
-  leeTodas: true,
+  alcance: crearAlcance(ORG, { roles: ['secretario'], lideradas: [] }),
 });
 
 describe('The avatars of the leaders', () => {

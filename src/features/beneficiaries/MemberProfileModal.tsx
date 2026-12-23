@@ -655,8 +655,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     nombre={`${activeMember.nombre} ${activeMember.apellido}`}
                   />
                   <p className="cargos-persona-nota">
-                    {cargos.estado === 'listo' && cargos.soloLiderazgo
-                      ? 'Por ahora ves solo los Cargos de liderazgo. '
+                    {cargos.estado === 'listo' && cargos.soloAlcance
+                      ? 'Ves sus Cargos en tu Alcance y los que tiene de liderazgo. '
                       : ''}
                     Se asignan y terminan en «Estructura y Ministerios».
                   </p>

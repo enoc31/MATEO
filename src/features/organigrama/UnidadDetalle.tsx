@@ -64,6 +64,7 @@ interface UnidadDetalleProps {
  * The detail of a Unidad (#93): its Tipo, its path from the root and its
  * sub-Unidades as links. The Administrador and the Secretario also add
  * sub-Unidades, rename it and change its Tipo, as steps inside the dialog.
+ * Cargos are given and ended by whoever may, within their Alcance (#102).
  */
 export function UnidadDetalle({
   org,
@@ -133,7 +134,13 @@ export function UnidadDetalle({
     setVista({ unidadId: superiorId, paso: 'detalle', aviso: texto, asignacionId: null });
     onOpen(superiorId, archivada);
   };
+  // An archived Unidad is read, never edited (#102).
+  const editaAqui = Boolean(editor) && !unidad.archivada;
   const editorCargos = cargos?.editor ?? null;
+  const alcance = cargos?.datos.alcance;
+  const asignaAqui = Boolean(editorCargos && alcance?.puedeAsignarEn(unidad.id));
+  // Archived, it takes no Cargos from anyone: whoever reads it is told so.
+  const notaDeCargos = Boolean(editorCargos && alcance?.alcance.has(unidad.id));
   const comunesDeCargo = cargos &&
     editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...salida };
 
@@ -203,28 +210,30 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {(editor || editorCargos) && unidad.archivada && (
+            {(editor || notaDeCargos) && unidad.archivada && (
               <p className="org-modal-nota">
-                {notaDeArchivada(Boolean(editor), Boolean(editorCargos))}
+                {editor
+                  ? 'Unidad archivada: se puede consultar, pero no editar.'
+                  : 'Unidad archivada: no admite Cargos nuevos.'}
               </p>
             )}
-            {(editor || editorCargos) && (
+            {(editaAqui || asignaAqui) && (
               <div className="org-modal-acciones">
-                {editorCargos && !unidad.archivada && (
+                {asignaAqui && (
                   <button type="button" className="btn btn-primary" onClick={() => irA('cargo')}>
                     Asignar Cargo
                   </button>
                 )}
-                {editor && !unidad.archivada && (
+                {editaAqui && (
                   <button
                     type="button"
-                    className={editorCargos ? 'btn btn-outline' : 'btn btn-primary'}
+                    className={asignaAqui ? 'btn btn-outline' : 'btn btn-primary'}
                     onClick={() => irA('agregar')}
                   >
                     Agregar sub-Unidad
                   </button>
                 )}
-                {editor && !esRaiz && (
+                {editaAqui && !esRaiz && (
                   <>
                     <button
                       type="button"
@@ -239,15 +248,13 @@ export function UnidadDetalle({
                     <button type="button" className="btn btn-outline" onClick={() => irA('mover')}>
                       Mover
                     </button>
-                    {!unidad.archivada && (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => irA('archivar')}
-                      >
-                        Archivar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => irA('archivar')}
+                    >
+                      Archivar
+                    </button>
                   </>
                 )}
               </div>
@@ -490,14 +497,6 @@ function FormTipo({
       </select>
     </PasoFormulario>
   );
-}
-
-/** What an archived Unidad no longer admits, of what this Usuario adds. */
-function notaDeArchivada(subunidades: boolean, cargos: boolean): string {
-  if (subunidades && cargos) return 'Unidad archivada: no admite sub-Unidades ni Cargos nuevos.';
-  return subunidades
-    ? 'Unidad archivada: no admite sub-Unidades nuevas.'
-    : 'Unidad archivada: no admite Cargos nuevos.';
 }
 
 /** How a destination reads in the list: its path below the root, or the root's name. */
