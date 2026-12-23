@@ -57,12 +57,10 @@ export const FinanceHubContent: React.FC<{ navigate: (path: string) => void }> =
     try {
       const targetOngId = activeOng?.id || profile?.ong_id;
       const iglesia = iglesiaDe(activeOng);
+      const lector = iglesia && profile ? { iglesia, usuario: profile } : null;
       const [donList, repList, ctaList, txList, catList] = await Promise.all([
-        api.getDonations(),
-        financeApi.getReportesAportes(
-          targetOngId,
-          iglesia && profile ? { iglesia, usuario: profile } : null,
-        ),
+        financeApi.getIngresos(lector),
+        financeApi.getReportesAportes(targetOngId, lector),
         financeApi.getCuentasReceptoras(targetOngId),
         api.getBankTransactions(),
         typeof financeApi.getCategoriasIngreso === 'function'

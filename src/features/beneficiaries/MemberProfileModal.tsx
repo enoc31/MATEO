@@ -14,6 +14,8 @@ import { api, type Beneficiary, type Donation } from '../../services/api';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { directorioApi, leeDatosSensibles } from '../../services/directorio';
+import { financeApi } from '../../services/financeApi';
+import { leeAportesSinCedula } from '../../services/fuentes';
 import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { CondicionBadge } from './CondicionBadge';
@@ -64,14 +66,22 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       if (!member) return;
       setLoadingDonations(true);
       try {
-        const allIncomes = await api.getDonations();
+        const iglesia = iglesiaDe(activeOng);
+        const allIncomes = await financeApi.getIngresos(
+          iglesia && profile ? { iglesia, usuario: profile } : null,
+        );
         const fullName = `${member.nombre} ${member.apellido}`.toLowerCase().trim();
         const memberCedula = member.cedula?.toLowerCase().trim();
+
+        // Without the cédula, a contribution has the name written in it when its
+        // Persona is outside the Alcance: that name does not say that it is hers.
+        const aportesSoloPorPersona = leeAportesSinCedula(profile, iglesia !== null);
 
         const matched = allIncomes.filter((inc: Donation) => {
           if (inc.miembro_id && inc.miembro_id === member.id) {
             return true;
           }
+          if (aportesSoloPorPersona && inc.reporte_origen_id) return false;
           const donName = (inc.donante || '').toLowerCase().trim();
           return (
             donName.includes(fullName) ||
@@ -91,7 +101,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     if (member && isOpen) {
       fetchMemberDonations();
     }
-  }, [member, isOpen]);
+  }, [member, isOpen, activeOng, profile]);
 
   if (!isOpen || !member) return null;
 

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { fuenteDeIngresos } from '../../services/fuentes';
+import { iglesiaDe } from '../../services/organizacion';
 import { TesoreriaCards } from '../../components/ekklesiaDashboard/TesoreriaCards';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
 import {
@@ -19,8 +21,9 @@ export const TesoreriaDashboardPage: React.FC = () => {
       userId: profile?.id ?? null,
       roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
+      ingresos: fuenteDeIngresos(profile, iglesiaDe(activeOng) !== null),
     }),
-    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
+    [profile, activeOng],
   );
   return <TesoreriaDashboardContent navigate={navigate} actor={actor} />;
 };
@@ -30,6 +33,7 @@ export const TesoreriaDashboardContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const actorOngId = actor?.ongId;
+  const ingresos = actor?.ingresos;
   // A Líder de ministerio whose other roles don't open the finance screens.
   const isLeader = isMinistryLeaderOnly(
     rolesOrDefault(actor?.roles, 'tesorero'),
@@ -46,7 +50,7 @@ export const TesoreriaDashboardContent: React.FC<{
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await ekklesiaV2Api.getTesoreriaDashboardData(periodo, actorOngId);
+      const res = await ekklesiaV2Api.getTesoreriaDashboardData(periodo, actorOngId, ingresos);
       setData(res);
     } catch (err) {
       setErrorMsg(
@@ -55,7 +59,7 @@ export const TesoreriaDashboardContent: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [actorOngId, isLeader, periodo]);
+  }, [ingresos, actorOngId, isLeader, periodo]);
 
   useEffect(() => {
     void load();

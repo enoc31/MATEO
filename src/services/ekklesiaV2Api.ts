@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
+import type { FuenteDeIngresos } from './fuentes';
 import { getAuthenticated, postAuthenticated } from './bffClient';
 import {
   ADVANCE_RETURN_ROLES,
@@ -68,6 +69,8 @@ export interface EkklesiaV2ActorContext {
   roles?: readonly string[] | null;
   ongId?: string | null;
   nombre?: string | null;
+  /** Where they read the incomes; `donaciones` when not given. */
+  ingresos?: FuenteDeIngresos;
 }
 
 /** The actor's Roles de sistema for the simulated checks: Tesorero when none are given. */
@@ -2236,6 +2239,7 @@ export const ekklesiaV2Api = {
   async getTesoreriaDashboardData(
     periodo: DashboardPeriodo,
     ongId?: string | null,
+    ingresos: FuenteDeIngresos = 'donaciones',
   ): Promise<TesoreriaDashboardData> {
     const overview = await this.getOverview(ongId);
     const factor =
@@ -2305,7 +2309,7 @@ export const ekklesiaV2Api = {
           .eq('ong_id', ongId)
           .eq('estado', 'pendiente'),
         supabase
-          .from('donaciones')
+          .from(ingresos)
           .select('fecha')
           .eq('ong_id', ongId)
           .eq('medio_pago', 'efectivo')

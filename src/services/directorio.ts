@@ -69,8 +69,8 @@ async function enAlcanceDemo(
   return (await api.getBeneficiaries(iglesia.id)).filter((p) => conCargo.has(p.id));
 }
 
-/** Whom a reader of limited files reads whole, in the demo: their Alcance as Pastor. */
-async function completasDemo(
+/** The Personas in the Alcance of the reader as Pastor, in the demo. */
+export async function alcanceDePastorDemo(
   iglesia: IglesiaRef,
   lector: UsuarioDeIglesia,
 ): Promise<ReadonlySet<string>> {
@@ -89,7 +89,7 @@ export const directorioApi = {
     if (!leeTodasLasPersonas(lector)) return enAlcanceDemo(iglesia, lector, 'pastor');
     const todas = await api.getBeneficiaries(iglesia.id);
     if (fuente === 'beneficiarios') return todas;
-    const completas = await completasDemo(iglesia, lector);
+    const completas = await alcanceDePastorDemo(iglesia, lector);
     return todas.map((p) => (completas.has(p.id) ? p : limitada(p)));
   },
 
@@ -104,7 +104,7 @@ export const directorioApi = {
     if (!supabaseConfig.isSimulationMode || fuente === 'beneficiarios') {
       return api.updateBeneficiary(personaId, cambios, iglesia.id, fuente);
     }
-    const completa = (await completasDemo(iglesia, lector)).has(personaId);
+    const completa = (await alcanceDePastorDemo(iglesia, lector)).has(personaId);
     if (!completa && ('direccion' in cambios || 'enfermedad' in cambios)) {
       throw new Error(DATO_NO_EDITABLE);
     }
