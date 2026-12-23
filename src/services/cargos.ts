@@ -488,7 +488,10 @@ function nuevoIdDemo(): string {
 }
 
 // ── Supabase ──
-interface FilaCargo {
+/** The columns of a Cargo of the catalog, as the module reads it. */
+export const CARGO_COLUMNAS = 'id, nombre, es_liderazgo, orden, activo';
+
+export interface FilaCargo {
   id: string;
   nombre: string;
   es_liderazgo: boolean;
@@ -605,7 +608,7 @@ function deFilaAsignacion(row: FilaAsignacion): Asignacion {
   };
 }
 
-function deFilaCargo(row: FilaCargo): Cargo {
+export function deFilaCargo(row: FilaCargo): Cargo {
   return {
     id: row.id,
     nombre: row.nombre,
@@ -645,10 +648,7 @@ export const cargosApi = {
 
     const leeTodas = leeTodasLasAsignaciones(lector);
     const [catalogoRes, activasRes, directorioRes] = await Promise.all([
-      supabase
-        .from('cargos')
-        .select('id, nombre, es_liderazgo, orden, activo')
-        .eq('ong_id', iglesia.id),
+      supabase.from('cargos').select(CARGO_COLUMNAS).eq('ong_id', iglesia.id),
       todasLasFilas<FilaActiva>((desde, hasta) =>
         supabase
           .from('asignaciones_cargo')

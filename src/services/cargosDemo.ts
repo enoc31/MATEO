@@ -101,6 +101,19 @@ export function guardarCargosDemo(iglesiaId: string, datos: CargosGuardados): vo
   }
 }
 
+/**
+ * The demo's catalog of Cargos (#100): saved with its assignments, and in use
+ * while any assignment, active or ended, has the Cargo.
+ */
+export const catalogoDeCargosDemo = {
+  guardar(iglesiaId: string, catalogo: readonly Cargo[]): void {
+    guardarCargosDemo(iglesiaId, { ...leerCargosDemo(iglesiaId), catalogo: [...catalogo] });
+  },
+  enUso(iglesiaId: string, cargoId: string): boolean {
+    return leerCargosDemo(iglesiaId).asignaciones.some((a) => a.cargoId === cargoId);
+  },
+};
+
 /** The assignments with the active ones that match ended today, by the author. */
 export function conCargosTerminados(
   asignaciones: readonly AsignacionConAutores[],
