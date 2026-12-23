@@ -75,6 +75,18 @@ export function iglesiaDe(
 }
 
 export const UNIDAD_NO_ENCONTRADA = 'No encontramos esa Unidad en el Organigrama de tu Iglesia.';
+
+const PARAMETRO_UNIDAD = 'unidad';
+
+/** The Organigrama opened on a Unidad: how other screens link to it, by URL (#99). */
+export function urlDeUnidad(unidadId: string): string {
+  return `/app/estructura?${PARAMETRO_UNIDAD}=${encodeURIComponent(unidadId)}`;
+}
+
+/** The Unidad an address of the Organigrama asks to open («?unidad=…»), or null. */
+export function unidadDeLaUrl(search: string): string | null {
+  return new URLSearchParams(search).get(PARAMETRO_UNIDAD) || null;
+}
 /** The longest name of a Unidad, as the database allows it. */
 export const NOMBRE_MAXIMO_UNIDAD = 120;
 

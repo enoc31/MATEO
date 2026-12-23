@@ -1274,6 +1274,28 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     ).toBeInTheDocument();
   });
 
+  it('opens on the Unidad an address asks for, its branch open and its detail shown', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    render(<OrganigramaPage search="?unidad=demo-u-adolescentes" />);
+
+    const detalle = await screen.findByRole('dialog', { name: 'Adolescentes' });
+    const caja = await findBox('Adolescentes');
+    expect(caja).toHaveAttribute('aria-pressed', 'true');
+    // Nothing opened it on the page: closing it leaves the focus on its box.
+    await cerrar(detalle);
+    expect(caja).toHaveFocus();
+  });
+
+  it('opens as usual when the Unidad of the address is not there', async () => {
+    inOrganization('ekklesia', ['secretario']);
+    render(<OrganigramaPage search="?unidad=otra-iglesia" />);
+
+    await screen.findByRole('heading', { name: 'Estructura y Ministerios' });
+    await findBox('Iglesia Bautista Emanuel');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await expectNoBox('Adolescentes');
+  });
+
   it('moves between the tabs with the arrow keys', async () => {
     inOrganization('ekklesia', ['secretario']);
     await openOrganigrama();

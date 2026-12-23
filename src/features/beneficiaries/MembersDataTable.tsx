@@ -13,8 +13,10 @@ import {
 } from 'lucide-react';
 import type { Beneficiary } from '../../services/api';
 import { condicionDe, type FiltroCondicion } from '../../services/condicion';
+import { CargosDePersona } from './CargosDePersona';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionOptions } from './CondicionFields';
+import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import './MembersDataTable.css';
 
 export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar' | 'lideres';
@@ -36,6 +38,8 @@ export interface MembersDataTableProps {
   onViewProfile: (member: Beneficiary) => void;
   onEditMember: (member: Beneficiary) => void;
   onNewMember?: () => void;
+  /** The active Cargos of each Persona (#99); none outside an Iglesia. */
+  cargos?: CargosDelDirectorio | null;
 }
 
 const LEADER_CARGOS = new Set([
@@ -72,6 +76,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   onViewProfile,
   onEditMember,
   onNewMember,
+  cargos = null,
 }) => {
   const [activeTab, setActiveTab] = useState<MemberTableTab>('todos');
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
@@ -342,6 +347,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                   <th style={{ width: '36px' }} aria-label="Expandir detalle" />
                   <th>Miembro / Feligrés</th>
                   <th>Condición</th>
+                  {cargos && <th className="mdt-cargos">Cargos</th>}
                   <th>Cargo Eclesiástico</th>
                   <th>Estado Bautismal</th>
                   <th className="mdt-align-right">Cédula / Contacto</th>
@@ -412,6 +418,15 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                             motivo={member.motivo_inactividad}
                           />
                         </td>
+                        {cargos && (
+                          <td className="mdt-cargos">
+                            <CargosDePersona
+                              cargos={cargos}
+                              personaId={member.id}
+                              nombre={`${member.nombre} ${member.apellido}`}
+                            />
+                          </td>
+                        )}
                         <td>
                           <span
                             className={`mdt-pill ${isLeader ? 'mdt-pill--role' : 'mdt-pill--general'}`}
@@ -498,7 +513,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
                       {isExpanded && (
                         <tr className="mdt-expanded-row">
-                          <td colSpan={8}>
+                          <td colSpan={cargos ? 9 : 8}>
                             <div className="mdt-expanded-grid">
                               <div>
                                 <div className="mdt-expanded-label">Dirección</div>

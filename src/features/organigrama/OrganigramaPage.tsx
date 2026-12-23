@@ -14,6 +14,7 @@ import {
   iglesiaDe,
   organizacionApi,
   puedeEditarEstructura,
+  unidadDeLaUrl,
   type ActorArchivo,
   type IglesiaRef,
   type Organizacion,
@@ -125,7 +126,12 @@ function crearEditorCargos(
  * «Estructura y Ministerios»: the Iglesia's Organigrama (#91). The Administrador
  * and the Secretario also change its structure from the detail of a Unidad (#93).
  */
-export const OrganigramaPage: React.FC = () => {
+interface OrganigramaPageProps {
+  /** The address's query: «?unidad=…» opens that Unidad (#99). */
+  search?: string;
+}
+
+export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' }) => {
   const { activeOng, profile } = useAuth();
   const activa = iglesiaDe(activeOng);
   const iglesiaId = activa?.id;
@@ -239,6 +245,7 @@ export const OrganigramaPage: React.FC = () => {
         cargos={cargos && { datos: cargos, historial: cargarHistorial, editor: editorCargos }}
         avisoCargos={carga.avisoCargos}
         editor={editor}
+        unidadInicial={unidadDeLaUrl(search)}
       />
     </ReactFlowProvider>
   );

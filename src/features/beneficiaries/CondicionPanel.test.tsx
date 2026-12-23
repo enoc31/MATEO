@@ -135,8 +135,8 @@ describe('CondicionPanel: the Cargos that end when a Persona becomes Inactiva', 
   it('says which Cargos end today before saving, and that they ended after', async () => {
     signInAt(IGLESIA);
     const activos = vi.spyOn(cargosApi, 'activosDePersona').mockResolvedValue([
-      { id: 'a-2', cargo: 'Diácono', unidad: 'Consejo de Diáconos' },
-      { id: 'a-1', cargo: 'Líder', unidad: 'Ministerio de Jóvenes' },
+      { id: 'a-2', cargo: 'Diácono', unidad: 'Consejo de Diáconos', unidadId: 'u-diaconos' },
+      { id: 'a-1', cargo: 'Líder', unidad: 'Ministerio de Jóvenes', unidadId: 'u-jovenes' },
     ]);
     render(<CondicionPanel persona={persona} onCambiada={vi.fn()} />);
     expect(activos).not.toHaveBeenCalled();

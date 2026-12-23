@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import {
   X,
   User,
@@ -15,6 +15,8 @@ import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
+import { CargosDePersona } from './CargosDePersona';
+import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import { AccesoPanel } from './AccesoPanel';
 
 interface MemberProfileModalProps {
@@ -24,6 +26,8 @@ interface MemberProfileModalProps {
   onUpdate?: () => void;
   onEdit?: (member: Beneficiary) => void;
   onDelete?: (member: Beneficiary) => void;
+  /** The active Cargos of each Persona of the directory (#99); none outside an Iglesia. */
+  cargos?: CargosDelDirectorio | null;
 }
 
 export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
@@ -33,8 +37,10 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   onUpdate,
   onEdit,
   onDelete,
+  cargos = null,
 }) => {
   const { activeOng } = useAuth();
+  const cargosTituloId = useId();
   const [currentMember, setCurrentMember] = useState<Beneficiary | null>(member);
 
   useEffect(() => {
@@ -653,6 +659,22 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     onUpdate?.();
                   }}
                 />
+              )}
+              {cargos && (
+                <section className="cargos-persona-ficha" aria-labelledby={cargosTituloId}>
+                  <h3 id={cargosTituloId}>Cargos</h3>
+                  <CargosDePersona
+                    cargos={cargos}
+                    personaId={activeMember.id}
+                    nombre={`${activeMember.nombre} ${activeMember.apellido}`}
+                  />
+                  <p className="cargos-persona-nota">
+                    {cargos.estado === 'listo' && cargos.soloLiderazgo
+                      ? 'Por ahora ves solo los Cargos de liderazgo. '
+                      : ''}
+                    Se asignan y terminan en «Estructura y Ministerios».
+                  </p>
+                </section>
               )}
               {isEkklesia && (
                 <AccesoPanel key={`acceso-${activeMember.id}`} persona={activeMember} />

@@ -76,11 +76,16 @@ export interface PersonaBuscada {
   condicion: Condicion;
 }
 
-/** An active Cargo of a Persona, named: what ends today if the Persona becomes Inactiva. */
+/**
+ * An active Cargo of a Persona, named: what ends today if the Persona becomes
+ * Inactiva, and what the directory shows of her (#99).
+ */
 export interface CargoDePersona {
   id: string;
   cargo: string;
   unidad: string;
+  /** The directory links to the Organigrama opened on it. */
+  unidadId: string;
 }
 
 /** A Cargo to give: to whom, where and which. */
@@ -539,8 +544,46 @@ async function todasLasFilas<T>(
 
 interface FilaCargoDePersona {
   id: string;
+  persona_id: string;
+  unidad_id: string;
   cargo: { nombre: string } | null;
   unidad: { nombre: string } | null;
+}
+
+// The foreign keys carry the Iglesia too, so PostgREST is told which one names each.
+const CARGO_DE_PERSONA_COLUMNAS =
+  'id, persona_id, unidad_id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)';
+
+const deFilaCargoDePersona = (f: FilaCargoDePersona): CargoDePersona => ({
+  id: f.id,
+  cargo: f.cargo?.nombre ?? CARGO_SIN_NOMBRE,
+  unidad: f.unidad?.nombre ?? UNIDAD_SIN_NOMBRE,
+  unidadId: f.unidad_id,
+});
+
+/** An active Cargo, named, with whose it is. */
+interface CargoConPersona {
+  personaId: string;
+  cargo: CargoDePersona;
+}
+
+/**
+ * The active Cargos of the demo, named: all of them, or only those of
+ * leadership, as the database lets a Usuario who is not a Rol global (#96).
+ */
+async function activosDemo(iglesia: IglesiaRef, leeTodas: boolean): Promise<CargoConPersona[]> {
+  const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
+  const org = await organizacionApi.cargar(iglesia);
+  const activas = asignaciones.filter((a) => a.hasta === null);
+  return legibles(activas, catalogo, leeTodas).map((a) => ({
+    personaId: a.personaId,
+    cargo: {
+      id: a.id,
+      cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? CARGO_SIN_NOMBRE,
+      unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
+      unidadId: a.unidadId,
+    },
+  }));
 }
 
 interface FilaHistorial extends FilaAsignacion {
@@ -860,25 +903,15 @@ export const cargosApi = {
    */
   async activosDePersona(iglesia: IglesiaRef, personaId: string): Promise<CargoDePersona[]> {
     if (supabaseConfig.isSimulationMode) {
-      const { catalogo, asignaciones } = leerCargosDemo(iglesia.id);
-      const org = await organizacionApi.cargar(iglesia);
+      const activos = await activosDemo(iglesia, true);
       return ordenadosPorUnidad(
-        asignaciones
-          .filter((a) => a.personaId === personaId && a.hasta === null)
-          .map((a) => ({
-            id: a.id,
-            cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? CARGO_SIN_NOMBRE,
-            unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
-          })),
+        activos.filter((a) => a.personaId === personaId).map((a) => a.cargo),
       );
     }
 
-    // The foreign keys carry the Iglesia too, so PostgREST is told which one names each.
     const { data, error } = await supabase
       .from('asignaciones_cargo')
-      .select(
-        'id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)',
-      )
+      .select(CARGO_DE_PERSONA_COLUMNAS)
       .eq('ong_id', iglesia.id)
       .eq('persona_id', personaId)
       .is('hasta', null);
@@ -886,11 +919,45 @@ export const cargosApi = {
       throw new Error('No se pudieron leer los Cargos de la Persona.', { cause: error });
     }
     return ordenadosPorUnidad(
-      ((data ?? []) as unknown as FilaCargoDePersona[]).map((f) => ({
-        id: f.id,
-        cargo: f.cargo?.nombre ?? CARGO_SIN_NOMBRE,
-        unidad: f.unidad?.nombre ?? UNIDAD_SIN_NOMBRE,
-      })),
+      ((data ?? []) as unknown as FilaCargoDePersona[]).map(deFilaCargoDePersona),
     );
+  },
+
+  /**
+   * The active Cargos of every Persona of the Iglesia this Usuario may read,
+   * by Persona and by Unidad: what the directory shows (#99). Personas
+   * without Cargos are not in the map.
+   */
+  async activosPorPersona(
+    iglesia: IglesiaRef,
+    lector: RoleHolder,
+  ): Promise<Map<string, CargoDePersona[]>> {
+    let activos: CargoConPersona[];
+    if (supabaseConfig.isSimulationMode) {
+      activos = await activosDemo(iglesia, leeTodasLasAsignaciones(lector));
+    } else {
+      // The database lets each Usuario read the Cargos they may.
+      const { filas, error } = await todasLasFilas<FilaCargoDePersona>((desde, hasta) =>
+        supabase
+          .from('asignaciones_cargo')
+          .select(CARGO_DE_PERSONA_COLUMNAS)
+          .eq('ong_id', iglesia.id)
+          .is('hasta', null)
+          .order('id')
+          .range(desde, hasta),
+      );
+      if (error) {
+        throw new Error('No se pudieron leer los Cargos de las Personas.', { cause: error });
+      }
+      activos = filas.map((f) => ({ personaId: f.persona_id, cargo: deFilaCargoDePersona(f) }));
+    }
+    const porPersona = new Map<string, CargoDePersona[]>();
+    for (const { personaId, cargo } of activos) {
+      porPersona.set(personaId, [...(porPersona.get(personaId) ?? []), cargo]);
+    }
+    for (const [personaId, cargos] of porPersona) {
+      porPersona.set(personaId, ordenadosPorUnidad(cargos));
+    }
+    return porPersona;
   },
 };
