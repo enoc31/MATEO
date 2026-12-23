@@ -678,6 +678,52 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
     expect(await within(jovenes).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
   });
 
+  it('a Líder enters at their Unidad, and outside their Alcance sees only structure and leaders', async () => {
+    comoLiderDeJovenes();
+    await openOrganigrama();
+
+    // Their branch is open; the others are not.
+    expect(await findBox('Adolescentes')).toHaveAccessibleDescription('Sin líder. Sin Personas.');
+    await expectNoBox('Misiones');
+    const jovenes = await findBox('Ministerio de Jóvenes');
+    expect(jovenes).toHaveTextContent('4 Personas');
+    expect(jovenes.closest('.org-box')).not.toHaveClass('is-fuera');
+
+    const damas = await findBox('Ministerio de Damas');
+    expect(damas).toHaveAccessibleDescription('Líder: Lucía Fernández. Fuera de tu Alcance.');
+    expect(damas.closest('.org-box')).toHaveClass('is-fuera');
+    expect(screen.queryByText(/Todavía no tienes Alcance/)).not.toBeInTheDocument();
+
+    fireEvent.click(damas);
+    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Damas' });
+    expect(
+      within(detalle).getByText(
+        'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(
+      'Lucía Fernández',
+    );
+    expect(within(detalle).queryByRole('region', { name: /Integrantes/ })).toBeNull();
+    expect(within(detalle).queryByRole('region', { name: 'Historial de Cargos' })).toBeNull();
+    expect(within(detalle).queryByRole('button', { name: 'Asignar Cargo' })).toBeNull();
+  });
+
+  it.each([
+    { roles: ['pastor'], aviso: true },
+    { roles: ['lider_ministerio'], aviso: true },
+    { roles: ['tesorero', 'lider_ministerio'], aviso: false },
+    { roles: ['auditor_iglesia'], aviso: false },
+  ])(
+    '$roles without a Persona: «Todavía no tienes Alcance» is $aviso',
+    async ({ roles, aviso }) => {
+      inOrganization('ekklesia', roles);
+      await openOrganigrama();
+
+      expect(screen.queryAllByText(/^Todavía no tienes Alcance/)).toHaveLength(aviso ? 1 : 0);
+    },
+  );
+
   it('shows the Organigrama without its Cargos when they cannot be read, and says so', async () => {
     inOrganization('ekklesia', ['secretario']);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
