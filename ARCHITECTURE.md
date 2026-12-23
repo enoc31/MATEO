@@ -21,7 +21,7 @@ flowchart LR
   Next --> Slack[Signed Slack webhook handler]
 ```
 
-The GCS upload path uses the `gcs-signed-url` Edge Function and a short-lived Google access token. Other integrations and Supabase functions remain in place. Public registration metadata is generated server-side; `/api/registro` is rewritten to `/registro`. Slack requests to the Next.js handler require a valid signature and timestamp.
+Files go to GCS through the `gcs-signed-url` Edge Function: with an upload role they are stored under `uploads/<organization>/`, and the public forms use `uploads/publico/`. Other integrations and Supabase functions remain in place. Public registration metadata is generated server-side; `/api/registro` is rewritten to `/registro`. Slack requests to the Next.js handler require a valid signature and timestamp.
 
 ## Financial request and tenant boundaries
 

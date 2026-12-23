@@ -66,6 +66,7 @@ export const CreateOngWizardForm: React.FC<{
   // Estados de interfaz
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avisoFallido, setAvisoFallido] = useState(false);
   const [createdOngData, setCreatedOngData] = useState<{
     id: string;
     nombre: string;
@@ -167,6 +168,7 @@ export const CreateOngWizardForm: React.FC<{
       }
     } catch (err) {
       console.warn('Error al subir logo:', err);
+      setError('No se pudo subir el logo. Puedes continuar y agregarlo luego en tu organización.');
     } finally {
       setUploadingLogo(false);
     }
@@ -256,7 +258,11 @@ export const CreateOngWizardForm: React.FC<{
               esNuevoTenant: true,
             },
           })
-          .catch((err) => console.error('Error enviando notificación al Super Admin:', err));
+          .then(({ error: avisoErr }) => {
+            if (!avisoErr) return;
+            console.error('Error enviando notificación al Super Admin:', avisoErr);
+            setAvisoFallido(true);
+          });
       }
 
       // Guardar información para la pantalla de confirmación
@@ -894,6 +900,16 @@ export const CreateOngWizardForm: React.FC<{
                   MATEO apruebe tu cuenta.
                 </p>
               </div>
+
+              {avisoFallido && (
+                <div className="cow-email-verify-card" role="alert">
+                  <p className="cow-email-verify-title">Avisa al equipo de MATEO</p>
+                  <p className="cow-email-verify-text">
+                    Tu iglesia quedó registrada, pero no pudimos avisar al equipo que aprueba las
+                    cuentas. Escríbeles para que activen la tuya.
+                  </p>
+                </div>
+              )}
 
               <button
                 type="button"

@@ -2080,7 +2080,7 @@ export const api = {
       if (updates.aprobado === true && updatedUser) {
         supabase.functions
           .invoke('notify-approval', {
-            body: { email: updatedUser.email, nombre: updatedUser.nombre_completo },
+            body: { usuarioId: updatedUser.id },
           })
           .then(({ error: fnErr }) => {
             if (fnErr) console.error('Error invoking notify-approval Edge Function:', fnErr);
