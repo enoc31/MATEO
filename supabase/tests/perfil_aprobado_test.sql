@@ -2,7 +2,7 @@
 -- again while it is suspended, a Usuario only reads their own profile.
 BEGIN;
 
-SELECT plan(28);
+SELECT plan(32);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000227', 'Iglesia A aprobación', 'ekklesia'),
@@ -163,6 +163,48 @@ SELECT isnt_empty(
     WHERE id = 'e1000000-0000-0000-0000-0000000227e2' RETURNING id$$,
   'The platform approves anyone'
 );
+
+-- ---------------------------------------------------------------------------
+-- The Alcance (ADR 0005) also needs approval
+-- ---------------------------------------------------------------------------
+RESET ROLE;
+INSERT INTO auth.users (id, email) VALUES
+  ('a1000000-0000-0000-0000-0000000227a5', 'apr-a5@example.test');
+INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id) VALUES
+  ('p227-lider', 'Lía', 'Paz', 'a1000000-0000-0000-0000-000000000227');
+UPDATE public.usuarios_perfiles
+SET ong_id = 'a1000000-0000-0000-0000-000000000227', rol = 'lider_ministerio'
+WHERE id = 'a1000000-0000-0000-0000-0000000227a5';
+UPDATE public.usuarios_perfiles SET persona_id = 'p227-lider', aprobado = true
+WHERE id = 'a1000000-0000-0000-0000-0000000227a5';
+INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
+SELECT u.ong_id, 'p227-lider', u.id, c.id
+FROM public.unidades u
+JOIN public.cargos c ON c.ong_id = u.ong_id AND c.nombre = 'Líder'
+WHERE u.ong_id = 'a1000000-0000-0000-0000-000000000227' AND u.unidad_superior_id IS NULL;
+
+CREATE FUNCTION pg_temp.alcance_de(p_id text) RETURNS text LANGUAGE sql AS $$
+  SELECT set_config('request.jwt.claim.sub', p_id, true);
+  SELECT concat_ws(' ',
+    EXISTS (SELECT public.unidades_lideradas()),
+    EXISTS (SELECT public.alcance_de_lectura()),
+    EXISTS (SELECT public.alcance_de_escritura())
+  );
+$$;
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.alcance_de('a1000000-0000-0000-0000-0000000227a5'), 't t t',
+  'An approved Líder has the Alcance of the Unidad they lead');
+SELECT is(pg_temp.alcance_de('a1000000-0000-0000-0000-0000000227a1'), 'f t t',
+  'An approved Administrador has the whole Iglesia');
+RESET ROLE;
+UPDATE public.usuarios_perfiles SET aprobado = false
+WHERE id IN ('a1000000-0000-0000-0000-0000000227a5', 'a1000000-0000-0000-0000-0000000227a1');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.alcance_de(v.id), 'f f f', 'Suspended, there is no Alcance: ' || v.rol)
+FROM (VALUES
+  ('a1000000-0000-0000-0000-0000000227a5', 'Líder'),
+  ('a1000000-0000-0000-0000-0000000227a1', 'Administrador')
+) AS v (id, rol);
 
 -- ---------------------------------------------------------------------------
 -- The edge functions: the service role
