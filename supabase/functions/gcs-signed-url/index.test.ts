@@ -208,6 +208,12 @@ describe('gcs-signed-url', () => {
     expect(mocks.google).not.toHaveBeenCalled();
   });
 
+  it('stores as PNG the image of a browser that cannot write WebP', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect((await llamar(png, ruta(ONG))).status).toBe(200);
+    expect(mocks.google.mock.calls[0][1].headers['Content-Type']).toBe('image/png');
+  });
+
   it('refuses other types of file', async () => {
     expect((await pedir('text/html', 'a.html')).status).toBe(400);
   });
