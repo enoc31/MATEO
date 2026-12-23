@@ -8,9 +8,9 @@ import {
 } from '../utils/rolePermissions';
 
 /**
- * Where each Usuario reads the Personas and the contributions. RLS filters rows and not
- * columns, so whoever may not see all of a file reads another relation, with
- * the same columns. The database decides what each one gives; asking the wrong
+ * Where each Usuario reads and writes the Personas, and reads the
+ * contributions. RLS filters rows and not columns, so whoever may not see all of
+ * them reads another relation, with the same columns. The database decides what each one gives; asking the wrong
  * one gives no rows, never too much.
  */
 

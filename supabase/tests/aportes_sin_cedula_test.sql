@@ -2,7 +2,7 @@
 -- them, and with their Persona only in the Alcance of that role.
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(27);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000057', 'Iglesia Aportes', 'ekklesia'),
@@ -27,6 +27,7 @@ INSERT INTO quien (nombre, ong, roles, tablas, vistas) VALUES
   ('Tesorero', 'a', '{tesorero}', 5, 0),
   ('Pastor', 'a', '{pastor}', 0, 5),
   ('Pastor y Tesorero', 'a', '{pastor,tesorero}', 5, 0),
+  ('Pastor y Secretario', 'a', '{pastor,secretario}', 0, 5),
   ('Auditor', 'a', '{auditor_iglesia}', 5, 0),
   ('Líder', 'a', '{lider_ministerio}', 0, 0),
   ('Pastor de otra Iglesia', 'b', '{pastor}', 0, 1),
