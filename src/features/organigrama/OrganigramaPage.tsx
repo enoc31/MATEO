@@ -28,7 +28,7 @@ import {
 import type { CatalogosEnPantalla } from './CatalogosDialog';
 import type { EditorDeCargos } from './CargosDeUnidad';
 import { OrganigramaView } from './OrganigramaView';
-import type { EditorOrganigrama } from './UnidadDetalle';
+import type { EditorOrganigrama } from './PasoDeUnidad';
 
 type Carga =
   | { estado: 'cargando' }
