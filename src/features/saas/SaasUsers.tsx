@@ -75,6 +75,14 @@ export const SaasUsers: React.FC = () => {
   }, []);
 
   const handleToggleApproval = async (user: UserItem) => {
+    if (
+      user.aprobado &&
+      !window.confirm(
+        `¿Seguro que quieres suspender a ${user.nombre_completo} (${user.email})? Perderá el acceso de inmediato.`,
+      )
+    ) {
+      return;
+    }
     setError(null);
     setSuccess(null);
     setSubmitting(true);
@@ -598,24 +606,26 @@ export const SaasUsers: React.FC = () => {
                                 Configurar
                               </button>
 
-                              <button
-                                onClick={() => handleToggleApproval(user)}
-                                disabled={submitting}
-                                style={{
-                                  backgroundColor: user.aprobado
-                                    ? 'rgba(239, 68, 68, 0.1)'
-                                    : 'rgba(5, 150, 105, 0.1)',
-                                  color: user.aprobado ? '#ef4444' : '#059669',
-                                  border: 'none',
-                                  borderRadius: '6px',
-                                  padding: '0.35rem 0.75rem',
-                                  cursor: 'pointer',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {user.aprobado ? 'Suspender' : 'Aprobar'}
-                              </button>
+                              {user.id !== profile?.id && (
+                                <button
+                                  onClick={() => handleToggleApproval(user)}
+                                  disabled={submitting}
+                                  style={{
+                                    backgroundColor: user.aprobado
+                                      ? 'rgba(239, 68, 68, 0.1)'
+                                      : 'rgba(5, 150, 105, 0.1)',
+                                    color: user.aprobado ? '#ef4444' : '#059669',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    padding: '0.35rem 0.75rem',
+                                    cursor: 'pointer',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {user.aprobado ? 'Suspender' : 'Aprobar'}
+                                </button>
+                              )}
 
                               {!esSuperAdmin(user) && (
                                 <button
