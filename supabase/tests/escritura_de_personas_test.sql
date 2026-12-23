@@ -90,6 +90,8 @@ SELECT is(
   CASE
     -- Whoever a Pastor reads has a Cargo, so they do not delete her.
     WHEN rol = 'pastor' THEN 't 1 0'
+    -- They edit and delete in fichas_limitadas: fichas_limitadas_test.sql.
+    WHEN rol = 'tesorero' THEN 't 0 0'
     WHEN escribe THEN 't 1 1'
     -- A Visitante, as registrar_visitante_con_cargo() needs.
     WHEN rol = 'lider_ministerio' THEN 't 0 0'
@@ -146,7 +148,7 @@ SELECT throws_ok(
   '42501', NULL, 'A Líder registers nobody but Visitantes'
 );
 SELECT pg_temp.entra('auditor_iglesia');
-SELECT isnt_empty('SELECT 1 FROM public.beneficiarios', 'Whoever does not write still reads');
+SELECT isnt_empty('SELECT 1 FROM public.fichas_limitadas', 'Whoever does not write still reads');
 
 RESET ROLE;
 INSERT INTO public.jornadas (id, nombre, fecha, activa, ong_id) VALUES

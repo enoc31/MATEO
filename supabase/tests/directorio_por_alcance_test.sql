@@ -74,14 +74,15 @@ FROM ids CROSS JOIN LATERAL (VALUES
 UPDATE public.asignaciones_cargo SET hasta = public.hoy_en_la_iglesia() WHERE persona_id = 'salio';
 
 -- ── Who reads what: the whole files, and the basic cards ──────────────────
+-- Tesorero and Auditor read the limited files: fichas_limitadas_test.sql.
 CREATE TEMP TABLE quien (
   n SERIAL, nombre TEXT, ong CHAR, roles TEXT[], persona TEXT, fichas TEXT, tarjetas TEXT
 ) ON COMMIT DROP;
 INSERT INTO quien (nombre, ong, roles, persona, fichas, tarjetas) VALUES
   ('Administrador', 'a', '{admin_iglesia}', NULL, 'dama,eva,jefa,luis,salio,sola', ''),
   ('Secretario', 'a', '{secretario}', NULL, 'dama,eva,jefa,luis,salio,sola', ''),
-  ('Tesorero', 'a', '{tesorero}', NULL, 'dama,eva,jefa,luis,salio,sola', ''),
-  ('Auditor', 'a', '{auditor_iglesia}', NULL, 'dama,eva,jefa,luis,salio,sola', ''),
+  ('Tesorero', 'a', '{tesorero}', NULL, '', ''),
+  ('Auditor', 'a', '{auditor_iglesia}', NULL, '', ''),
   ('Rol de ONG en una Iglesia', 'a', '{coordinador}', NULL, 'dama,eva,jefa,luis,salio,sola', ''),
   ('Pastor', 'a', '{pastor}', 'jefa', 'jefa,luis', ''),
   ('Líder', 'a', '{lider_ministerio}', 'jefa', '', 'jefa,luis'),
