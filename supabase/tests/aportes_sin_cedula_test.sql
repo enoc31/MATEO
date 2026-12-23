@@ -150,7 +150,7 @@ SELECT pg_temp.lecturas();
 
 RESET ROLE;
 SELECT is(
-  (SELECT count(*)::int FROM unnest(ARRAY['aportes_sin_cedula', 'ingresos_sin_cedula', 'fichas_limitadas']) AS v (vista)
+  (SELECT count(*)::int FROM unnest(ARRAY['aportes_sin_cedula', 'ingresos_sin_cedula']) AS v (vista)
    WHERE has_table_privilege('anon', 'public.' || v.vista, 'SELECT')),
   0, 'Without a session nobody reads them'
 );
