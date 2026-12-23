@@ -3,14 +3,18 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
 import {
   cargosApi,
+  crearCargos,
   puedeAsignarCargos,
   sinCargosEnUnidad,
   type ActorCargos,
+  type Cargo,
   type CargosDeIglesia,
   type PersonaBuscada,
 } from '../../services/cargos';
+import { catalogosApi, puedeEditarCatalogos } from '../../services/catalogos';
 import { cargarConvencion, type Convencion } from '../../services/convencion';
 import {
+  crearOrganizacion,
   iglesiaDe,
   organizacionApi,
   puedeEditarEstructura,
@@ -18,7 +22,9 @@ import {
   type ActorArchivo,
   type IglesiaRef,
   type Organizacion,
+  type TipoUnidad,
 } from '../../services/organizacion';
+import type { CatalogosEnPantalla } from './CatalogosDialog';
 import type { EditorDeCargos } from './CargosDeUnidad';
 import { OrganigramaView } from './OrganigramaView';
 import type { EditorOrganigrama } from './UnidadDetalle';
@@ -119,6 +125,45 @@ function crearEditorCargos(
     terminar: async (asignacionId) =>
       onCambio(await cargosApi.terminar(iglesia, cargos, asignacionId, actor)),
     buscarPersonas,
+  };
+}
+
+/**
+ * The commands on the catalogs on screen (#100). A new catalog replaces the
+ * Organigrama's Tipos de unidad or the Cargos', so every Unidad, leader and
+ * form shows it at once.
+ */
+function crearEditorDeCatalogos(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  cargos: CargosDeIglesia | null,
+  actor: ActorCargos,
+  onTipos: (tipos: TipoUnidad[]) => void,
+  onCargos: (catalogo: Cargo[]) => void,
+): CatalogosEnPantalla {
+  const { tipos } = catalogosApi;
+  const deCargos = catalogosApi.cargos;
+  return {
+    tipos: {
+      elemento: tipos.elemento,
+      elementos: org.tipos,
+      crear: async (nombre) => onTipos(await tipos.crear(iglesia, org.tipos, { nombre }, actor)),
+      cambiar: async (id, { nombre, activo }) =>
+        onTipos(await tipos.cambiar(iglesia, org.tipos, id, { nombre, activo }, actor)),
+      mover: async (id, paso) => onTipos(await tipos.mover(iglesia, org.tipos, id, paso, actor)),
+      borrar: async (id) => onTipos(await tipos.borrar(iglesia, org.tipos, id, actor)),
+    },
+    cargos: cargos && {
+      elemento: deCargos.elemento,
+      elementos: cargos.catalogo,
+      crear: async (nombre, liderazgo) =>
+        onCargos(await deCargos.crear(iglesia, cargos.catalogo, { nombre, liderazgo }, actor)),
+      cambiar: async (id, cambio) =>
+        onCargos(await deCargos.cambiar(iglesia, cargos.catalogo, id, cambio, actor)),
+      mover: async (id, paso) =>
+        onCargos(await deCargos.mover(iglesia, cargos.catalogo, id, paso, actor)),
+      borrar: async (id) => onCargos(await deCargos.borrar(iglesia, cargos.catalogo, id, actor)),
+    },
   };
 }
 
@@ -236,6 +281,28 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
         )
       : null;
 
+  const catalogos =
+    actor && puedeEditarCatalogos(actor)
+      ? crearEditorDeCatalogos(
+          iglesia,
+          carga.org,
+          cargos,
+          actor,
+          (tipos) =>
+            setCarga((antes) =>
+              antes.estado === 'listo'
+                ? { ...antes, org: crearOrganizacion(antes.org.unidades, tipos) }
+                : antes,
+            ),
+          (catalogo) =>
+            setCarga((antes) =>
+              antes.estado === 'listo' && antes.cargos
+                ? { ...antes, cargos: crearCargos({ ...antes.cargos.datos, catalogo }) }
+                : antes,
+            ),
+        )
+      : null;
+
   return (
     <ReactFlowProvider>
       <OrganigramaView
@@ -246,6 +313,7 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
         avisoCargos={carga.avisoCargos}
         editor={editor}
         unidadInicial={unidadDeLaUrl(search)}
+        catalogos={catalogos}
       />
     </ReactFlowProvider>
   );

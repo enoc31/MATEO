@@ -26,6 +26,15 @@ export function textoPersonas(cuantas: number): string {
   return cuantas === 1 ? '1 Persona' : `${cuantas} Personas`;
 }
 
+/** «Lo tiene 1 Persona» or «Lo tienen 3 Personas»: who holds a Cargo. */
+export function loTienen(personas: number): string {
+  return `Lo ${tienen(personas)}`;
+}
+
+function tienen(personas: number): string {
+  return `${personas === 1 ? 'tiene' : 'tienen'} ${textoPersonas(personas)}`;
+}
+
 /** «2 Cargos», «1 Cargo» or «Sin Cargos». */
 export function textoCargos(cuantos: number): string {
   if (cuantos === 0) return 'Sin Cargos';
@@ -44,4 +53,19 @@ export function resumenCargos(cargos: CargosDeIglesia, unidadId: string): string
   const personas = cargos.personasConCargo(unidadId);
   const lideres = `${textoLideres(cargos, unidadId)}.`;
   return personas === null ? lideres : `${lideres} ${textoPersonas(personas)}.`;
+}
+
+/**
+ * What changing the mark of leadership of a Cargo (#100) does to those who have
+ * it now, or null when nobody has it: then it needs no warning.
+ */
+export function avisoDeLiderazgo(
+  cargo: { nombre: string; liderazgo?: boolean },
+  personas: number,
+): string | null {
+  if (personas === 0) return null;
+  const quienes = `Hoy lo ${tienen(personas)}.`;
+  return cargo.liderazgo
+    ? `${quienes} Si «${cargo.nombre}» deja de ser de liderazgo, ya no se verán como líderes de sus Unidades en el Organigrama, y los Usuarios que solo ven los Cargos de liderazgo dejarán de ver esos Cargos.`
+    : `${quienes} Si «${cargo.nombre}» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para los Usuarios que solo ven los Cargos de liderazgo.`;
 }

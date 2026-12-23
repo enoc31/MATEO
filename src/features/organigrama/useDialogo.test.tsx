@@ -17,6 +17,23 @@ function Dialogo({ onEscape }: { onEscape: () => void }) {
   );
 }
 
+function ConPanelOculto() {
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogo(ref, () => undefined);
+  return (
+    <div ref={ref} role="dialog" aria-label="Con pestañas">
+      <button type="button">Primero</button>
+      <div hidden>
+        <button type="button">Oculto</button>
+      </div>
+      <button type="button">Visible</button>
+      <div hidden>
+        <button type="button">Oculto al final</button>
+      </div>
+    </div>
+  );
+}
+
 function ConAbridor({ onEscape }: { onEscape: () => void }) {
   const [abierto, setAbierto] = useState(false);
   return (
@@ -76,5 +93,15 @@ describe('useDialogo: a modal dialog for the keyboard', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(abrir).toHaveFocus();
+  });
+  it('leaves out of the loop what a hidden panel holds', () => {
+    render(<ConPanelOculto />);
+
+    screen.getByRole('button', { name: 'Visible' }).focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Primero' })).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Visible' })).toHaveFocus();
   });
 });

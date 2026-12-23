@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { crearCargos, type Asignacion } from '../../services/cargos';
-import { iniciales, resumenCargos, textoPersonas } from './cargosTexto';
+import { avisoDeLiderazgo, iniciales, loTienen, resumenCargos, textoPersonas } from './cargosTexto';
 
 const lider = (id: string, personaId: string): Asignacion => ({
   id,
@@ -45,5 +45,19 @@ describe('What the Organigrama says of the Cargos', () => {
   it('writes the initials of a name', () => {
     expect(iniciales('Andrés  Rojas Díaz')).toBe('AR');
     expect(iniciales('ana')).toBe('A');
+  });
+  it('says who holds a Cargo', () => {
+    expect(loTienen(1)).toBe('Lo tiene 1 Persona');
+    expect(loTienen(3)).toBe('Lo tienen 3 Personas');
+  });
+
+  it('warns of a change of leadership only when someone has the Cargo', () => {
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 0)).toBeNull();
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 2)).toBe(
+      'Hoy lo tienen 2 Personas. Si «Maestro» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para los Usuarios que solo ven los Cargos de liderazgo.',
+    );
+    expect(avisoDeLiderazgo({ nombre: 'Líder', liderazgo: true }, 1)).toMatch(
+      /^Hoy lo tiene 1 Persona\. Si «Líder» deja de ser de liderazgo/,
+    );
   });
 });

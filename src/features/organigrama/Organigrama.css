@@ -1165,3 +1165,145 @@
   margin-left: auto;
   font-size: 0.85rem;
 }
+
+/* ── Catálogos (#100): Tipos de unidad and Cargos ──────────────────────────── */
+
+.org-head-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.org-head-fila .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+}
+
+.org-catalogos {
+  width: min(680px, 100%);
+}
+
+.org-catalogo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.org-catalogo-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-catalogo-fila {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.org-catalogo-dato {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+
+.org-catalogo-nombre {
+  font-weight: 700;
+}
+
+.org-catalogo-estado,
+.org-catalogo-marca {
+  padding: 0.1rem 0.5rem;
+  /* Keeps its outline in forced colors, where the background is dropped. */
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.org-catalogo-estado {
+  background: var(--org-surface-soft);
+  color: var(--org-text-muted);
+}
+
+.org-catalogo-marca {
+  background: var(--org-surface-selected);
+  color: var(--primary);
+}
+
+.org-catalogo-uso {
+  font-size: 0.8rem;
+  color: var(--org-text-muted);
+}
+
+.org-catalogo-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.org-catalogo-acciones .btn {
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.org-catalogo-icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--org-surface);
+  color: var(--neutral-dark);
+  cursor: pointer;
+}
+
+.org-catalogo-icono:hover:not(:disabled) {
+  background: var(--org-surface-soft);
+}
+
+.org-catalogo-icono:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.org-catalogo-icono:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.org-catalogo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border-color);
+}
+
+.org-catalogo-hecho {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--org-text-soft);
+}
+
+.org-catalogo-nuevo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-color);
+}
