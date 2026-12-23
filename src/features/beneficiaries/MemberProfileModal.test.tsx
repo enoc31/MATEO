@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
-import type { Beneficiary } from '../../services/api';
+import type { Beneficiary, Donation } from '../../services/api';
+import { financeApi } from '../../services/financeApi';
 import { MemberProfileModal } from './MemberProfileModal';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
@@ -11,6 +12,7 @@ vi.mock('../../supabaseConfig', () => ({
 }));
 vi.mock('../../services/api', () => ({
   api: { getDonations: vi.fn().mockResolvedValue([]) },
+  isSimulationMode: true,
 }));
 
 const CARMEN: Beneficiary = {
@@ -26,15 +28,19 @@ const CARMEN: Beneficiary = {
   condicion: 'congregante',
 };
 
-function abrirFicha(soloAlcance: boolean) {
+function entrarComo(...roles: string[]) {
   vi.mocked(AuthContextModule.useAuth).mockReturnValue({
     activeOng: {
       id: 'iglesia-1',
       nombre: 'Iglesia Bautista Emanuel',
       tipo_organizacion: 'ekklesia',
     },
-    profile: { id: 'u-1', nombre_completo: 'Marta Ruiz', roles: ['secretario'] },
+    profile: { id: 'u-1', nombre_completo: 'Marta Ruiz', roles },
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
+}
+
+function abrirFicha(soloAlcance: boolean) {
+  entrarComo('secretario');
   render(
     <MemberProfileModal
       member={CARMEN}
@@ -78,5 +84,41 @@ describe('The ficha of a Persona: her Cargos (#99)', () => {
     const cargos = abrirFicha(true);
 
     expect(cargos).toHaveTextContent('Ves sus Cargos en tu Alcance');
+  });
+});
+
+describe('The ficha of a Persona: her contributions', () => {
+  const ingreso = (descripcion: string, monto: number, resto: Partial<Donation>) =>
+    ({
+      id: descripcion,
+      descripcion,
+      monto,
+      moneda: 'USD',
+      fecha: '2026-12-01',
+      ...resto,
+    }) as Donation;
+
+  // Whoever reads the contributions without cédula gets the name written in them.
+  it.each([
+    [['pastor'], ['Suyo', 'A mano'], /15\.00/],
+    [['pastor', 'tesorero'], ['Suyo', 'A mano', 'De otra Persona'], /55\.00/],
+  ])('%j sees there %j', async (roles, esperados, total) => {
+    entrarComo(...roles);
+    vi.spyOn(financeApi, 'getIngresos').mockResolvedValue([
+      ingreso('Suyo', 10, { donante: 'Carmen D.', miembro_id: CARMEN.id, reporte_origen_id: 'r1' }),
+      ingreso('A mano', 5, { donante: 'Carmen Díaz', miembro_id: null }),
+      ingreso('De otra Persona', 40, {
+        donante: 'Carmen',
+        miembro_id: null,
+        reporte_origen_id: 'r2',
+      }),
+    ]);
+    render(<MemberProfileModal member={CARMEN} isOpen onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Ingresos|Aportes|Diezmos/ }));
+
+    await screen.findByText('Suyo');
+    const vistos = ['Suyo', 'A mano', 'De otra Persona'].filter((d) => screen.queryByText(d));
+    expect(vistos).toEqual(esperados);
+    expect(screen.getByText(total)).toBeInTheDocument();
   });
 });
