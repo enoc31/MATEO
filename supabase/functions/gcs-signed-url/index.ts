@@ -74,7 +74,7 @@ async function elegirDestino(req: Request): Promise<Destino> {
 }
 
 /** The body, read only up to the limit. */
-async function leerHasta(req: Request, maxMb: number): Promise<Uint8Array> {
+async function leerHasta(req: Request, maxMb: number): Promise<Uint8Array<ArrayBuffer>> {
   const partes: Uint8Array[] = [];
   let total = 0;
   const lector = req.body?.getReader();
