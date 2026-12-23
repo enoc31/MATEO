@@ -39,6 +39,8 @@ import {
 } from '../../services/condicion';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionFields, CondicionOptions } from './CondicionFields';
+import { puedeRevisarPendientes } from '../../services/pendientes';
+import { PendienteDeRevisar } from './PendienteDeRevisar';
 
 export const ChurchMembersManager: React.FC = () => {
   const { activeOng, profile } = useAuth();
@@ -46,12 +48,15 @@ export const ChurchMembersManager: React.FC = () => {
   // Only the Administrador and the Secretario give a Condición other than Visitante.
   const puedeGestionar = puedeGestionarCondicion(profile);
 
+  // «Pendiente de revisar» (#104) is theirs too.
+  const puedeRevisar = puedeRevisarPendientes(profile);
+
   const [members, setMembers] = useState<Beneficiary[]>([]);
   // The Cargos of each Persona (#99), read again whenever the directory is.
   const cargosDelDirectorio = useCargosDelDirectorio(iglesiaDe(activeOng), profile, members);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('list');
-  const [screenMode, setScreenMode] = useState<'directory' | 'form'>('directory');
+  const [screenMode, setScreenMode] = useState<'directory' | 'form' | 'pendientes'>('directory');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [bautizadoFilter, setBautizadoFilter] = useState<string>('todos');
@@ -1287,6 +1292,19 @@ export const ChurchMembersManager: React.FC = () => {
     );
   }
 
+  if (screenMode === 'pendientes' && puedeRevisar) {
+    return (
+      <PendienteDeRevisar
+        personas={members}
+        onVolver={() => {
+          setScreenMode('directory');
+          // Its Condiciones may have changed there.
+          void loadMembers(true);
+        }}
+      />
+    );
+  }
+
   // --- PANTALLA 1: DIRECTORIO DE MIEMBROS (LISTA Y KANBAN) ---
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -1309,6 +1327,16 @@ export const ChurchMembersManager: React.FC = () => {
           </p>
         </div>
 
+        {puedeRevisar && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setScreenMode('pendientes')}
+          >
+            Pendiente de revisar
+          </button>
+        )}
         <button
           onClick={() => setScreenMode('form')}
           style={{

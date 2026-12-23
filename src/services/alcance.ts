@@ -88,7 +88,7 @@ export function daCargos(usuario: Pick<UsuarioDeIglesia, 'roles'>): boolean {
 }
 
 /** The Unidades the Usuario leads today, in the demo. */
-function lideradasDemo(iglesiaId: string, usuarioId: string): string[] {
+export function lideradasDemo(iglesiaId: string, usuarioId: string): string[] {
   const personaId = personaVinculadaDemo(iglesiaId, usuarioId);
   if (!personaId) return [];
   const { catalogo, asignaciones } = leerCargosDemo(iglesiaId);
