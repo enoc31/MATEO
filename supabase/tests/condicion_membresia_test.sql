@@ -258,12 +258,23 @@ SELECT results_eq(
   'The Secretario reads the review list and the history of their Iglesia only'
 );
 
--- Pastor and Líder see the Condición but never change it.
+-- A Pastor sees the Condición of who serves in their Alcance (#103: Dario leads
+-- the Iglesia, Elena serves there) but never changes it.
+RESET ROLE;
+INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
+SELECT u.ong_id, v.persona_id, u.id, c.id
+FROM (VALUES ('p95-a4', 'Pastor'), ('p95-a5', 'Miembro')) AS v (persona_id, cargo)
+JOIN public.unidades u
+  ON u.ong_id = 'a1000000-0000-0000-0000-000000000095' AND u.unidad_superior_id IS NULL
+JOIN public.cargos c ON c.ong_id = u.ong_id AND c.nombre = v.cargo;
+UPDATE public.usuarios_perfiles SET persona_id = 'p95-a4'
+WHERE id = 'a3000000-0000-0000-0000-000000000095';
+SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a3000000-0000-0000-0000-000000000095', true);
 
 SELECT is(
-  (SELECT condicion::text FROM public.beneficiarios WHERE id = 'p95-a3'),
-  'inactivo',
+  (SELECT condicion::text FROM public.beneficiarios WHERE id = 'p95-a5'),
+  'congregante',
   'A Pastor sees the Condición'
 );
 
