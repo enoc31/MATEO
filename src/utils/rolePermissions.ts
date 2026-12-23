@@ -120,6 +120,20 @@ export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
   'super_admin',
 ] as const;
 
+/**
+ * Who reads the whole file of every Persona of an Iglesia (#103), as
+ * lee_todas_las_personas() in the database. The roles of an ONG are here because
+ * a Usuario may keep one when the organization becomes an Iglesia.
+ */
+export const PERSONA_READ_ROLES = [
+  ...GLOBAL_ROLES,
+  'director',
+  'coordinador',
+  'auxiliar_campo',
+  'auditor',
+  'super_admin',
+] as const;
+
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
   'admin_iglesia',
