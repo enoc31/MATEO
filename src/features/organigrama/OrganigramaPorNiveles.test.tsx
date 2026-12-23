@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as AuthContextModule from '../../context/AuthContext';
+import { organizacionApi } from '../../services/organizacion';
 import { personasDemoIglesia } from '../../services/personasDemo';
 
 vi.mock('../../supabaseConfig', () => ({
@@ -74,6 +75,9 @@ async function abrirHoja(unidad: string) {
   return screen.findByRole('dialog', { name: unidad });
 }
 
+/** Lets the browser finish a move through its history. */
+const asentar = () => new Promise((r) => setTimeout(r, 50));
+
 describe('OrganigramaPage under 900 px: «Por niveles» (simulation)', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -92,10 +96,14 @@ describe('OrganigramaPage under 900 px: «Por niveles» (simulation)', () => {
     );
     conRoles(['secretario']);
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // A sheet still open leaves its entry of the history; the next test starts after that.
+    cleanup();
+    await asentar();
     window.history.pushState = pushState;
     window.history.replaceState = replaceState;
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('shows one Unidad per screen, climbs to any level of the path, and Back undoes a step', async () => {
@@ -222,4 +230,96 @@ describe('OrganigramaPage under 900 px: «Por niveles» (simulation)', () => {
       expect(terminar).toHaveFocus();
     },
   );
+
+  /** Archives Damas, reached from the root, with an answer that waits to be released. */
+  async function archivarDamasDespacio() {
+    const real = organizacionApi.archivar;
+    let responder: { ok: () => void; fallar: () => void } | undefined;
+    vi.spyOn(organizacionApi, 'archivar').mockImplementation(async (...args) => {
+      await new Promise<void>((ok, fallo) => {
+        responder = { ok, fallar: () => fallo(new Error('Sin conexión.')) };
+      });
+      return real(...args);
+    });
+    await abrir('Iglesia Emanuel');
+    fireEvent.click(screen.getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }));
+    fireEvent.click(within(ruta()).getByRole('button', { name: 'Iglesia Emanuel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ministerio de Damas, Ministerio' }));
+    const hoja = await abrirHoja('Ministerio de Damas');
+    fireEvent.click(within(hoja).getByRole('button', { name: 'Archivar' }));
+    fireEvent.click(within(hoja).getByRole('button', { name: 'Archivar' }));
+    await waitFor(() => expect(responder).toBeDefined());
+    return { hoja, responder: responder! };
+  }
+  /** Goes back that many entries, and waits for the browser to settle. */
+  const atras = (pasos = 1) =>
+    act(async () => {
+      window.history.go(-pasos);
+      await asentar();
+    });
+
+  it('Back while archiving waits for the result, and leaves no repeated entry', async () => {
+    const { hoja, responder } = await archivarDamasDespacio();
+    await atras();
+    expect(hoja).toBeInTheDocument();
+
+    await act(async () => responder.ok());
+    await enNivel('Iglesia Emanuel');
+    expect(screen.getByRole('status')).toHaveTextContent(/^Se archivó Ministerio de Damas/);
+    await atras();
+    expect(await enNivel('Ministerio de Jóvenes')).toBeInTheDocument();
+  });
+
+  it('Back while archiving, and it fails: the sheet says why', async () => {
+    const { hoja, responder } = await archivarDamasDespacio();
+    await atras();
+    await act(async () => responder.fallar());
+    expect(within(hoja).getByRole('alert')).toHaveTextContent('Sin conexión.');
+  });
+
+  // The browser's list of entries jumps over what holds the sheet.
+  it.each([
+    ['ok', /^Se archivó Ministerio de Damas/],
+    ['fallar', /Ministerio de Damas. Sin conexión/],
+  ] as const)(
+    'when the Usuario is already on another level, the result (%s) is said there',
+    async (resultado, texto) => {
+      const { responder } = await archivarDamasDespacio();
+      await atras(3);
+      await enNivel('Ministerio de Jóvenes');
+      const direccion = window.location.href;
+
+      await act(async () => responder[resultado]());
+      expect(screen.getByRole('status')).toHaveTextContent(texto);
+      expect(await enNivel('Ministerio de Jóvenes')).toBeInTheDocument();
+      expect(window.location.href).toBe(direccion);
+    },
+  );
+
+  it('asks before discarding what is written: outside goes to the list, Back closes the sheet', async () => {
+    await abrir('Iglesia Emanuel');
+    fireEvent.click(screen.getByRole('button', { name: 'Ministerio de Damas, Ministerio' }));
+    const hoja = await abrirHoja('Ministerio de Damas');
+    const escribir = () => {
+      fireEvent.click(within(hoja).getByRole('button', { name: 'Agregar sub-Unidad' }));
+      fireEvent.change(within(hoja).getByLabelText('Nombre'), { target: { value: 'Costura' } });
+    };
+    const tocarFuera = () => fireEvent.mouseDown(hoja.parentElement!);
+
+    escribir();
+    tocarFuera();
+    fireEvent.click(within(hoja).getByRole('button', { name: 'Seguir escribiendo' }));
+    expect(within(hoja).getByLabelText('Nombre')).toHaveValue('Costura');
+    tocarFuera();
+    fireEvent.click(within(hoja).getByRole('button', { name: 'Descartar' }));
+    expect(within(hoja).getByRole('button', { name: 'Renombrar' })).toBeInTheDocument();
+    await act(asentar);
+
+    escribir();
+    await atras();
+    fireEvent.click(within(hoja).getByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(hoja).not.toBeInTheDocument());
+    expect(await enNivel('Ministerio de Damas')).toBeInTheDocument();
+    expect(mas()).toHaveFocus();
+  });
 });

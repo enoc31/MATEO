@@ -89,3 +89,33 @@ test('el «+» abre la hoja inferior, y el teclado entra en ella y vuelve al bot
   await expect(mas).toBeFocused();
   await expect(page.getByRole('tabpanel', { name: /^Personas/ })).toContainText('Javier Torres');
 });
+
+test('con algo escrito, Atrás pregunta antes de cerrar la hoja, y no deja el nivel', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Ministerio de Damas, Ministerio' }).tap();
+  const mas = page.getByRole('button', { name: 'Acciones de Ministerio de Damas' });
+  await mas.tap();
+  const hoja = page.getByRole('dialog', { name: 'Ministerio de Damas' });
+  await hoja.getByRole('button', { name: 'Agregar sub-Unidad' }).tap();
+  await hoja.getByLabel('Nombre').fill('Costura');
+
+  await page.goBack();
+  await hoja.getByRole('button', { name: 'Seguir escribiendo' }).tap();
+  await expect(hoja.getByLabel('Nombre')).toHaveValue('Costura');
+  await expect(hoja.getByLabel('Nombre')).toBeFocused();
+
+  await page.goBack();
+  await hoja.getByRole('button', { name: 'Descartar' }).tap();
+  await expect(hoja).toBeHidden();
+  await expect(mas).toBeFocused();
+  await expect(nivel(page, 'Ministerio de Damas')).toBeVisible();
+
+  // The sheet left no entry behind: the next Back is the level above.
+  await expect.poll(() => page.evaluate(() => window.history.state?.orgHoja)).toBeFalsy();
+  await page.goBack();
+  await expect(nivel(page, 'Iglesia Bautista Emanuel (Simulado)')).toBeVisible();
+
+  const archivadas = await page.getByText('Archivadas', { exact: true }).boundingBox();
+  expect(archivadas?.height).toBeGreaterThanOrEqual(44);
+});

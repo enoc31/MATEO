@@ -1,14 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
 import './Organigrama.css';
+import { useNotifications } from '../../components/NotificationProvider';
 import type { CargosDeIglesia } from '../../services/cargos';
 import type { Convencion } from '../../services/convencion';
-import {
-  unidadDeLaUrl,
-  urlDeUnidad,
-  type Organizacion,
-  type Unidad,
-} from '../../services/organizacion';
+import { unidadDeLaUrl, type Organizacion, type Unidad } from '../../services/organizacion';
 import { accionesDeUnidad, notaDeAcciones } from './accionesDeUnidad';
 import { AvataresDeLideres } from './Avatares';
 import { CabeceraOrganigrama } from './CabeceraOrganigrama';
@@ -22,6 +18,7 @@ import {
 import { personasDeUnidad, resumenCargos } from './cargosTexto';
 import type { CatalogosEnPantalla } from './CatalogosDialog';
 import { tipoMeta, unidadLabel } from './chartUi';
+import { abrirNivel, cambiarNivelPor } from './historialDeNiveles';
 import { HojaDeAcciones } from './HojaDeAcciones';
 import type { EditorOrganigrama, Paso } from './PasoDeUnidad';
 import { usePestanas } from './usePestanas';
@@ -107,10 +104,25 @@ export function OrganigramaPorNiveles({
     }
   }, [unidad.id, hoja, aviso]);
 
-  const irA = (unidadId: string) => window.history.pushState(null, '', urlDeUnidad(unidadId));
+  const irA = (unidadId: string) => abrirNivel(unidadId, unidad.id);
+
+  // A change may end when the Usuario is on another level, or out of the
+  // Organigrama: what it did, or why it failed, is said where they are.
+  const enPantalla = useRef<string | null>(null);
+  useEffect(() => {
+    enPantalla.current = unidad.id;
+    return () => {
+      enPantalla.current = null;
+    };
+  }, [unidad.id]);
+  const { addNotification } = useNotifications();
+  const decir = (texto: string, tipo: 'success' | 'warning') => {
+    if (enPantalla.current) setAviso({ unidadId: enPantalla.current, texto });
+    else addNotification(texto, tipo);
+  };
 
   const alListo = (paso: Paso, texto: string) => {
-    setAviso({ unidadId: unidad.id, texto });
+    decir(texto, 'success');
     // What changed is what shows.
     if (paso.accion === 'agregar') cambiar({ hoja: null, pestana: 'subunidades' });
     else if (paso.accion === 'cargo') cambiar({ hoja: null, pestana: 'personas' });
@@ -120,9 +132,13 @@ export function OrganigramaPorNiveles({
   // its Unidad superior, and Back does not return to it.
   const alArchivar = (texto: string) => {
     const sigueEn = mostrarArchivadas ? unidad.id : (unidad.parentId ?? unidad.id);
-    setAviso({ unidadId: sigueEn, texto });
     cambiar({ hoja: null });
-    if (sigueEn !== unidad.id) window.history.replaceState(null, '', urlDeUnidad(sigueEn));
+    if (sigueEn === unidad.id || enPantalla.current !== unidad.id) {
+      decir(texto, 'success');
+      return;
+    }
+    setAviso({ unidadId: sigueEn, texto });
+    void cambiarNivelPor(sigueEn);
   };
 
   const acceso = { editor, cargos };
@@ -269,6 +285,9 @@ export function OrganigramaPorNiveles({
           onClose={() => cambiar({ hoja: null })}
           onListo={alListo}
           onArchivada={alArchivar}
+          onFalloSinHoja={(mensaje) =>
+            decir(`No se guardó el cambio en ${unidad.nombre}. ${mensaje}`, 'warning')
+          }
           onAbrir={irA}
         />
       )}
