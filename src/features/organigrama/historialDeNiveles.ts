@@ -66,7 +66,8 @@ export function useRetenerAtras(retenida: boolean, alAtras: () => void): void {
 
   useEffect(() => {
     if (!retenida) return;
-    window.history.pushState({ ...actual(), orgHoja: true }, '');
+    // Already there after a reload, or on going Forward to a sheet that closed.
+    if (!actual().orgHoja) window.history.pushState({ ...actual(), orgHoja: true }, '');
     const direccion = window.location.href;
     const alMoverse = () => {
       // Not this module's own moves, nor a jump further than this level.
