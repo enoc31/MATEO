@@ -2,7 +2,7 @@
 -- across tenants, and which Pastores and Líderes de ministerio are on it.
 BEGIN;
 
-SELECT plan(24);
+SELECT plan(25);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000104', 'Iglesia Pendientes', 'ekklesia'),
@@ -84,7 +84,7 @@ BEGIN
     RETURN NEXT is((SELECT count(*)::int FROM public.lideres_sin_alcance()), 0,
       v_nombre || ' reads no Líder without Alcance');
     RETURN NEXT throws_ok(
-      $q$SELECT public.marcar_pendientes_revisados(ARRAY['b1000000-0000-0000-0000-000000000104']::uuid[])$q$,
+      $q$SELECT public.marcar_pendientes_revisados('[{"id": "b1000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo"}}]')$q$,
       '42501', NULL, v_nombre || ' resolves no case');
   END LOOP;
 END;
@@ -114,8 +114,9 @@ SELECT results_eq(
   'The Administrador of another Iglesia reads only what is theirs'
 );
 SELECT throws_ok(
-  $$SELECT public.marcar_pendientes_revisados(ARRAY[
-      'b3000000-0000-0000-0000-000000000104', 'b1000000-0000-0000-0000-000000000104']::uuid[])$$,
+  $$SELECT public.marcar_pendientes_revisados('[
+      {"id": "b3000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo"}},
+      {"id": "b1000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo"}}]')$$,
   'P0002', NULL,
   'and resolves nothing when one of the cases is of another Iglesia'
 );
@@ -128,13 +129,20 @@ SELECT throws_ok(
   'A case is resolved only with the command, which keeps who did it'
 );
 SELECT lives_ok(
-  $$SELECT public.marcar_pendientes_revisados(ARRAY['b1000000-0000-0000-0000-000000000104']::uuid[])$$,
+  $$SELECT public.marcar_pendientes_revisados('[{"id": "b1000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo"}}]')$$,
   'The Secretario, one of several roles, resolves a case'
 );
 SELECT pg_temp.entra('Administrador');
+SELECT throws_ok(
+  $$SELECT public.marcar_pendientes_revisados('[
+      {"id": "b2000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo", "cargo_eclesiastico": "DIÁCONO"}}]')$$,
+  '55000', NULL,
+  'A case whose cargo changed since it was read is not closed'
+);
 SELECT lives_ok(
-  $$SELECT public.marcar_pendientes_revisados(ARRAY[
-      'b1000000-0000-0000-0000-000000000104', 'b2000000-0000-0000-0000-000000000104']::uuid[])$$,
+  $$SELECT public.marcar_pendientes_revisados('[
+      {"id": "b1000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo"}},
+      {"id": "b2000000-0000-0000-0000-000000000104", "datos": {"estado": "Activo", "cargo_eclesiastico": "MAESTRO"}}]')$$,
   'The Administrador resolves the rest'
 );
 SELECT results_eq(
@@ -163,7 +171,7 @@ SELECT results_eq(
 RESET ROLE;
 SELECT ok(
   NOT has_function_privilege('anon', 'public.lideres_sin_alcance()', 'EXECUTE')
-    AND NOT has_function_privilege('anon', 'public.marcar_pendientes_revisados(uuid[])', 'EXECUTE'),
+    AND NOT has_function_privilege('anon', 'public.marcar_pendientes_revisados(jsonb)', 'EXECUTE'),
   'Without a session there is no list'
 );
 

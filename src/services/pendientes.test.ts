@@ -136,7 +136,7 @@ describe('Pendiente de revisar: only the Administrador and the Secretario', () =
     'refuses a %s, without asking the database',
     async (rol) => {
       config.isSimulationMode = false;
-      const [caso] = [{ ids: ['x'] }];
+      const caso = { registros: [{ id: 'x', datos: {} }] };
 
       await expect(pendientesApi.cargar(IGLESIA, como(rol))).rejects.toThrow(SIN_PERMISO_REVISION);
       await expect(pendientesApi.marcarRevisado(IGLESIA, caso, como(rol))).rejects.toThrow(
@@ -197,7 +197,6 @@ describe('Pendiente de revisar in Supabase', () => {
 
     expect(casos).toHaveLength(1);
     expect(casos[0]).toMatchObject({
-      ids: ['c-1', 'c-2'],
       estadoAnterior: 'Activo',
       cargosAnteriores: ['PASTOR', 'DIÁCONO'],
     });

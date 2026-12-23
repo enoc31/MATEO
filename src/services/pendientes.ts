@@ -42,8 +42,8 @@ export interface LiderSinAlcance {
 
 /** Everything left to review of a Persona. */
 export interface CasoPendiente {
-  /** Its records, to mark exactly what was on screen. */
-  ids: string[];
+  /** Its records as they were read, to mark exactly what was on screen. */
+  registros: { id: string; datos: DatosAnteriores }[];
   motivos: MotivoRevision[];
   persona: PersonaCondicion & { nombre: string };
   /** The old mixed state, or null when she had none. */
@@ -67,6 +67,9 @@ export const SIN_PERMISO_REVISION =
 const NO_SE_PUDO_CARGAR =
   'No se pudo cargar «Pendiente de revisar». Revisa tu conexión e inténtalo de nuevo.';
 const NO_SE_PUDO_MARCAR = 'No se pudo marcar el caso como revisado. Inténtalo de nuevo.';
+
+/** The case has other data now: read the list again before marking it. */
+export class CasoCambiado extends Error {}
 
 /** Those who give a Condición review the list: the same rule as the database. */
 export function puedeRevisarPendientes(usuario: Revisor | null | undefined): boolean {
@@ -118,7 +121,7 @@ function enCasos(filas: readonly PendienteFila[]): CasoPendiente[] {
         ...datos.map((d) => d.cargo_eclesiastico_previo),
       ];
       return {
-        ids: suyas.map((f) => f.id),
+        registros: suyas.map((f) => ({ id: f.id, datos: f.datos_anteriores })),
         motivos: suyas.map((f) => f.motivo),
         persona: { ...persona, nombre: nombreDe(persona) },
         estadoAnterior: datos.find((d) => d.estado)?.estado ?? null,
@@ -199,24 +202,31 @@ export const pendientesApi = {
     };
   },
 
-  /** Takes a case off the list. Its Condición and its Cargos stay as they are. */
+  /**
+   * Takes a case off the list. Its Condición and its Cargos stay as they are.
+   * Throws CasoCambiado when it is no longer what was read.
+   */
   async marcarRevisado(
     iglesia: IglesiaRef,
-    caso: Pick<CasoPendiente, 'ids'>,
+    caso: Pick<CasoPendiente, 'registros'>,
     revisor: Revisor,
   ): Promise<void> {
     if (!puedeRevisarPendientes(revisor)) throw new Error(SIN_PERMISO_REVISION);
     if (supabaseConfig.isSimulationMode) {
       const ahora = new Date().toISOString();
+      const vistos = new Set(caso.registros.map((r) => r.id));
       guardarPendientesDemo(
         iglesia.id,
         leerPendientesDemo(iglesia.id).map((p) =>
-          caso.ids.includes(p.id) ? { ...p, revisado_at: p.revisado_at ?? ahora } : p,
+          vistos.has(p.id) ? { ...p, revisado_at: p.revisado_at ?? ahora } : p,
         ),
       );
       return;
     }
-    const { error } = await supabase.rpc('marcar_pendientes_revisados', { p_ids: caso.ids });
+    const { error } = await supabase.rpc('marcar_pendientes_revisados', {
+      p_casos: caso.registros,
+    });
+    if (error?.code === '55000') throw new CasoCambiado(error.message, { cause: error });
     if (error) {
       // The database explains these two in the Iglesia's words.
       const explicado = error.code === '42501' || error.code === 'P0002';

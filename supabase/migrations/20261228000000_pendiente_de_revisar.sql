@@ -69,7 +69,11 @@ COMMENT ON FUNCTION public.lideres_sin_alcance() IS
 
 -- SECURITY DEFINER: nobody writes pendientes_revision from the app, so who
 -- reviewed a case, and when, is always what happened.
-CREATE FUNCTION public.marcar_pendientes_revisados(p_ids UUID[])
+--
+-- p_casos: [{"id": …, "datos": …}], each case with the datos_anteriores that
+-- were on screen. A case keeps its id when its data changes, so the id alone
+-- would close something nobody saw.
+CREATE FUNCTION public.marcar_pendientes_revisados(p_casos JSONB)
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -83,30 +87,50 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  -- Locked before comparing, so the data cannot change in between.
+  PERFORM 1
+  FROM public.pendientes_revision p
+  WHERE p.ong_id = v_ong_id
+    AND p.id IN (SELECT visto.id FROM jsonb_to_recordset(p_casos) AS visto (id UUID))
+  ORDER BY p.id
+  FOR UPDATE;
+
   IF EXISTS (
-    SELECT 1 FROM unnest(p_ids) AS pedido (id)
+    SELECT 1 FROM jsonb_to_recordset(p_casos) AS visto (id UUID)
     WHERE NOT EXISTS (
       SELECT 1 FROM public.pendientes_revision p
-      WHERE p.id = pedido.id AND p.ong_id = v_ong_id
+      WHERE p.id = visto.id AND p.ong_id = v_ong_id
     )
   ) THEN
     RAISE EXCEPTION 'No encontramos ese caso en tu Iglesia.' USING ERRCODE = 'no_data_found';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_to_recordset(p_casos) AS visto (id UUID, datos JSONB)
+    JOIN public.pendientes_revision p ON p.id = visto.id AND p.ong_id = v_ong_id
+    WHERE p.datos_anteriores IS DISTINCT FROM visto.datos
+  ) THEN
+    RAISE EXCEPTION 'El caso cambió desde que abriste la lista. Revisa sus datos antes de marcarlo.'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+
   -- A case someone else already reviewed keeps its author and its date.
   UPDATE public.pendientes_revision p
   SET revisado_at = now(), revisado_por = auth.uid()
-  WHERE p.id = ANY (p_ids) AND p.ong_id = v_ong_id AND p.revisado_at IS NULL;
+  WHERE p.id IN (SELECT visto.id FROM jsonb_to_recordset(p_casos) AS visto (id UUID))
+    AND p.ong_id = v_ong_id
+    AND p.revisado_at IS NULL;
 END;
 $$;
 
-COMMENT ON FUNCTION public.marcar_pendientes_revisados(UUID[]) IS
-  'Marks cases of «Pendiente de revisar» as reviewed by the current Usuario (#104).';
+COMMENT ON FUNCTION public.marcar_pendientes_revisados(JSONB) IS
+  'Marks cases of «Pendiente de revisar» as reviewed by the current Usuario, if they are still as shown (#104).';
 
 REVOKE ALL ON FUNCTION public.lideres_sin_alcance() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.marcar_pendientes_revisados(UUID[]) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.marcar_pendientes_revisados(JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.lideres_sin_alcance() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.marcar_pendientes_revisados(UUID[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.marcar_pendientes_revisados(JSONB) TO authenticated;
 
 RESET lock_timeout;
 RESET statement_timeout;
