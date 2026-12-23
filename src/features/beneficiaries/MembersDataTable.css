@@ -350,24 +350,6 @@
   flex-shrink: 0;
 }
 
-.mdt-pill--role {
-  background-color: #e6effc;
-  color: #1b5cb6;
-}
-
-.mdt-pill--role .mdt-pill-dot {
-  background-color: #1b5cb6;
-}
-
-.mdt-pill--general {
-  background-color: #f1f5f9;
-  color: #475569;
-}
-
-.mdt-pill--general .mdt-pill-dot {
-  background-color: #64748b;
-}
-
 .mdt-pill--baptized {
   background-color: #dcfce7;
   color: #15803d;
