@@ -169,7 +169,7 @@ SELECT throws_ok(
 );
 SELECT throws_ok(
   $$SELECT public.asignar_cargo('p96-luis', (SELECT otra_raiz FROM ids), (SELECT miembro FROM ids))$$,
-  '23503',
+  '42501',
   NULL,
   'A Unidad of another Iglesia takes no Cargo from here'
 );
@@ -221,14 +221,14 @@ SET LOCAL ROLE authenticated;
 SELECT throws_ok(
   $$SELECT public.asignar_cargo('p96-luis', 'd1000000-0000-0000-0000-000000000096', (SELECT miembro FROM ids))$$,
   '42501',
-  'Solo el Administrador o el Secretario asignan Cargos.',
-  'A Pastor does not assign Cargos yet'
+  'Esa Unidad está fuera de tu Alcance.',
+  'A Pastor without Alcance assigns no Cargo (#102: alcance_test)'
 );
 SELECT throws_ok(
   format('SELECT public.terminar_cargo(%L)', (SELECT id FROM primera)),
-  '42501',
-  'Solo el Administrador o el Secretario terminan Cargos.',
-  'A Pastor does not end Cargos yet'
+  'P0002',
+  'Ese Cargo ya terminó o no es de tu Iglesia.',
+  'nor ends one'
 );
 SELECT throws_ok(
   $$INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
@@ -248,8 +248,8 @@ SET LOCAL ROLE authenticated;
 SELECT is(
   (SELECT string_agg(c.nombre, ',' ORDER BY c.nombre, a.persona_id) FROM public.asignaciones_cargo a
    JOIN public.cargos c ON c.id = a.cargo_id),
-  'Líder,Líder,Líder',
-  'A Pastor reads only the Cargos of leadership'
+  'Líder',
+  'A Pastor without Alcance reads only who leads today'
 );
 SELECT is(
   (SELECT count(*)::int FROM public.cargos),
@@ -273,8 +273,8 @@ SELECT is(
 SELECT set_config('request.jwt.claim.sub', 'e8000000-0000-0000-0000-000000000096', true);
 SELECT is(
   (SELECT count(*)::int FROM public.asignaciones_cargo),
-  3,
-  'A Líder de ministerio reads only the Cargos of leadership too'
+  1,
+  'and so does a Líder de ministerio without Alcance'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'e7000000-0000-0000-0000-000000000096', true);

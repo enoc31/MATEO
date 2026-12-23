@@ -20,6 +20,7 @@ import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
 import type { CargosEnPantalla } from './CargosDeUnidad';
 import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
+import { SIN_ALCANCE } from './cargosTexto';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
@@ -130,18 +131,18 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     const linkeada = unidadInicial ? org.unidad(unidadInicial) : undefined;
     return linkeada && !linkeada.archivada ? linkeada.id : null;
   });
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () =>
-      new Set([
-        org.raiz.id,
-        ...(entrada
-          ? org
-              .ruta(entrada)
-              .slice(0, -1)
-              .map((u) => u.id)
-          : []),
-      ]),
-  );
+  // Whoever sees only what they lead enters at the first Unidad of their Alcance (#102).
+  const [primera] = useState(() => {
+    const id = cargos?.datos.alcance.raicesAlcance[0];
+    return id && id !== org.raiz.id ? id : null;
+  });
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    const caminoA = (id: string) => org.ruta(id).map((u) => u.id);
+    return new Set([
+      org.raiz.id,
+      ...(entrada ? caminoA(entrada).slice(0, -1) : primera ? caminoA(primera) : []),
+    ]);
+  });
   const [showArchived, setShowArchived] = useState(false);
   const [focusUnit, setFocusUnit] = useState<string | null>(entrada);
   const [detalle, setDetalle] = useState<string | null>(entrada);
@@ -156,7 +157,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
     [org, expanded, showArchived, convencion],
   );
 
-  // On entry, the topmost box sits at the top centre: the Convención, or else the root.
+  // On entry, a box sits at the top centre: the first Unidad of the Alcance, or
+  // the topmost one, the Convención or else the root.
   useEffect(() => {
     if (!flowReady || framedOnEntry.current) return;
     framedOnEntry.current = true;
@@ -167,8 +169,8 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
       frameRect(rf, canvasRef.current, boundsOf(box), zoom);
       return;
     }
-    frameAtTop(rf, canvasRef.current, layout, layout.cimaId);
-  }, [entrada, flowReady, layout, rf]);
+    frameAtTop(rf, canvasRef.current, layout, primera ?? layout.cimaId);
+  }, [entrada, flowReady, layout, primera, rf]);
 
   const toggle = (id: string) =>
     setExpanded((prev) => {
@@ -314,6 +316,11 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
         {avisoCargos && (
           <p className="org-aviso" role="status">
             {avisoCargos}
+          </p>
+        )}
+        {cargos?.datos.alcance.sinAlcance && (
+          <p className="org-aviso" role="status">
+            {SIN_ALCANCE}
           </p>
         )}
       </header>

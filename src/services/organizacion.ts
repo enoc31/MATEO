@@ -90,6 +90,10 @@ export function unidadDeLaUrl(search: string): string | null {
 /** The longest name of a Unidad, as the database allows it. */
 export const NOMBRE_MAXIMO_UNIDAD = 120;
 
+/** An archived Unidad is read, never edited (#102). The message of the database. */
+const ARCHIVADA_NO_SE_EDITA =
+  'Una Unidad archivada no se edita: conserva su nombre, su Tipo y su lugar.';
+
 /** The Administrador and the Secretario add sub-Unidades, rename Unidades and change their Tipo. */
 export function puedeEditarEstructura(usuario: ActorOrganizacion | null | undefined): boolean {
   return hasAnyRole(usuario, ORG_EDIT_ROLES);
@@ -132,14 +136,15 @@ const rechazada = (mensaje: string): Revision => ({ unidad: null, rechazo: mensa
 
 /**
  * The rules of a move, in the order the database checks them: the Unidad and
- * its destination are in the Iglesia, the destination is not archived, the
- * root does not move, and no Unidad lands inside its own branch.
+ * its destination are in the Iglesia, neither is archived, the root does not
+ * move, and no Unidad lands inside its own branch.
  */
 function revisarMovimiento(org: Organizacion, unidadId: string, destinoId: string): Revision {
   const unidad = org.unidad(unidadId);
   if (!unidad) return rechazada(UNIDAD_NO_ENCONTRADA);
   const destino = org.unidad(destinoId);
   if (!destino) return rechazada('Elige una Unidad superior del Organigrama de tu Iglesia.');
+  if (unidad.archivada) return rechazada(ARCHIVADA_NO_SE_EDITA);
   if (destino.archivada) return rechazada('Una Unidad archivada no admite sub-Unidades nuevas.');
   if (unidad.parentId === null) return rechazada('La raíz de la Iglesia no se mueve.');
   if (org.ruta(destino.id).some((u) => u.id === unidad.id)) {
@@ -188,11 +193,15 @@ export function destinosDeMovimiento(org: Organizacion, unidadId: string): Unida
   );
 }
 
-/** The Unidad to rename or retype. Throws `mensajeSiEsRaiz` for the root, which allows neither. */
-function unidadNoRaiz(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
+/**
+ * The Unidad to rename or retype. An archived one allows neither, and the root
+ * neither: for the root it throws `mensajeSiEsRaiz`.
+ */
+function unidadEditable(org: Organizacion, unidadId: string, mensajeSiEsRaiz: string): Unidad {
   const unidad = org.unidad(unidadId);
   if (!unidad) throw new Error(UNIDAD_NO_ENCONTRADA);
   if (unidad.parentId === null) throw new Error(mensajeSiEsRaiz);
+  if (unidad.archivada) throw new Error(ARCHIVADA_NO_SE_EDITA);
   return unidad;
 }
 
@@ -207,16 +216,16 @@ function asegurarPermiso(actor: ActorOrganizacion): void {
 
 /**
  * The message for a refused write. The rules of the Organigrama and its Cargos
- * raise their message with HINT 'organigrama' (check_violation, or
- * no_data_found for a row that is not there); a missing permission is 42501;
- * any other refusal gets a generic message.
+ * raise their message with HINT 'organigrama' (check_violation, no_data_found
+ * for a row that is not there, or insufficient_privilege outside the Alcance);
+ * any other missing permission is 42501; the rest gets a generic message.
  */
 export function mensajeDeRechazo(
   error: { code?: string; message?: string; hint?: string | null },
   mensajes: { sinPermiso: string; generico: string },
 ): string {
-  if (error.code === '42501') return mensajes.sinPermiso;
   if (error.hint === 'organigrama' && error.message) return error.message;
+  if (error.code === '42501') return mensajes.sinPermiso;
   return mensajes.generico;
 }
 
@@ -472,7 +481,7 @@ export const organizacionApi = {
     actor: ActorOrganizacion,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const unidad = unidadNoRaiz(
+    const unidad = unidadEditable(
       org,
       unidadId,
       'La raíz lleva el nombre de la Iglesia: cámbialo en el Perfil de la Iglesia.',
@@ -492,7 +501,7 @@ export const organizacionApi = {
     actor: ActorOrganizacion,
   ): Promise<Organizacion> {
     asegurarPermiso(actor);
-    const unidad = unidadNoRaiz(org, unidadId, 'La raíz no tiene Tipo de unidad.');
+    const unidad = unidadEditable(org, unidadId, 'La raíz no tiene Tipo de unidad.');
     const rechazo = validarTipoUnidad(org, tipoId);
     if (rechazo) throw new Error(rechazo);
     return guardarCambio(iglesia, org, { ...unidad, tipoId }, { tipo_unidad_id: tipoId });

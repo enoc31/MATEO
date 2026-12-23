@@ -137,9 +137,24 @@ export function personasDemoIglesia(): Beneficiary[] {
   }));
 }
 
+/** The Persona of the Iglesia the Usuario is linked with in the demo (#101), or null. */
+export function personaVinculadaDemo(iglesiaId: string, usuarioId: string): string | null {
+  try {
+    const perfiles = JSON.parse(localStorage.getItem('cnbv_profiles') ?? '{}') as Record<
+      string,
+      Partial<UserWithOng> | undefined
+    > | null;
+    const perfil = perfiles?.[usuarioId];
+    return perfil?.ong_id === iglesiaId ? (perfil.persona_id ?? null) : null;
+  } catch (error) {
+    console.warn('The demo Usuarios are unreadable; nobody is linked with a Persona.', error);
+    return null;
+  }
+}
+
 /**
- * Usuarios of the demonstration Iglesia (#101): the Pastor is linked with his
- * Persona; the Tesorera shares her email with hers, so «Vincular Usuario»
+ * Usuarios of the demonstration Iglesia (#101): the Pastor and the Líder de
+ * Jóvenes are linked with their Personas, who lead a Unidad (#102); the Tesorera shares her email with hers, so «Vincular Usuario»
  * suggests her; the Secretaría has no Persona.
  */
 export function usuariosDemoIglesia(): UserWithOng[] {
@@ -156,6 +171,14 @@ export function usuariosDemoIglesia(): UserWithOng[] {
       nombre_completo: 'Pedro Salazar',
       roles: ['pastor'],
       persona_id: 'demo-persona-1',
+    },
+    {
+      ...base,
+      id: 'user-demo-lider',
+      email: 'andres.rojas@iglesia-demo.org',
+      nombre_completo: 'Andrés Rojas',
+      roles: ['lider_ministerio'],
+      persona_id: 'demo-persona-3',
     },
     {
       ...base,
