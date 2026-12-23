@@ -1,0 +1,121 @@
+/* «Pendiente de revisar» (#104). Text colours keep 4.5:1 on white. */
+
+.revision {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.revision p,
+.revision h2,
+.revision h3 {
+  margin: 0;
+}
+
+.revision h2 {
+  color: var(--primary);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.revision section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.revision-volver {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #1b5cb6;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.revision-nota {
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.revision-ok {
+  color: #065f46;
+}
+
+/* The live region stays, empty, without adding the gap of the column. */
+.revision-ok:empty {
+  margin-top: -1rem;
+}
+
+.revision-error {
+  color: #b91c1c;
+}
+
+.revision-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.revision-fila {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.revision-fila > .condicion-panel {
+  align-self: stretch;
+}
+
+.revision-persona,
+.revision-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.revision-datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2rem;
+  margin: 0;
+}
+
+.revision-datos dt {
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.revision-datos dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.revision-vincular {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 480px;
+}
+
+.revision-vincular > :first-child {
+  width: 100%;
+}

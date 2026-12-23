@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import type { Beneficiary } from '../../services/api';
 import {
   SIN_PERMISO_CONDICION,
   condicionApi,
@@ -10,6 +9,7 @@ import {
   validarCondicion,
   type CambioCondicion,
   type NuevaCondicion,
+  type PersonaCondicion,
 } from '../../services/condicion';
 import { iglesiaDe } from '../../services/organizacion';
 import { CondicionBadge } from './CondicionBadge';
@@ -22,7 +22,7 @@ import {
 import './Condicion.css';
 
 interface CondicionPanelProps {
-  persona: Beneficiary;
+  persona: PersonaCondicion;
   /** Called after the Condición changed, with the new one. */
   onCambiada: (nueva: NuevaCondicion) => void;
 }

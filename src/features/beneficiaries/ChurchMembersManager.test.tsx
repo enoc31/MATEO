@@ -234,4 +234,18 @@ describe('ChurchMembersManager', () => {
       motivo_inactividad: null,
     });
   });
+
+  it.each([
+    [['tesorero', 'secretario'], true],
+    [['admin_iglesia'], true],
+    [['tesorero', 'pastor'], false],
+  ])('offers «Pendiente de revisar» to %j: %s', async (roles, visible) => {
+    signIn(roles);
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Ricardo Flores/i);
+
+    expect(screen.queryAllByRole('button', { name: 'Pendiente de revisar' })).toHaveLength(
+      visible ? 1 : 0,
+    );
+  });
 });
