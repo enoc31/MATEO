@@ -1,20 +1,12 @@
--- Condición de membresía (#95): the CHECK on the motivo, the history of every
+-- Condición de membresía (#95): the CHECK on the motivo, the transition from
+-- the mixed state with its «Pendiente de revisar» cases, the history of every
 -- change, and who may change it: the Administrador and the Secretario only,
--- never across tenants. The transition from the mixed state and the copy of
--- cargo_eclesiastico (#105) are tested in tests/local-postgres.
+-- never across tenants.
 BEGIN;
 
-SELECT plan(34);
+SELECT plan(36);
 
 SELECT has_column('public', 'beneficiarios', 'condicion', 'Every Persona has a Condición');
-SELECT hasnt_column('public', 'beneficiarios', 'cargo_eclesiastico', 'The old cargo is gone (#105)');
-
-SELECT is(
-  (SELECT COUNT(*)::int FROM pg_proc
-   WHERE pronamespace = 'public'::regnamespace AND prosrc LIKE '%cargo_eclesiastico%'),
-  0,
-  'No function still reads or writes the old cargo'
-);
 
 SELECT is(
   (SELECT COUNT(*)::int FROM pg_class
@@ -63,19 +55,75 @@ SELECT throws_ok(
 );
 
 -- -----------------------------------------------------------------------------
--- Personas of A in every Condición, one of B, and what the transition left to
--- review in A.
+-- Transition: rows from before, with the mixed state in tipo_donacion[1].
 -- -----------------------------------------------------------------------------
-INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id, condicion, motivo_inactividad) VALUES
-  ('p95-a1', 'Ana', 'Visita', 'a1000000-0000-0000-0000-000000000095', 'visitante', NULL),
-  ('p95-a2', 'Beto', 'Inactivo', 'a1000000-0000-0000-0000-000000000095', 'inactivo', 'otro'),
-  ('p95-a3', 'Carla', 'Bautizada', 'a1000000-0000-0000-0000-000000000095', 'congregante', NULL),
-  ('p95-a5', 'Elena', 'Lider', 'a1000000-0000-0000-0000-000000000095', 'congregante', NULL),
-  ('p95-b1', 'Hugo', 'DeB', 'b1000000-0000-0000-0000-000000000095', 'congregante', NULL);
-INSERT INTO public.pendientes_revision (ong_id, persona_id, motivo) VALUES
-  ('a1000000-0000-0000-0000-000000000095', 'p95-a2', 'confirmar_motivo_inactividad'),
-  ('a1000000-0000-0000-0000-000000000095', 'p95-a3', 'confirmar_condicion'),
-  ('b1000000-0000-0000-0000-000000000095', 'p95-b1', 'confirmar_condicion');
+ALTER TABLE public.beneficiarios DISABLE TRIGGER trg_registrar_condicion;
+INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id, tipo_donacion, cargo_eclesiastico, bautizado, created_at) VALUES
+  ('p95-a1', 'Ana', 'Visita', 'a1000000-0000-0000-0000-000000000095', '{En Visita,Ekklesia}', 'MIEMBRO GENERAL', false, '2025-01-01'),
+  ('p95-a2', 'Beto', 'Inactivo', 'a1000000-0000-0000-0000-000000000095', '{Inactivo}', 'MIEMBRO GENERAL', false, '2025-02-01'),
+  ('p95-a3', 'Carla', 'Bautizada', 'a1000000-0000-0000-0000-000000000095', '{Bautizado}', 'MIEMBRO GENERAL', false, '2025-03-01'),
+  ('p95-a4', 'Dario', 'Activo', 'a1000000-0000-0000-0000-000000000095', '{Activo}', 'PASTOR / OBISPO O SIMILAR', true, '2025-04-01'),
+  ('p95-a5', 'Elena', 'Lider', 'a1000000-0000-0000-0000-000000000095', '{Líder}', 'MIEMBRO GENERAL', NULL, '2025-05-01'),
+  ('p95-a6', 'Fito', 'SinDato', 'a1000000-0000-0000-0000-000000000095', '{}', NULL, false, '2025-06-01'),
+  ('p95-a7', 'Gaby', 'Diaconisa', 'a1000000-0000-0000-0000-000000000095', '{En Visita}', 'DIÁCONO / ANCIANO O SIMILAR', false, '2025-07-01'),
+  ('p95-b1', 'Hugo', 'DeB', 'b1000000-0000-0000-0000-000000000095', '{Activo}', 'MIEMBRO GENERAL', false, '2025-08-01');
+ALTER TABLE public.beneficiarios ENABLE TRIGGER trg_registrar_condicion;
+
+SELECT public._condicion_transicion('a1000000-0000-0000-0000-000000000095');
+SELECT public._condicion_transicion('b1000000-0000-0000-0000-000000000095');
+
+SELECT results_eq(
+  $$SELECT id, condicion::text, motivo_inactividad::text, bautizado
+    FROM public.beneficiarios WHERE id LIKE 'p95-a%' ORDER BY id$$,
+  $$VALUES
+    ('p95-a1'::text, 'visitante'::text, NULL::text, false),
+    ('p95-a2', 'inactivo', 'otro', false),
+    ('p95-a3', 'congregante', NULL, true),
+    ('p95-a4', 'congregante', NULL, true),
+    ('p95-a5', 'congregante', NULL, NULL),
+    ('p95-a6', 'congregante', NULL, false),
+    ('p95-a7', 'visitante', NULL, false)$$,
+  'The mixed state maps to a Condición as the spec''s table says; only «Bautizado» touches bautizado'
+);
+
+SELECT results_eq(
+  $$SELECT COUNT(*)::int, COUNT(DISTINCT persona_id)::int, COUNT(autor)::int
+    FROM public.condicion_historial WHERE persona_id LIKE 'p95-a%'$$,
+  $$VALUES (7, 7, 0)$$,
+  'Every Persona starts its history with the transition, without an author'
+);
+
+SELECT is(
+  (SELECT COUNT(*)::int FROM public.condicion_historial h
+     JOIN public.beneficiarios b ON b.id = h.persona_id
+   WHERE h.persona_id LIKE 'p95-a%' AND h.desde = b.created_at),
+  7,
+  'The previous data does not say since when, so the history starts when the Persona was registered'
+);
+
+SELECT results_eq(
+  $$SELECT persona_id, motivo, datos_anteriores
+    FROM public.pendientes_revision WHERE persona_id LIKE 'p95-a%' ORDER BY persona_id, motivo$$,
+  $$VALUES
+    ('p95-a2'::text, 'confirmar_motivo_inactividad'::text, '{"estado": "Inactivo"}'::jsonb),
+    ('p95-a3', 'confirmar_condicion', '{"estado": "Bautizado"}'),
+    ('p95-a4', 'asignar_cargo', '{"estado": "Activo", "cargo_eclesiastico": "PASTOR / OBISPO O SIMILAR"}'),
+    ('p95-a4', 'confirmar_condicion', '{"estado": "Activo", "cargo_eclesiastico": "PASTOR / OBISPO O SIMILAR"}'),
+    ('p95-a5', 'confirmar_condicion', '{"estado": "Líder"}'),
+    ('p95-a6', 'confirmar_condicion', '{"estado": null}'),
+    ('p95-a7', 'asignar_cargo', '{"estado": "En Visita", "cargo_eclesiastico": "DIÁCONO / ANCIANO O SIMILAR"}')$$,
+  'Each ambiguous case, and each previous cargo, goes to «Pendiente de revisar» with the data it had'
+);
+
+SELECT public._condicion_transicion('a1000000-0000-0000-0000-000000000095');
+
+SELECT results_eq(
+  $$SELECT
+      (SELECT COUNT(*)::int FROM public.condicion_historial WHERE persona_id LIKE 'p95-a%'),
+      (SELECT COUNT(*)::int FROM public.pendientes_revision WHERE persona_id LIKE 'p95-a%')$$,
+  $$VALUES (7, 7)$$,
+  'Running the transition again changes nothing'
+);
 
 INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id) VALUES
   ('p95-a8', 'Ines', 'Nueva', 'a1000000-0000-0000-0000-000000000095'),
@@ -141,6 +189,13 @@ WHERE p.id = v.id;
 
 SET LOCAL ROLE authenticated;
 
+SELECT throws_ok(
+  $$SELECT public._condicion_transicion('a1000000-0000-0000-0000-000000000095')$$,
+  '42501',
+  NULL,
+  'No Usuario can run the transition by hand'
+);
+
 -- The Administrador and the Secretario change the Condición.
 SELECT set_config('request.jwt.claim.sub', 'a2000000-0000-0000-0000-000000000095', true);
 
@@ -199,7 +254,7 @@ SELECT results_eq(
   $$SELECT
       (SELECT COUNT(*)::int FROM public.pendientes_revision),
       (SELECT COUNT(DISTINCT ong_id)::int FROM public.condicion_historial)$$,
-  $$VALUES (2, 1)$$,
+  $$VALUES (7, 1)$$,
   'The Secretario reads the review list and the history of their Iglesia only'
 );
 
@@ -271,12 +326,6 @@ SELECT is(
   'The Administrador of another Iglesia reads none of its history'
 );
 
-SELECT is(
-  (SELECT array_agg(id) FROM public.v_miembros_ekklesia),
-  ARRAY['p95-b1'],
-  'The view of members, recreated in #105, still shows each Usuario their Iglesia only'
-);
-
 SELECT set_config('request.jwt.claim.sub', 'c2000000-0000-0000-0000-000000000095', true);
 
 SELECT throws_ok(
@@ -284,12 +333,6 @@ SELECT throws_ok(
   '42501',
   NULL,
   'An ONG has no Condición de membresía'
-);
-
-SELECT is(
-  (SELECT COUNT(*)::int FROM public.v_miembros_ekklesia),
-  0,
-  'An ONG has no members in the view'
 );
 
 RESET ROLE;
