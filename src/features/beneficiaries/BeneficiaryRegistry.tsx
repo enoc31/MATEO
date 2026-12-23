@@ -4,6 +4,8 @@ import { RegistrationForm } from './RegistrationForm';
 import { CapturedRecords } from './CapturedRecords';
 import { SuccessScreen } from './SuccessScreen';
 import { ChurchMembersManager } from './ChurchMembersManager';
+import { DirectorioBasico } from './DirectorioBasico';
+import { leeFichas } from '../../services/directorio';
 import { api } from '../../services/api';
 import type { Jornada } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -11,7 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 type Tab = 'form' | 'history' | 'success';
 
 export const BeneficiaryRegistry: React.FC = () => {
-  const { activeOng } = useAuth();
+  const { activeOng, profile } = useAuth();
   const isEkklesia = activeOng?.tipo_organizacion === 'ekklesia';
 
   const [activeTab, setActiveTab] = useState<Tab>('form');
@@ -59,7 +61,8 @@ export const BeneficiaryRegistry: React.FC = () => {
 
   // If this is a Church / Ekklesia organization, render the dedicated Church Member Manager module
   if (isEkklesia) {
-    return <ChurchMembersManager />;
+    // Whoever may not see the whole files gets the basic cards instead (#103).
+    return leeFichas(profile) ? <ChurchMembersManager /> : <DirectorioBasico />;
   }
 
   // --- ONG WORKFLOW (Jornadas de Ayuda Social + Firma de Beneficiarios) ---
