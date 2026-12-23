@@ -387,6 +387,13 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                             {formatCategoriaAporte(rep.categoria_aporte)} ·{' '}
                             {formatDateForFrontEnd(rep.fecha_pago)}
                           </div>
+                          {rep.miembro_nombre &&
+                            rep.nombre_aportante &&
+                            rep.miembro_nombre !== rep.nombre_aportante && (
+                              <div className="mdt-secondary-text">
+                                Nombre en el reporte: {rep.nombre_aportante}
+                              </div>
+                            )}
                         </td>
                         <td>
                           <span className={`mdt-pill ${statusPillClass}`}>

@@ -1,22 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { formatAmount, formatUsd } from '../../utils/formatters';
-import {
-  Check,
-  CheckCircle2,
-  CreditCard,
-  Landmark,
-  Search,
-  Send,
-  Smartphone,
-  Upload,
-  UserCheck,
-} from 'lucide-react';
+import { Check, CheckCircle2, CreditCard, Landmark, Send, Smartphone, Upload } from 'lucide-react';
 import {
   financeApi,
   type CuentaReceptora,
   type MedioPagoAporte,
-  type MemberLookupResult,
   type PublicOngInfo,
   type ReporteAporte,
 } from '../../services/financeApi';
@@ -46,9 +35,7 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
   // Identificación del aportante
   const [esAnonimo, setEsAnonimo] = useState(false);
   const [tipoDocumento, setTipoDocumento] = useState<'V' | 'E' | 'J'>('V');
-  const [cedulaBusqueda, setCedulaBusqueda] = useState('');
-  const [buscandoCedula, setBuscandoCedula] = useState(false);
-  const [lookupResult, setLookupResult] = useState<MemberLookupResult | null>(null);
+  const [cedula, setCedula] = useState('');
   const [nombreAportante, setNombreAportante] = useState('');
   const [telefonoAportante, setTelefonoAportante] = useState('');
 
@@ -136,26 +123,6 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
     }
   };
 
-  const handleSearchCedula = async () => {
-    setFormError(null);
-    const digits = cedulaBusqueda.replace(/\D/g, '');
-    if (digits.length < 4) {
-      setFormError('Ingresa al menos 4 dígitos de tu cédula para buscar.');
-      return;
-    }
-    setBuscandoCedula(true);
-    try {
-      const res = await financeApi.buscarMiembroParaAporte(ongId, `${tipoDocumento}-${digits}`);
-      setLookupResult(res);
-    } catch (err) {
-      console.error('Error buscando miembro por cédula:', err);
-      setFormError('No se pudo consultar la cédula en este momento. Puedes ingresar tus datos.');
-      setLookupResult({ encontrado: false });
-    } finally {
-      setBuscandoCedula(false);
-    }
-  };
-
   const parsedMonto = parseFloat(montoOriginal) || 0;
   const equivalentUsd =
     moneda === 'USD'
@@ -195,14 +162,9 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
       return;
     }
 
-    if (!esAnonimo) {
-      const hasLinkedMember = Boolean(lookupResult?.encontrado && lookupResult.miembro_id);
-      if (!hasLinkedMember && !nombreAportante.trim()) {
-        setFormError(
-          'Ingresa tu nombre completo, búscate por cédula o marca "Aporte Anónimo / Visitante".',
-        );
-        return;
-      }
+    if (!esAnonimo && !nombreAportante.trim()) {
+      setFormError('Ingresa tu nombre completo o marca "Aporte anónimo / visitante".');
+      return;
     }
 
     if (medioPago === 'transferencia') {
@@ -243,15 +205,10 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
       const saved = await financeApi.submitReporteAporte({
         ong_id: ongId,
         cuenta_receptora_id: cuentaReceptoraId || null,
-        miembro_id: !esAnonimo && lookupResult?.encontrado ? lookupResult.miembro_id || null : null,
         es_anonimo: esAnonimo,
         nombre_aportante: esAnonimo ? null : nombreAportante.trim() || null,
         telefono_aportante: esAnonimo ? null : telefonoAportante.trim() || null,
-        cedula_aportante: esAnonimo
-          ? null
-          : cedulaBusqueda.replace(/\D/g, '')
-            ? `${tipoDocumento}-${cedulaBusqueda.replace(/\D/g, '')}`
-            : null,
+        cedula_aportante: !esAnonimo && cedula ? `${tipoDocumento}-${cedula}` : null,
         categoria_aporte: categoria,
         moneda,
         monto_original: parsedMonto,
@@ -577,122 +534,65 @@ export const PublicContributionFormForOng: React.FC<{ ongId: string }> = ({ ongI
               <>
                 <div className="pcf-field">
                   <label htmlFor="aportante-cedula" className="pcf-label">
-                    Ingresa solo los dígitos de tu cédula para buscar tu registro
+                    Cédula (opcional)
                   </label>
-                  <div className="pcf-search-row">
-                    <div className="pcf-doc-group">
-                      <select
-                        id="aportante-tipo-doc"
-                        aria-label="Tipo de documento"
-                        className="pcf-doc-select"
-                        value={tipoDocumento}
-                        onChange={(e) => {
-                          setTipoDocumento(e.target.value as 'V' | 'E' | 'J');
-                          setLookupResult(null);
-                        }}
-                      >
-                        <option value="V">V</option>
-                        <option value="E">E</option>
-                        <option value="J">J</option>
-                      </select>
-                      <input
-                        id="aportante-cedula"
-                        aria-label="Buscar por Cédula"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="pcf-input"
-                        placeholder="Ej. 12345678"
-                        value={cedulaBusqueda}
-                        onChange={(e) => {
-                          setCedulaBusqueda(e.target.value.replace(/\D/g, ''));
-                          setLookupResult(null);
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="pcf-search-btn"
-                      onClick={() => void handleSearchCedula()}
-                      disabled={buscandoCedula}
+                  <div className="pcf-doc-group">
+                    <select
+                      id="aportante-tipo-doc"
+                      aria-label="Tipo de documento"
+                      className="pcf-doc-select"
+                      value={tipoDocumento}
+                      onChange={(e) => setTipoDocumento(e.target.value as 'V' | 'E' | 'J')}
                     >
-                      <Search size={18} />
-                      {buscandoCedula ? 'Buscando...' : 'Buscar'}
-                    </button>
+                      <option value="V">V</option>
+                      <option value="E">E</option>
+                      <option value="J">J</option>
+                    </select>
+                    <input
+                      id="aportante-cedula"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="pcf-input"
+                      placeholder="Ej. 12345678"
+                      value={cedula}
+                      onChange={(e) => setCedula(e.target.value.replace(/\D/g, ''))}
+                    />
                   </div>
                   <span className="pcf-field-hint">
-                    Selecciona V, E o J e ingresa únicamente los dígitos de la cédula (sin letras,
-                    puntos ni guiones). Ejemplo: <strong>12345678</strong>
+                    Solo los dígitos, sin puntos ni guiones. Tesorería la usa para asociar el aporte
+                    a tu registro.
                   </span>
                 </div>
 
-                {lookupResult?.encontrado && (
-                  <div
-                    style={{
-                      padding: '0.75rem 1rem',
-                      borderRadius: '8px',
-                      backgroundColor: '#ecfdf5',
-                      border: '1px solid #a7f3d0',
-                      color: '#065f46',
-                      fontSize: '0.88rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                    }}
-                  >
-                    <UserCheck size={16} />
-                    <span>
-                      Miembro identificado: <strong>{lookupResult.nombre_enmascarado}</strong>
-                    </span>
+                <div className="pcf-two-col">
+                  <div className="pcf-field">
+                    <label htmlFor="aportante-nombre" className="pcf-label">
+                      Nombre completo *
+                    </label>
+                    <input
+                      id="aportante-nombre"
+                      type="text"
+                      className="pcf-input"
+                      placeholder="Tu nombre y apellido"
+                      value={nombreAportante}
+                      onChange={(e) => setNombreAportante(e.target.value)}
+                    />
                   </div>
-                )}
-
-                {lookupResult && !lookupResult.encontrado && (
-                  <div
-                    style={{
-                      padding: '0.75rem 1rem',
-                      borderRadius: '8px',
-                      backgroundColor: '#fffbeb',
-                      border: '1px solid #fde68a',
-                      color: '#92400e',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    No encontramos tu cédula registrada. Ingresa tu nombre y teléfono abajo para
-                    registrar tu aporte sin bloqueos.
+                  <div className="pcf-field">
+                    <label htmlFor="aportante-telefono" className="pcf-label">
+                      Teléfono de contacto
+                    </label>
+                    <input
+                      id="aportante-telefono"
+                      type="tel"
+                      className="pcf-input"
+                      placeholder="Tu número de teléfono"
+                      value={telefonoAportante}
+                      onChange={(e) => setTelefonoAportante(e.target.value)}
+                    />
                   </div>
-                )}
-
-                {(!lookupResult || !lookupResult.encontrado) && (
-                  <div className="pcf-two-col">
-                    <div className="pcf-field">
-                      <label htmlFor="aportante-nombre" className="pcf-label">
-                        Nombre completo *
-                      </label>
-                      <input
-                        id="aportante-nombre"
-                        type="text"
-                        className="pcf-input"
-                        placeholder="Tu nombre y apellido"
-                        value={nombreAportante}
-                        onChange={(e) => setNombreAportante(e.target.value)}
-                      />
-                    </div>
-                    <div className="pcf-field">
-                      <label htmlFor="aportante-telefono" className="pcf-label">
-                        Teléfono de contacto
-                      </label>
-                      <input
-                        id="aportante-telefono"
-                        type="tel"
-                        className="pcf-input"
-                        placeholder="Tu número de teléfono"
-                        value={telefonoAportante}
-                        onChange={(e) => setTelefonoAportante(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
+                </div>
               </>
             )}
           </section>

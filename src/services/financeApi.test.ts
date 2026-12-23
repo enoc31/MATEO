@@ -109,14 +109,9 @@ describe('financeApi (Modo Simulación)', () => {
       ]),
     );
 
-    const lookup = await financeApi.buscarMiembroParaAporte('ong-1', '18555444');
-    expect(lookup.encontrado).toBe(true);
-    expect(lookup.nombre_enmascarado).toBe('C***** M*****');
-
     const report = await financeApi.submitReporteAporte({
       ong_id: 'ong-1',
       cuenta_receptora_id: null,
-      miembro_id: lookup.miembro_id || null,
       es_anonimo: false,
       nombre_aportante: null,
       telefono_aportante: null,
@@ -162,7 +157,6 @@ describe('financeApi (Modo Simulación)', () => {
     const report = await financeApi.submitReporteAporte({
       ong_id: 'ong-1',
       cuenta_receptora_id: null,
-      miembro_id: null,
       es_anonimo: true,
       nombre_aportante: null,
       telefono_aportante: null,

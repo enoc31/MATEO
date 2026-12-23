@@ -110,7 +110,7 @@ describe('Finance Figma Data Tables', () => {
         miembro_nombre: 'Diego Martínez',
         miembro_cedula: 'V-12345678',
         es_anonimo: false,
-        nombre_aportante: null,
+        nombre_aportante: 'Diego M.',
         telefono_aportante: null,
         cedula_aportante: null,
         categoria_aporte: 'ofrenda',
@@ -148,6 +148,7 @@ describe('Finance Figma Data Tables', () => {
     );
 
     expect(screen.getByText(/Diego Martínez · C\.I\. V-12345678/i)).toBeInTheDocument();
+    expect(screen.getByText('Nombre en el reporte: Diego M.')).toBeInTheDocument();
     const receiptBtn = screen.getByRole('button', { name: /Ver comprobante/i });
     expect(receiptBtn).toBeInTheDocument();
 
