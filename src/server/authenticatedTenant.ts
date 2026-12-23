@@ -2,9 +2,6 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { loadUserRoles } from '../services/userRoles';
 import { hasAnyRole, hasRole } from '../utils/rolePermissions';
 
-/** Roles that keep access while their Usuario is still pending approval. */
-const PENDING_ACCESS_ROLES = ['administrador', 'admin_iglesia', 'super_admin'] as const;
-
 type TenantAuth =
   | { response: Response }
   | {
@@ -44,7 +41,7 @@ export async function authenticatedTenant(
       .select('ong_id, aprobado, ongs(tipo_organizacion)')
       .eq('id', auth.user.id)
       .single();
-    if (profileError || !profile) {
+    if (profileError || !profile?.aprobado) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
     const roles = await loadUserRoles<string>(supabase, auth.user.id);
@@ -53,11 +50,7 @@ export async function authenticatedTenant(
     const resolvedOngId = hasRole(holder, 'super_admin')
       ? profile.ong_id || (UUID_RE.test(requestedOngId) ? requestedOngId : null)
       : (profile.ong_id ?? null);
-    if (
-      !resolvedOngId ||
-      !hasAnyRole(holder, allowedRoles) ||
-      (profile.aprobado === false && !hasAnyRole(holder, PENDING_ACCESS_ROLES))
-    ) {
+    if (!resolvedOngId || !hasAnyRole(holder, allowedRoles)) {
       return { response: Response.json({ error: 'Acceso denegado' }, { status: 403 }) };
     }
     const rawOngs = (

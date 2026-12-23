@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 const roles = vi.hoisted(() => vi.fn());
+const perfil = vi.hoisted(() => ({ aprobado: true }));
+const update = vi.hoisted(() => vi.fn());
 const account = vi.hoisted(() => ({
   id: 'u-1',
   email: 'ana@example.com',
@@ -20,11 +22,12 @@ vi.mock('../supabaseClient', () => ({
       table === 'usuario_roles'
         ? { select: () => ({ eq: roles }) }
         : {
+            update,
             select: () => ({
               eq: () => ({
                 single: () =>
                   Promise.resolve({
-                    data: { id: 'u-1', aprobado: true, ong_id: null },
+                    data: { id: 'u-1', aprobado: perfil.aprobado, ong_id: null },
                     error: null,
                   }),
               }),
@@ -41,6 +44,7 @@ const Sesion = () => {
   return (
     <>
       <p>roles: {profile ? profile.roles.join(',') : 'sin perfil'}</p>
+      {profile && !profile.aprobado && <p>pendiente de aprobación</p>}
       {authError && <p role="alert">{authError}</p>}
     </>
   );
@@ -56,6 +60,17 @@ const abrirSesion = () =>
 describe('The session with Supabase: roles come only from the role table', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    perfil.aprobado = true;
+  });
+
+  it('signing in does not approve the profile, and without approval no role counts', async () => {
+    perfil.aprobado = false;
+    roles.mockResolvedValue({ data: [{ rol: 'admin_iglesia' }], error: null });
+    abrirSesion();
+    expect(await screen.findByText('pendiente de aprobación')).toBeInTheDocument();
+    expect(screen.getByText('roles:')).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('ignores the role in the metadata of the account', async () => {

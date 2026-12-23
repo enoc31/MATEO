@@ -58,6 +58,27 @@ describe('Security & Access Control (App.tsx)', () => {
     expect(accessDeniedMsg).toBeInTheDocument();
   });
 
+  it('requires an approved profile, also from an Administrador', async () => {
+    vi.mocked(AuthContextModule.useAuth).mockReturnValue({
+      user: { id: '123', email_confirmed_at: '2026-01-01T00:00:00Z' },
+      profile: { roles: ['administrador'], aprobado: false },
+      loading: false,
+    } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
+    Object.defineProperty(window, 'location', {
+      value: {
+        search: '',
+        pathname: '/app/dashboard',
+        href: 'http://localhost/app/dashboard',
+        origin: 'http://localhost',
+      },
+      writable: true,
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText(/Registro Pendiente/i)).toBeInTheDocument();
+  });
+
   it.each(['/app/requisitions', '/app/budgets', '/app/dashboard'])(
     'debería bloquear la ruta ONG %s para organizaciones tipo ekklesia',
     async (pathname) => {
