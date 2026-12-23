@@ -2,7 +2,8 @@ import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
 import type { Condicion, MotivoInactividad } from './condicion';
-import { personasDemoIglesia } from './personasDemo';
+import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
+import { resolveUserRoles, rolesDelPerfil } from '../utils/rolePermissions';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
@@ -214,14 +215,22 @@ export interface UserWithOng {
   id: string;
   email: string;
   nombre_completo: string;
+  /** Single role, kept while the expand–contract to several roles is in progress. */
   rol: UserRole;
+  /** Every Rol de sistema of the Usuario (always includes `rol`). */
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
+  /** The Persona of the Iglesia this Usuario is linked with (#101), if any. */
+  persona_id?: string | null;
   ongs?: {
     nombre: string;
   } | null;
 }
+
+/** A usuarios_perfiles row as an update returns it, before its roles are read. */
+export type PerfilGuardado = Omit<UserWithOng, 'roles'>;
 
 export interface CreateOngParams {
   nombre: string;
@@ -279,6 +288,8 @@ export interface Invitation {
   created_at: string;
   expires_at: string;
   ong_nombre?: string;
+  /** «Dar acceso» (#101): the Persona the invited Usuario is linked with on accepting. */
+  persona_id?: string | null;
 }
 
 export const isSimulationMode = supabaseConfig.isSimulationMode;
@@ -306,6 +317,20 @@ function simulatedOngsSeed(): Ong[] {
       convencion_contacto: SIMULATED_CONVENCION.contacto,
     },
   ];
+}
+
+/** The message an Edge Function put in its error response, if it sent one. */
+async function functionErrorMessage(error: unknown): Promise<string | null> {
+  const context = (error as { context?: unknown }).context;
+  if (!(context instanceof Response)) return null;
+  try {
+    const body: unknown = await context.clone().json();
+    const message = (body as { error?: unknown } | null)?.error;
+    return typeof message === 'string' && message ? message : null;
+  } catch (parseError) {
+    console.warn('The Edge Function error response was not JSON:', parseError);
+    return null;
+  }
 }
 
 // =========================================================================
@@ -867,6 +892,16 @@ const initLocalStorage = () => {
       'cnbv_beneficiaries',
       JSON.stringify([...INITIAL_BENEFICIARIES, ...personasDemoIglesia()]),
     );
+  }
+  // Usuarios of the demo Iglesia (#101), added beside whoever has signed in.
+  const storedProfiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+    string,
+    UserWithOng
+  >;
+  const demoUsers = usuariosDemoIglesia().filter((u) => !storedProfiles[u.id]);
+  if (demoUsers.length > 0) {
+    for (const u of demoUsers) storedProfiles[u.id] = u;
+    localStorage.setItem('cnbv_profiles', JSON.stringify(storedProfiles));
   }
 };
 
@@ -1980,7 +2015,7 @@ export const api = {
     if (!isSimulationMode) {
       let query = supabase
         .from('usuarios_perfiles')
-        .select('*, ongs(id, nombre, logo_url)')
+        .select('*, ongs(id, nombre, logo_url), usuario_roles(rol)')
         .order('nombre_completo');
 
       if (ongId) {
@@ -1989,11 +2024,17 @@ export const api = {
 
       const { data, error } = await query;
       if (error) throw error;
-      return data as UserWithOng[];
+      const rows = (data ?? []) as Array<
+        Omit<UserWithOng, 'roles'> & { usuario_roles?: Array<{ rol: UserRole }> | null }
+      >;
+      return rows.map(({ usuario_roles, ...user }) => ({
+        ...user,
+        roles: resolveUserRoles(user.rol, usuario_roles),
+      }));
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        Omit<UserWithOng, 'roles'> & { roles?: UserRole[] }
       >;
       const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
       return Object.values(profiles)
@@ -2002,6 +2043,7 @@ export const api = {
           const ong = ongs.find((o) => o.id === p.ong_id);
           return {
             ...p,
+            roles: rolesDelPerfil(p),
             ongs: ong
               ? { nombre: ong.nombre }
               : { nombre: 'Convención Nacional Bautista de Venezuela' },
@@ -2013,7 +2055,7 @@ export const api = {
   updateUserProfile: async (
     userId: string,
     updates: { rol?: UserRole; aprobado?: boolean; ong_id?: string },
-  ): Promise<UserWithOng> => {
+  ): Promise<PerfilGuardado> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
         .from('usuarios_perfiles')
@@ -2034,7 +2076,7 @@ export const api = {
         );
       }
 
-      const updatedUser = data[0] as UserWithOng;
+      const updatedUser = data[0] as PerfilGuardado;
 
       // Si se aprobó el usuario, enviar correo de notificación usando la Edge Function
       if (updates.aprobado === true && updatedUser) {
@@ -2052,13 +2094,19 @@ export const api = {
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        PerfilGuardado & { roles?: UserRole[] }
       >;
-      if (!profiles[userId]) throw new Error('User profile not found in simulation');
+      const anterior = profiles[userId];
+      if (!anterior) throw new Error('User profile not found in simulation');
 
+      // A new single role leaves the Usuario with just that role, as in the
+      // database (sync_usuario_roles_from_perfil): Gestión de Usuarios writes
+      // the roles of an Iglesia through rolesUsuarioApi instead.
+      const cambiaRol = updates.rol !== undefined && updates.rol !== anterior.rol;
       const updated = {
-        ...profiles[userId],
+        ...anterior,
         ...updates,
+        roles: cambiaRol ? undefined : anterior.roles,
         updated_at: new Date().toISOString(),
       };
 
@@ -3189,8 +3237,10 @@ export const requisitionsApi = {
     rol: UserRole;
     ong_id: string;
     invitado_por?: string;
+    persona_id?: string;
   }): Promise<Invitation> => {
-    const token = `inv-${Math.random().toString(36).substring(2, 10)}${Math.random().toString(36).substring(2, 10)}`;
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const token = `inv-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     const payload = {
@@ -3201,6 +3251,7 @@ export const requisitionsApi = {
       estado: 'pendiente' as const,
       invitado_por: params.invitado_por || null,
       expires_at: expiresAt,
+      ...(params.persona_id ? { persona_id: params.persona_id } : {}),
     };
 
     if (!isSimulationMode) {
@@ -3257,16 +3308,11 @@ export const requisitionsApi = {
   getInvitationByToken: async (token: string): Promise<Invitation> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
-        .from('invitaciones')
-        .select('*, ongs(nombre)')
-        .eq('token', token.trim())
-        .single();
-      if (error) throw error;
-      const inv = data as any;
-      return {
-        ...inv,
-        ong_nombre: inv.ongs?.nombre || 'Organización',
-      } as Invitation;
+        .rpc('invitacion_por_token', { p_token: token.trim() })
+        .maybeSingle<Invitation>();
+      if (error) throw new Error('No se pudo consultar la invitación.', { cause: error });
+      if (!data) throw new Error('La invitación no existe, ya fue utilizada o ha expirado.');
+      return { ...data, ong_nombre: data.ong_nombre || 'Organización' };
     } else {
       const list = JSON.parse(localStorage.getItem('cnbv_invitations') || '[]') as Invitation[];
       const found = list.find((i) => i.token === token.trim() && i.estado === 'pendiente');
@@ -3300,7 +3346,13 @@ export const requisitionsApi = {
         },
       );
 
-      if (fnError) throw new Error(fnError.message || 'Error al activar la cuenta.');
+      if (fnError) {
+        throw new Error(
+          (await functionErrorMessage(fnError)) ??
+            'No se pudo activar la cuenta. Inténtalo de nuevo.',
+          { cause: fnError },
+        );
+      }
       if (fnData?.error) throw new Error(fnData.error);
 
       // Sign the user in automatically after account activation
@@ -3319,15 +3371,24 @@ export const requisitionsApi = {
       }
 
       const userId = `user-inv-${Date.now()}`;
-      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}');
+      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+        string,
+        UserWithOng
+      >;
+      // «Dar acceso» (#101): link with the Persona, as the database does, if it is still free.
+      const personaId = inv.persona_id ?? null;
+      const personaTomada =
+        personaId !== null && Object.values(profiles).some((p) => p.persona_id === personaId);
       profiles[userId] = {
         id: userId,
         email: inv.email,
         nombre_completo: params.nombreCompleto.trim(),
         rol: inv.rol,
+        roles: [inv.rol],
         aprobado: true,
         ong_id: inv.ong_id,
         created_at: new Date().toISOString(),
+        persona_id: personaTomada ? null : personaId,
       };
       localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
     }

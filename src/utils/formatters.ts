@@ -1,3 +1,64 @@
+const SPANISH_MINOR_WORDS = new Set([
+  'a',
+  'al',
+  'con',
+  'de',
+  'del',
+  'e',
+  'el',
+  'en',
+  'la',
+  'las',
+  'los',
+  'o',
+  'para',
+  'por',
+  'sin',
+  'u',
+  'y',
+]);
+
+const PRESERVED_ACRONYMS = new Set([
+  'BCV',
+  'IVA',
+  'N1',
+  'N2',
+  'N3',
+  'ONG',
+  'OP',
+  'PIB',
+  'RIF',
+  'USD',
+  'VES',
+]);
+
+/**
+ * Normalizes budget/category display names so ALL-CAPS entries become clean readable Spanish
+ * title case while preserving acronyms and already well-cased names.
+ */
+export const formatBudgetDisplayName = (raw: string | null | undefined): string => {
+  const clean = String(raw ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+
+  const hasLowercase = /[a-záéíóúüñ]/.test(clean);
+  if (hasLowercase) {
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
+
+  return clean
+    .split(' ')
+    .map((word, index) => {
+      const upper = word.toUpperCase();
+      if (PRESERVED_ACRONYMS.has(upper)) return upper;
+      const lower = word.toLocaleLowerCase('es-VE');
+      if (index > 0 && SPANISH_MINOR_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toLocaleUpperCase('es-VE') + lower.slice(1);
+    })
+    .join(' ');
+};
+
 export const formatDateForFrontEnd = (dateStr?: string | null): string => {
   if (!dateStr) return '';
   // Check if it's YYYY-MM-DD format
