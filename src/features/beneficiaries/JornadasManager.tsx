@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { api } from '../../services/api';
+import { api, JornadaNoEliminada } from '../../services/api';
+import { directorioApi } from '../../services/directorio';
+import { iglesiaDe } from '../../services/organizacion';
 import type { Jornada, Project, Beneficiary } from '../../services/api';
 import {
   CalendarDays,
@@ -124,7 +126,11 @@ export const JornadasManager: React.FC = () => {
     setSelectedJornadaForDetails(jornada);
     setLoadingDetails(true);
     try {
-      const allBens = await api.getBeneficiaries();
+      const iglesia = iglesiaDe(activeOng);
+      const allBens =
+        iglesia && profile
+          ? await directorioApi.fichas(iglesia, profile)
+          : await api.getBeneficiaries();
       const filtered = allBens.filter((b) => b.jornada_id === jornada.id);
       setJornadaBeneficiaries(filtered);
     } catch (err) {
@@ -163,7 +169,10 @@ export const JornadasManager: React.FC = () => {
       await loadData();
     } catch (err) {
       console.error(err);
-      addNotification('Error al eliminar la actividad', 'warning');
+      addNotification(
+        err instanceof JornadaNoEliminada ? err.message : 'Error al eliminar la actividad',
+        'warning',
+      );
     } finally {
       setDeletingJornada(false);
     }

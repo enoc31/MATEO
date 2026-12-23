@@ -277,13 +277,8 @@ SELECT throws_ok(
   'A Tesorero alone gives no Cargo'
 );
 
--- ── Ready for a directory narrowed to the Alcance (#103) ──────────────────
-RESET ROLE;
-CREATE POLICY prueba_directorio_por_alcance ON public.beneficiarios AS RESTRICTIVE
-FOR SELECT TO authenticated
-USING (id IN (SELECT a.persona_id FROM public.asignaciones_cargo a WHERE a.hasta IS NULL));
+-- ── A Líder reads no file of a Persona (#103), and still gives Cargos ─────
 SELECT pg_temp.entra('Líder');
-SET LOCAL ROLE authenticated;
 SELECT lives_ok(
   $$SELECT public.asignar_cargo('p102-sin-cargo', (SELECT adolescentes FROM ids), (SELECT miembro FROM ids))$$,
   'A Líder gives a Cargo to a Persona they cannot read yet'

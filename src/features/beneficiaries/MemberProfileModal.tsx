@@ -13,6 +13,7 @@ import {
 import { api, type Beneficiary, type Donation } from '../../services/api';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../components/NotificationProvider';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
 import { CargosDePersona } from './CargosDePersona';
@@ -40,6 +41,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   cargos = null,
 }) => {
   const { activeOng } = useAuth();
+  const { addNotification } = useNotifications();
   const cargosTituloId = useId();
   const [currentMember, setCurrentMember] = useState<Beneficiary | null>(member);
 
@@ -125,6 +127,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       }
     } catch (err: any) {
       console.error('Error al subir fotografía:', err);
+      addNotification(err?.message || 'No se pudo guardar la fotografía.', 'warning');
     } finally {
       setUploadingPhoto(false);
     }
@@ -143,6 +146,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       if (onUpdate) onUpdate();
     } catch (err: any) {
       console.error('Error al eliminar fotografía:', err);
+      addNotification(err?.message || 'No se pudo eliminar la fotografía.', 'warning');
     }
   };
 

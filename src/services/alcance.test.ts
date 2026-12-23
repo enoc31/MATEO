@@ -144,6 +144,16 @@ describe('The Alcance of each Rol de sistema', () => {
     expect(alcance.puedeAsignarCargo({ liderazgo: true })).toBe(true);
   });
 
+  it.each([
+    ['of the role asked for', ['tesorero', 'lider_ministerio'], 'lider_ministerio', 4],
+    ['never of one they do not hold', ['tesorero', 'lider_ministerio'], 'pastor', 0],
+    ['the whole Iglesia for a Rol global', ['tesorero', 'lider_ministerio'], 'tesorero', null],
+  ])('gives the Alcance of one role: %s', async (_que, roles, rol, unidades) => {
+    const alcance = await cargarAlcance(IGLESIA, org, como(...roles));
+
+    expect(alcance.alcanceDeRol(rol).size).toBe(unidades ?? org.unidades.length);
+  });
+
   it('has the topmost Unidades as its roots, in the order of the tree', () => {
     const { raicesAlcance } = crearAlcance(org, {
       roles: ['lider_ministerio'],
@@ -208,6 +218,8 @@ describe('What a Líder sees and does (simulation)', () => {
     expect(cargos.lideres(DAMAS).map((a) => cargos.nombreDePersona(a.personaId))).toEqual([
       'Lucía Fernández',
     ]);
+    // Of who leads outside, only the name and the photo (#103).
+    expect(cargos.persona(LUCIA.id)?.condicion).toBeNull();
     expect(cargos.personasVisibles().map((p) => p.nombre)).toEqual([
       'Andrés Rojas',
       'Carmen Díaz',

@@ -4,18 +4,17 @@ import { ChurchMembersManager } from './ChurchMembersManager';
 import { api, type Beneficiary } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
 import { cargosApi } from '../../services/cargos';
+import { directorioApi } from '../../services/directorio';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 
+const addNotification = vi.hoisted(() => vi.fn());
 vi.mock('../../components/NotificationProvider', () => ({
-  useNotifications: () => ({
-    addNotification: vi.fn(),
-  }),
+  useNotifications: () => ({ addNotification }),
 }));
 
 vi.mock('../../services/api', () => ({
   api: {
-    getBeneficiaries: vi.fn(),
     saveBeneficiary: vi.fn(),
     getDonations: vi.fn().mockResolvedValue([]),
   },
@@ -99,7 +98,7 @@ describe('ChurchMembersManager', () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(new Map());
-    vi.mocked(api.getBeneficiaries).mockResolvedValue(PERSONAS);
+    vi.spyOn(directorioApi, 'fichas').mockResolvedValue(PERSONAS);
     vi.mocked(api.saveBeneficiary).mockImplementation(async (b) => ({
       ...b,
       id: 'mem-new',
@@ -233,6 +232,35 @@ describe('ChurchMembersManager', () => {
       condicion: 'visitante',
       motivo_inactividad: null,
     });
+    // Without a Cargo in their Alcance, she is not in the Pastor's directory (#103).
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.stringContaining('cuando tenga un Cargo en tu Alcance'),
+        'success',
+      ),
+    );
+    expect(await screen.findByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pedro Pérez/)).not.toBeInTheDocument();
+  });
+
+  it('tells a Pastor who leads no Unidad why the directory is empty', async () => {
+    signIn(['pastor']);
+    vi.mocked(directorioApi.fichas).mockResolvedValue([]);
+    render(<ChurchMembersManager />);
+
+    expect(await screen.findByText(/Todavía no tienes Alcance/)).toBeInTheDocument();
+  });
+
+  it('keeps no file in the browser, nor on screen when the roles change', async () => {
+    signIn(['secretario']);
+    const { rerender } = render(<ChurchMembersManager />);
+    await screen.findByText(/Ricardo Flores/);
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain('Ricardo');
+
+    signIn(['pastor']);
+    vi.mocked(directorioApi.fichas).mockReturnValue(new Promise(() => undefined));
+    rerender(<ChurchMembersManager />);
+    await waitFor(() => expect(screen.queryByText(/Ricardo Flores/)).not.toBeInTheDocument());
   });
 
   it.each([

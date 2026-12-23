@@ -10,10 +10,6 @@ export const FUERA_DE_TU_ALCANCE = 'Fuera de tu Alcance';
 export const INTEGRANTES_FUERA_DE_ALCANCE =
   'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.';
 
-/** What a Pastor or a Líder de ministerio who leads no Unidad is told, and what to ask for. */
-export const SIN_ALCANCE =
-  'Todavía no tienes Alcance. Tu Usuario no tiene un Cargo de liderazgo activo en ninguna Unidad. Pide a Secretaría que te asigne uno para ver tu ministerio.';
-
 /** Why the Cargos de liderazgo are blocked for a Pastor or a Líder de ministerio. */
 export const LIDERAZGO_BLOQUEADO = 'Solo Administración asigna Cargos de liderazgo';
 

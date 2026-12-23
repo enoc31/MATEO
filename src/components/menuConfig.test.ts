@@ -215,13 +215,13 @@ describe('menuConfig — un Usuario con varios Roles de sistema', () => {
       m.submodules.length > 0 ? m.submodules.map((s) => `${m.id}/${s.id}`) : [m.id],
     );
 
-  it('ve juntas las entradas del Secretario y del Líder de ministerio', () => {
+  it('ve juntas las entradas del Secretario y del Tesorero', () => {
     const secretario = entries(['secretario']);
-    const lider = entries(['lider_ministerio']);
-    const ambos = entries(['secretario', 'lider_ministerio']);
+    const tesorero = entries(['tesorero']);
+    const ambos = entries(['secretario', 'tesorero']);
 
-    expect(new Set(ambos)).toEqual(new Set([...secretario, ...lider]));
-    expect(ambos.length).toBeGreaterThan(Math.max(secretario.length, lider.length));
+    expect(new Set(ambos)).toEqual(new Set([...secretario, ...tesorero]));
+    expect(ambos.length).toBeGreaterThan(Math.max(secretario.length, tesorero.length));
   });
 
   it('sin roles no ve ningún módulo', () => {

@@ -409,6 +409,7 @@ const MainAppContent: React.FC = () => {
                 'admin_iglesia',
                 'tesorero',
                 'pastor',
+                'lider_ministerio',
                 'secretario',
                 'director',
                 'auxiliar_campo',

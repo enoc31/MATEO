@@ -8,6 +8,9 @@ import {
   type Donation,
   type Ong,
 } from './api';
+import type { UsuarioDeIglesia } from './alcance';
+import { directorioApi } from './directorio';
+import type { IglesiaRef } from './organizacion';
 import { uploadToGCS } from './storage';
 import { compressImage } from '../utils/imageCompression';
 import {
@@ -599,7 +602,14 @@ export const financeApi = {
     return created;
   },
 
-  getReportesAportes: async (ongId?: string): Promise<ReporteAporte[]> => {
+  /**
+   * The reports of the organization, with the name of the Persona when the
+   * Usuario reads her. RLS decides it; `lector` is for Modo Demostración.
+   */
+  getReportesAportes: async (
+    ongId?: string,
+    lector?: { iglesia: IglesiaRef; usuario: UsuarioDeIglesia } | null,
+  ): Promise<ReporteAporte[]> => {
     if (!isSimulationMode) {
       let query = supabase
         .from('reportes_aportes')
@@ -649,7 +659,9 @@ export const financeApi = {
       : all;
     const hasMemberLinks = filtered.some((r) => Boolean(r.miembro_id));
     if (hasMemberLinks) {
-      const members = await api.getBeneficiaries();
+      const members = lector
+        ? await directorioApi.fichas(lector.iglesia, lector.usuario)
+        : await api.getBeneficiaries();
       const memberMap = new Map<string, { nombre: string; cedula: string | null }>();
       for (const m of members) {
         const fullName = `${m.nombre || ''} ${m.apellido || ''}`.trim();

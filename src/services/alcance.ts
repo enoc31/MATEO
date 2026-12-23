@@ -1,6 +1,12 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
-import { GLOBAL_ROLES, ORG_EDIT_ROLES, SCOPED_ROLES, hasAnyRole } from '../utils/rolePermissions';
+import {
+  GLOBAL_ROLES,
+  ORG_EDIT_ROLES,
+  SCOPED_ROLES,
+  hasAnyRole,
+  hasRole,
+} from '../utils/rolePermissions';
 import type { Cargo } from './cargos';
 import { leerCargosDemo } from './cargosDemo';
 import type { IglesiaRef, Organizacion, Unidad } from './organizacion';
@@ -16,6 +22,10 @@ import { personaVinculadaDemo } from './personasDemo';
  * is Tesorero and Líder reads the whole Iglesia and writes only below the
  * Unidades they lead.
  */
+
+/** What a Pastor or a Líder de ministerio who leads no Unidad is told, and what to ask for. */
+export const SIN_ALCANCE =
+  'Todavía no tienes Alcance. Tu Usuario no tiene un Cargo de liderazgo activo en ninguna Unidad. Pide a Secretaría que te asigne uno para ver tu ministerio.';
 
 /** Who reads or acts, as the screen knows them. */
 export interface UsuarioDeIglesia {
@@ -33,6 +43,11 @@ export interface Alcance {
   readonly datos: DatosDeAlcance;
   /** The Unidades whose integrantes and history they read, archived ones included. */
   readonly alcance: ReadonlySet<string>;
+  /**
+   * The Unidades of one of their roles; none if they do not hold it. Sensitive
+   * data asks this one (#103): the union of the roles would open too much.
+   */
+  alcanceDeRol(rol: string): ReadonlySet<string>;
   /** The topmost Unidades of the Alcance, in the order of the tree. */
   readonly raicesAlcance: readonly string[];
   /** Whether a Rol global gives them the whole Iglesia. */
@@ -64,13 +79,22 @@ export function crearAlcance(org: Organizacion, datos: DatosDeAlcance): Alcance 
     }
   }
 
-  const alcance = esGlobal ? new Set(org.unidades.map((u) => u.id)) : suyas;
+  const todas = new Set(org.unidades.map((u) => u.id));
+  const ninguna = new Set<string>();
+  const alcanceDeRol = (rol: string) => {
+    if (!hasRole(datos, rol)) return ninguna;
+    if (hasAnyRole({ roles: [rol] }, GLOBAL_ROLES)) return todas;
+    return hasAnyRole({ roles: [rol] }, SCOPED_ROLES) ? suyas : ninguna;
+  };
+
+  const alcance = esGlobal ? todas : suyas;
   const raicesBajo = (unidad: Unidad): string[] =>
     alcance.has(unidad.id) ? [unidad.id] : org.hijos(unidad.id, true).flatMap(raicesBajo);
 
   return {
     datos,
     alcance,
+    alcanceDeRol,
     raicesAlcance: alcance.size === 0 ? [] : raicesBajo(org.raiz),
     esGlobal,
     sinAlcance: conLiderazgo && !esGlobal && suyas.size === 0,

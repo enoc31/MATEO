@@ -24,6 +24,8 @@ import { MemberProfileModal } from './MemberProfileModal';
 import { MembersDataTable } from './MembersDataTable';
 import { CargosDePersona } from './CargosDePersona';
 import { useCargosDelDirectorio } from './useCargosDelDirectorio';
+import { SIN_ALCANCE } from '../../services/alcance';
+import { directorioApi, leeTodasLasPersonas } from '../../services/directorio';
 import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { SkeletonMembers } from '../../components/SkeletonMembers';
@@ -50,6 +52,11 @@ export const ChurchMembersManager: React.FC = () => {
 
   // «Pendiente de revisar» (#104) is theirs too.
   const puedeRevisar = puedeRevisarPendientes(profile);
+
+  // A Pastor sees only the Personas with a Cargo in their Alcance (#103).
+  const soloAlcance = !leeTodasLasPersonas(profile);
+  // Whoever reads, and where: another Usuario, or other roles, may not see the same.
+  const lectura = `${activeOng?.id}/${profile?.id}/${profile?.roles.join(',')}`;
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
   // The Cargos of each Persona (#99), read again whenever the directory is.
@@ -219,12 +226,7 @@ export const ChurchMembersManager: React.FC = () => {
         `Miembro ${updated.nombre} ${updated.apellido} actualizado correctamente`,
         'success',
       );
-      setMembers((prev) => {
-        const newList = prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
-        const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-        sessionStorage.setItem(cacheKey, JSON.stringify(newList));
-        return newList;
-      });
+      setMembers((prev) => prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)));
       setIsEditModalOpen(false);
       setEditingMember(null);
       if (selectedMember?.id === updated.id) {
@@ -257,50 +259,25 @@ export const ChurchMembersManager: React.FC = () => {
         setIsProfileModalOpen(false);
         setSelectedMember(null);
       }
-      const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-      const updatedList = members.filter((m) => m.id !== member.id);
-      sessionStorage.setItem(cacheKey, JSON.stringify(updatedList));
     } catch (err: any) {
       addNotification(err.message || 'Error al eliminar el miembro', 'warning');
     }
   };
 
   const loadMembers = async (isBackgroundRefresh = false) => {
-    const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-
-    let hasCache = false;
-    // 1. Mostrar cache instantáneamente (0ms) si existe
     if (!isBackgroundRefresh) {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setMembers(parsed);
-            setLoading(false);
-            hasCache = true;
-          }
-        } catch (err) {
-          console.warn('Error parsing cached members:', err);
-          sessionStorage.removeItem(cacheKey);
-        }
-      }
-    }
-
-    if (!hasCache && !isBackgroundRefresh) {
+      setMembers([]);
       setLoading(true);
     }
 
     try {
-      const data = await api.getBeneficiaries(activeOng?.id);
+      const iglesia = iglesiaDe(activeOng);
+      const data = iglesia && profile ? await directorioApi.fichas(iglesia, profile) : [];
       setMembers(data);
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify(data));
-      } catch (storageErr) {
-        console.warn('No se pudo guardar caché de miembros en sessionStorage:', storageErr);
-      }
+      return data;
     } catch (err) {
       console.error('Error al cargar miembros:', err);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -308,7 +285,7 @@ export const ChurchMembersManager: React.FC = () => {
 
   useEffect(() => {
     loadMembers();
-  }, [activeOng?.id]);
+  }, [lectura]);
 
   const toggleArea = (
     area: 'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN',
@@ -431,10 +408,12 @@ export const ChurchMembersManager: React.FC = () => {
       );
 
       addNotification(
-        `Miembro ${saved.nombre} ${saved.apellido} registrado exitosamente`,
+        soloAlcance
+          ? `${saved.nombre} ${saved.apellido} quedó en la Iglesia. Aparecerá en tu directorio cuando tenga un Cargo en tu Alcance.`
+          : `Miembro ${saved.nombre} ${saved.apellido} registrado exitosamente`,
         'success',
       );
-      setMembers((prev) => [saved, ...prev]);
+      if (!soloAlcance) setMembers((prev) => [saved, ...prev]);
       setScreenMode('directory');
 
       // Reset form fields
@@ -1513,6 +1492,16 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
+      {/* Whoever leads a Unidad has a Cargo there: with an Alcance, they see at least themselves.
+          Only once the Cargos are read, so a failed connection is not taken for this. */}
+      {soloAlcance &&
+        !loading &&
+        members.length === 0 &&
+        cargosDelDirectorio?.estado === 'listo' && (
+          <p className="cargos-persona-aviso" role="status">
+            {SIN_ALCANCE}
+          </p>
+        )}
       {cargosDelDirectorio?.estado === 'listo' && cargosDelDirectorio.soloAlcance && (
         <p className="cargos-persona-nota cargos-persona-alcance">
           De cada Persona ves sus Cargos en tu Alcance y los que tiene de liderazgo.
@@ -1860,18 +1849,9 @@ export const ChurchMembersManager: React.FC = () => {
         }}
         onDelete={(m) => handleDeleteMember(m)}
         onUpdate={async () => {
-          await loadMembers(true);
-          if (selectedMember) {
-            try {
-              const freshList = await api.getBeneficiaries(activeOng?.id);
-              const updatedMember = freshList.find((m) => m.id === selectedMember.id);
-              if (updatedMember) {
-                setSelectedMember(updatedMember);
-              }
-            } catch (err) {
-              console.warn('Error refrescando miembro seleccionado:', err);
-            }
-          }
+          const freshList = await loadMembers(true);
+          const updatedMember = freshList?.find((m) => m.id === selectedMember?.id);
+          if (updatedMember) setSelectedMember(updatedMember);
         }}
       />
 

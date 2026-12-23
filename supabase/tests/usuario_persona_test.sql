@@ -245,7 +245,7 @@ SELECT is(
   'A Usuario who moves to another Iglesia leaves its Persona behind'
 );
 
-SELECT set_config('request.jwt.claim.sub', 'a4000000-0000-0000-0000-000000000101', true);
+SELECT set_config('request.jwt.claim.sub', 'a7000000-0000-0000-0000-000000000101', true);
 SET LOCAL ROLE authenticated;
 DELETE FROM public.beneficiarios WHERE id = 'p101-a3';
 RESET ROLE;

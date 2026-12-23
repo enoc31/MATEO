@@ -291,6 +291,7 @@ const modules: Record<
       'admin_iglesia',
       'tesorero',
       'pastor',
+      'lider_ministerio',
       'secretario',
       'director',
       'auxiliar_campo',

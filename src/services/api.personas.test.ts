@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const borradas = vi.hoisted(() => vi.fn());
-vi.mock('../supabaseClient', () => ({
-  supabase: {
-    from: () => ({ delete: () => ({ eq: () => ({ eq: () => ({ select: borradas }) }) }) }),
-  },
-}));
+const editada = vi.hoisted(() => vi.fn());
+const from = vi.hoisted(() => vi.fn());
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('../supabaseClient', () => ({ supabase: { from, rpc } }));
 
-describe('Deleting a Persona with Supabase', () => {
+/** The base when RLS skips the row: no error, and nothing written. */
+describe('Writing on a Persona with Supabase', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.clearAllMocks();
     vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
     vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
+    from.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      delete: () => ({ eq: () => ({ eq: () => ({ select: borradas }) }) }),
+      update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ maybeSingle: editada }) }) }) }),
+    });
   });
 
   it('is only reported as done when the base deleted her', async () => {
@@ -23,4 +29,36 @@ describe('Deleting a Persona with Supabase', () => {
     borradas.mockResolvedValue({ data: [], error: null });
     await expect(api.deleteBeneficiary('p-1', 'ong-1')).rejects.toThrow(PERSONA_NO_ELIMINADA);
   });
+
+  it('is only reported as saved when the base changed her', async () => {
+    const { api, PERSONA_NO_EDITADA } = await import('./api');
+
+    editada.mockResolvedValue({ data: { id: 'p-1', nombre: 'Ana' }, error: null });
+    await expect(api.updateBeneficiary('p-1', { nombre: 'Ana' }, 'ong-1')).resolves.toMatchObject({
+      nombre: 'Ana',
+    });
+
+    editada.mockResolvedValue({ data: null, error: null });
+    await expect(api.updateBeneficiary('p-1', { nombre: 'Ana' }, 'ong-1')).rejects.toThrow(
+      PERSONA_NO_EDITADA,
+    );
+  });
+
+  it.each([
+    [true, 'no puedes eliminar a todas sus Personas'],
+    [false, 'fuera de tu Alcance'],
+  ])(
+    'leaves a jornada whole when the base would skip a Persona (deleting them: %s)',
+    async (conPersonas, motivo) => {
+      const { api } = await import('./api');
+      rpc.mockResolvedValue({ data: true, error: null });
+
+      await expect(api.deleteJornada('j-1', conPersonas)).rejects.toThrow(motivo);
+      expect(rpc).toHaveBeenCalledWith('jornada_con_personas_sin_acceso', {
+        p_jornada_id: 'j-1',
+        p_eliminarlas: conPersonas,
+      });
+      expect(from).not.toHaveBeenCalled();
+    },
+  );
 });

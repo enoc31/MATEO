@@ -37,6 +37,7 @@ SELECT 'p271-' || rol, 'Persona', rol, ong_id FROM quien
 UNION ALL VALUES
   ('p271-clara', 'Clara', 'Paz', 'a1000000-0000-0000-0000-000000000271'::uuid),
   ('p271-diego', 'Diego', 'Paz', 'a1000000-0000-0000-0000-000000000271'),
+  ('p271-guia', 'Guía', 'Paz', 'a1000000-0000-0000-0000-000000000271'),
   ('p271-elsa', 'Elsa', 'Paz', 'a1000000-0000-0000-0000-000000000271'),
   ('p271-fe', 'Fe', 'Paz', 'c1000000-0000-0000-0000-000000000271');
 UPDATE public.beneficiarios SET condicion = 'miembro_formal' WHERE id = 'p271-elsa';
@@ -49,6 +50,16 @@ CROSS JOIN LATERAL (
 ) c
 WHERE u.ong_id = 'a1000000-0000-0000-0000-000000000271' AND u.unidad_superior_id IS NULL;
 UPDATE public.asignaciones_cargo SET hasta = CURRENT_DATE WHERE persona_id = 'p271-diego';
+-- The Pastor leads the Iglesia, and the Persona they write about serves there:
+-- they read nobody else (#103).
+INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)
+SELECT u.ong_id, v.persona_id, u.id, c.id
+FROM (VALUES ('p271-guia', 'Pastor'), ('p271-pastor', 'Miembro')) AS v (persona_id, cargo)
+JOIN public.unidades u
+  ON u.ong_id = 'a1000000-0000-0000-0000-000000000271' AND u.unidad_superior_id IS NULL
+JOIN public.cargos c ON c.ong_id = u.ong_id AND c.nombre = v.cargo;
+UPDATE public.usuarios_perfiles SET persona_id = 'p271-guia'
+WHERE id = (SELECT id FROM quien WHERE rol = 'pastor');
 
 -- What the current Usuario manages to do, as «register edit delete».
 CREATE FUNCTION pg_temp.escribe(p_id uuid, p_rol text, p_ong uuid) RETURNS text
@@ -77,12 +88,14 @@ SET LOCAL ROLE authenticated;
 SELECT is(
   pg_temp.escribe(id, rol, ong_id),
   CASE
+    -- Whoever a Pastor reads has a Cargo, so they do not delete her.
+    WHEN rol = 'pastor' THEN 't 1 0'
     WHEN escribe THEN 't 1 1'
     -- A Visitante, as registrar_visitante_con_cargo() needs.
     WHEN rol = 'lider_ministerio' THEN 't 0 0'
     ELSE 'f 0 0'
   END,
-  'Registers, edits and deletes Personas without history: ' || rol
+  'Registers, edits and deletes Personas: ' || rol
 ) FROM quien;
 
 CREATE FUNCTION pg_temp.entra(p_rol text) RETURNS text LANGUAGE sql AS $$

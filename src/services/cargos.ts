@@ -63,13 +63,19 @@ export interface CargoEnHistorial extends AsignacionConAutores {
   personaNombre: string;
 }
 
-/** What the Organigrama shows of a Persona with a Cargo. */
+/** A Persona this Usuario sees, as the Organigrama shows her. */
 export interface PersonaCargo {
   id: string;
   nombre: string;
   condicion: Condicion;
   fotoUrl: string | null;
 }
+
+/**
+ * Whoever has a Cargo this Usuario reads. Outside their Alcance, who leads has
+ * only a name and a photo (#103): her Condición is null.
+ */
+export type PersonaNombrada = Omit<PersonaCargo, 'condicion'> & { condicion: Condicion | null };
 
 /** A Persona as the search of the whole Iglesia gives it: id, name and Condición only. */
 export interface PersonaBuscada {
@@ -117,7 +123,7 @@ export interface DatosDeCargos {
   catalogo: readonly Cargo[];
   /** The active Cargos this Usuario may read: those in their Alcance, and who leads every Unidad. */
   activas: readonly Asignacion[];
-  personas: readonly PersonaCargo[];
+  personas: readonly PersonaNombrada[];
   /** The Unidades this Usuario reads and where they give Cargos (#102). */
   alcance: Alcance;
 }
@@ -130,7 +136,7 @@ export interface CargosDeIglesia {
   /** The catalog, in its order. */
   readonly catalogo: readonly Cargo[];
   cargo(id: string): Cargo | undefined;
-  persona(id: string): PersonaCargo | undefined;
+  persona(id: string): PersonaNombrada | undefined;
   /** The Persona's name, also when the Usuario cannot read it. */
   nombreDePersona(personaId: string): string;
   /** The Cargo's name, also when it is not in the catalog. */
@@ -196,7 +202,10 @@ export function crearCargos(datos: DatosDeCargos): CargosDeIglesia {
   const { alcance } = datos;
   const visibles = datos.personas
     .filter(
-      (p) => alcance.esGlobal || porPersona.get(p.id)?.some((a) => alcance.alcance.has(a.unidadId)),
+      (p): p is PersonaCargo =>
+        p.condicion !== null &&
+        (alcance.esGlobal ||
+          Boolean(porPersona.get(p.id)?.some((a) => alcance.alcance.has(a.unidadId)))),
     )
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
@@ -395,7 +404,7 @@ function mensajeDeEscritura(error: { code?: string; message?: string; hint?: str
 }
 
 // ── Modo Demostración ──
-interface PersonaDelDirectorio {
+interface PersonaDemo {
   id: string;
   nombre: string;
   apellido: string;
@@ -405,11 +414,11 @@ interface PersonaDelDirectorio {
 }
 
 /** The Personas of the Iglesia in the demo directory; none if it cannot be read. */
-function directorioDemo(iglesiaId: string): PersonaDelDirectorio[] {
+function directorioDemo(iglesiaId: string): PersonaDemo[] {
   try {
     const personas: unknown = JSON.parse(localStorage.getItem(PERSONAS_DEMO_KEY) ?? '[]');
     return Array.isArray(personas)
-      ? (personas as PersonaDelDirectorio[]).filter((p) => p.ong_id === iglesiaId)
+      ? (personas as PersonaDemo[]).filter((p) => p.ong_id === iglesiaId)
       : [];
   } catch (error) {
     console.warn('The demo directory is unreadable; the Cargos show without names.', error);
@@ -432,6 +441,9 @@ function datosDemo(iglesiaId: string, alcance: Alcance): DatosDeCargos {
     hasta,
   }));
   const conCargo = new Set(activas.map((a) => a.personaId));
+  const enAlcance = new Set(
+    activas.filter((a) => alcance.alcance.has(a.unidadId)).map((a) => a.personaId),
+  );
   return {
     catalogo,
     activas,
@@ -441,7 +453,7 @@ function datosDemo(iglesiaId: string, alcance: Alcance): DatosDeCargos {
       .map((p) => ({
         id: p.id,
         nombre: nombreCompleto(p),
-        condicion: condicionDe(p),
+        condicion: alcance.esGlobal || enAlcance.has(p.id) ? condicionDe(p) : null,
         fotoUrl: p.foto_url ?? null,
       })),
     alcance,
@@ -529,22 +541,31 @@ interface FilaAsignacion {
   hasta: string | null;
 }
 
-interface PersonaEmbebida {
+interface FilaPersona {
+  id: string;
   nombre: string;
   apellido: string;
   condicion: Condicion | null;
   foto_url: string | null;
 }
 
-interface FilaActiva extends FilaAsignacion {
-  persona: PersonaEmbebida | null;
-}
-
-interface FilaPersona extends PersonaEmbebida {
+/** A row of personas_con_cargo(). */
+interface FilaNombrada {
   id: string;
+  nombre: string;
+  condicion: Condicion | null;
+  foto_url: string | null;
 }
 
-const PERSONA_COLUMNAS = 'nombre, apellido, condicion, foto_url';
+/**
+ * Who has a Cargo this Usuario reads: the active ones or, with a Unidad, all
+ * those of its history. The table would give only the Personas whose file they
+ * read (#103), without who leads outside their Alcance.
+ */
+const leerNombradas = (unidadId: string | null = null) =>
+  todasLasFilas<FilaNombrada>((desde, hasta) =>
+    supabase.rpc('personas_con_cargo', { p_unidad_id: unidadId }).order('id').range(desde, hasta),
+  );
 
 interface FilaCargoDePersona {
   id: string;
@@ -596,7 +617,6 @@ async function activosDemo(
 interface FilaHistorial extends FilaAsignacion {
   creado_por: string | null;
   terminado_por: string | null;
-  persona: Pick<PersonaEmbebida, 'nombre' | 'apellido'> | null;
 }
 
 const ASIGNACION_COLUMNAS = 'id, persona_id, unidad_id, cargo_id, desde, hasta';
@@ -669,12 +689,12 @@ export const cargosApi = {
     const alcance = await cargarAlcance(iglesia, org, lector);
     if (supabaseConfig.isSimulationMode) return crearCargos(datosDemo(iglesia.id, alcance));
 
-    const [catalogoRes, activasRes, directorioRes] = await Promise.all([
+    const [catalogoRes, activasRes, personasRes] = await Promise.all([
       supabase.from('cargos').select(CARGO_COLUMNAS).eq('ong_id', iglesia.id),
-      todasLasFilas<FilaActiva>((desde, hasta) =>
+      todasLasFilas<FilaAsignacion>((desde, hasta) =>
         supabase
           .from('asignaciones_cargo')
-          .select(`${ASIGNACION_COLUMNAS}, persona:persona_id(${PERSONA_COLUMNAS})`)
+          .select(ASIGNACION_COLUMNAS)
           .eq('ong_id', iglesia.id)
           .is('hasta', null)
           .order('id')
@@ -685,14 +705,21 @@ export const cargosApi = {
         ? todasLasFilas<FilaPersona>((desde, hasta) =>
             supabase
               .from('beneficiarios')
-              .select(`id, ${PERSONA_COLUMNAS}`)
+              .select('id, nombre, apellido, condicion, foto_url')
               .eq('ong_id', iglesia.id)
               .order('id')
               .range(desde, hasta),
-          )
-        : { filas: [], error: null },
+          ).then(({ filas, error }) => ({
+            filas: filas.map((p) => ({
+              ...p,
+              nombre: nombreCompleto(p),
+              condicion: condicionDe(p),
+            })),
+            error,
+          }))
+        : leerNombradas(),
     ]);
-    const error = catalogoRes.error ?? activasRes.error ?? directorioRes.error;
+    const error = catalogoRes.error ?? activasRes.error ?? personasRes.error;
     if (error) {
       throw new Error(
         'No se pudieron cargar los Cargos. Revisa tu conexión e inténtalo de nuevo.',
@@ -702,21 +729,15 @@ export const cargosApi = {
       );
     }
 
-    const filas = activasRes.filas;
-    const personas = new Map<string, PersonaCargo>();
-    const anotar = (id: string, persona: PersonaEmbebida | null) =>
-      personas.set(id, {
-        id,
-        nombre: persona ? nombreCompleto(persona) : PERSONA_SIN_NOMBRE,
-        condicion: condicionDe(persona ?? {}),
-        fotoUrl: persona?.foto_url ?? null,
-      });
-    for (const persona of directorioRes.filas) anotar(persona.id, persona);
-    for (const fila of filas) anotar(fila.persona_id, fila.persona);
     return crearCargos({
       catalogo: ((catalogoRes.data ?? []) as FilaCargo[]).map(deFilaCargo),
-      activas: filas.map(deFilaAsignacion),
-      personas: [...personas.values()],
+      activas: activasRes.filas.map(deFilaAsignacion),
+      personas: personasRes.filas.map(({ id, nombre, condicion, foto_url }) => ({
+        id,
+        nombre,
+        condicion,
+        fotoUrl: foto_url,
+      })),
       alcance,
     });
   },
@@ -739,22 +760,25 @@ export const cargosApi = {
         .sort(ordenDeHistorial);
     }
 
-    const { data, error } = await supabase
-      .from('asignaciones_cargo')
-      .select(
-        `${ASIGNACION_COLUMNAS}, creado_por, terminado_por, persona:persona_id(nombre, apellido)`,
-      )
-      .eq('ong_id', iglesia.id)
-      .eq('unidad_id', unidadId);
+    const [{ data, error: errorDeCargos }, personasRes] = await Promise.all([
+      supabase
+        .from('asignaciones_cargo')
+        .select(`${ASIGNACION_COLUMNAS}, creado_por, terminado_por`)
+        .eq('ong_id', iglesia.id)
+        .eq('unidad_id', unidadId),
+      leerNombradas(unidadId),
+    ]);
+    const error = errorDeCargos ?? personasRes.error;
     if (error) {
       throw new Error('No se pudo cargar el historial de Cargos de la Unidad.', { cause: error });
     }
     const filas = (data ?? []) as unknown as FilaHistorial[];
+    const nombres = new Map(personasRes.filas.map((p) => [p.id, p.nombre]));
     const autores = await nombresDeAutores(filas.flatMap((f) => [f.creado_por, f.terminado_por]));
     return filas
       .map((f) => ({
         ...deFilaAsignacion(f),
-        personaNombre: f.persona ? nombreCompleto(f.persona) : PERSONA_SIN_NOMBRE,
+        personaNombre: nombres.get(f.persona_id) ?? PERSONA_SIN_NOMBRE,
         asignadoPor: nombreDeAutor(autores, f.creado_por),
         terminadoPor: nombreDeAutor(autores, f.terminado_por),
       }))
