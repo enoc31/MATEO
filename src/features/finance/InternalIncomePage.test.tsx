@@ -43,7 +43,7 @@ describe('InternalIncomePage', () => {
         id: 'u-1',
         email: 'tesorero@iglesia.org',
         nombre_completo: 'Tesorero',
-        rol: 'tesorero',
+        roles: ['tesorero'],
         aprobado: true,
         ong_id: 'ong-1',
         created_at: '',

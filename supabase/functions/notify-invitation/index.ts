@@ -79,11 +79,20 @@ serve(async (req) => {
     }
     const { data: caller, error: callerError } = await supabase
       .from('usuarios_perfiles')
-      .select('rol, ong_id, nombre_completo')
+      .select('ong_id, nombre_completo')
       .eq('id', user.id)
       .maybeSingle();
     if (callerError) throw callerError;
-    if (!caller || !ADMIN_ROLES.includes(caller.rol)) {
+    const { data: roleRows, error: rolesError } = await supabase
+      .from('usuario_roles')
+      .select('rol, ong_id')
+      .eq('usuario_id', user.id);
+    if (rolesError) throw rolesError;
+    // Only the roles of their current tenant count.
+    const callerRoles: string[] = (roleRows ?? [])
+      .filter((row) => caller && row.ong_id === caller.ong_id)
+      .map((row) => row.rol);
+    if (!caller || !callerRoles.some((rol) => ADMIN_ROLES.includes(rol))) {
       return reply(403, { error: 'Solo un Administrador envía invitaciones.' });
     }
 
@@ -102,7 +111,7 @@ serve(async (req) => {
     if (
       !inv ||
       inv.estado !== 'pendiente' ||
-      (caller.rol !== 'super_admin' && inv.ong_id !== caller.ong_id)
+      (!callerRoles.includes('super_admin') && inv.ong_id !== caller.ong_id)
     ) {
       return reply(404, { error: 'La invitación no existe o ya fue utilizada.' });
     }

@@ -54,10 +54,13 @@ serve(async (req) => {
     }
 
     // 2. Obtener correos del Super Admin
-    const { data: superAdmins } = await supabase
+    const { data: superAdmins, error: superAdminsError } = await supabase
       .from('usuarios_perfiles')
-      .select('email')
-      .eq('rol', 'super_admin');
+      .select('email, usuario_roles!inner(rol)')
+      .eq('usuario_roles.rol', 'super_admin');
+    if (superAdminsError) {
+      console.error('[notify-registration] Super admins not read:', superAdminsError);
+    }
 
     // Consolidar destinatarios únicos
     const recipients = new Set<string>();
@@ -68,11 +71,15 @@ serve(async (req) => {
 
     // 3. Obtener correos de los Administradores de la ONG
     if (ongId) {
-      const { data: ongAdmins } = await supabase
+      const { data: ongAdmins, error: ongAdminsError } = await supabase
         .from('usuarios_perfiles')
-        .select('email')
-        .in('rol', ['administrador', 'admin_iglesia'])
+        .select('email, usuario_roles!inner(rol)')
+        .in('usuario_roles.rol', ['administrador', 'admin_iglesia'])
+        .eq('usuario_roles.ong_id', ongId)
         .eq('ong_id', ongId);
+      if (ongAdminsError) {
+        console.error('[notify-registration] Administrators not read:', ongAdminsError);
+      }
       ongAdmins?.forEach((u) => {
         if (u.email) recipients.add(u.email);
       });

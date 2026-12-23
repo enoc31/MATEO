@@ -90,7 +90,6 @@ serve(async (req) => {
       email_confirm: true,
       user_metadata: {
         nombre_completo: nombreCompleto.trim(),
-        rol: inv.rol,
         ong_id: inv.ong_id,
         aprobado: true,
       },
@@ -116,7 +115,6 @@ serve(async (req) => {
         id: authData.user.id,
         email: inv.email,
         nombre_completo: nombreCompleto.trim(),
-        rol: inv.rol,
         aprobado: true,
         ong_id: inv.ong_id,
       },
@@ -124,7 +122,24 @@ serve(async (req) => {
     );
     if (profileError) throw profileError;
 
-    // 5. «Dar acceso» (#101): the new Usuario is linked with the Persona it was invited for.
+    // 5. The role of the invitation replaces the initial one.
+    const { error: roleError } = await supabase.rpc('fijar_acceso_usuario', {
+      p_usuario_id: authData.user.id,
+      p_roles: [inv.rol],
+      p_ong_id: inv.ong_id,
+    });
+    if (roleError?.code === 'PGRST202') {
+      // The base does not have the command yet (#89). There the single role still gives it.
+      const { error: legacyError } = await supabase
+        .from('usuarios_perfiles')
+        .update({ rol: inv.rol })
+        .eq('id', authData.user.id);
+      if (legacyError) throw legacyError;
+    } else if (roleError) {
+      throw roleError;
+    }
+
+    // 6. «Dar acceso» (#101): the new Usuario is linked with the Persona it was invited for.
     if (inv.persona_id) {
       const { data: linked, error: linkError } = await supabase.rpc(
         'vincular_persona_de_invitacion',

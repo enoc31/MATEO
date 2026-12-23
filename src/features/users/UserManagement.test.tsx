@@ -11,7 +11,6 @@ const auth = vi.hoisted(() => ({
   profile: {
     id: 'admin-1',
     email: 'admin@test.com',
-    rol: 'administrador',
     roles: ['administrador'],
     ong_id: 'ong-1',
   },
@@ -39,7 +38,7 @@ vi.mock('../../services/api', () => ({
 
 vi.mock('../../services/rolesUsuarioApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/rolesUsuarioApi')>()),
-  rolesUsuarioApi: { cambiar: vi.fn() },
+  rolesUsuarioApi: { cambiar: vi.fn(), cambiarEnOng: vi.fn() },
 }));
 
 vi.mock('../../context/AuthContext', () => ({
@@ -57,7 +56,6 @@ describe('UserManagement', () => {
       id: '2bccc06f-5132-4290-bd5d-c94edfc3e37d',
       email: 'antonio@asgmultiplex.com',
       nombre_completo: 'Antonio Alvarado',
-      rol: 'director',
       roles: ['director'],
       aprobado: true,
       created_at: '2026-07-27T03:16:00.215Z',
@@ -67,7 +65,6 @@ describe('UserManagement', () => {
       id: 'eaef70d8-149c-4e47-b451-22d1f1ccad9b',
       email: 'meustache@enbalances.com',
       nombre_completo: 'Maurice Germán Eustache Rondón',
-      rol: 'administrador',
       roles: ['administrador'],
       aprobado: false,
       created_at: '2026-07-04T20:47:26.031Z',
@@ -156,9 +153,27 @@ describe('UserManagement', () => {
     await waitFor(() => {
       expect(api.updateUserProfile).toHaveBeenCalledWith('eaef70d8-149c-4e47-b451-22d1f1ccad9b', {
         aprobado: true,
-        rol: 'administrador',
       });
     });
+    expect(rolesUsuarioApi.cambiarEnOng).not.toHaveBeenCalled();
+  });
+
+  it('does not approve a Usuario of an ONG whose chosen role was not saved', async () => {
+    vi.mocked(rolesUsuarioApi.cambiarEnOng).mockRejectedValueOnce(new Error('Rol no guardado.'));
+    render(<UserManagement />);
+    const row = (await screen.findByText('Maurice Germán Eustache Rondón')).closest('tr');
+    if (!row) throw new Error('The Usuario is not shown as a table row');
+
+    fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'auditor' } });
+    fireEvent.click(within(row).getByRole('button', { name: /Aprobar Acceso/i }));
+
+    expect(await screen.findByText('Rol no guardado.')).toBeInTheDocument();
+    expect(rolesUsuarioApi.cambiarEnOng).toHaveBeenCalledWith(
+      'eaef70d8-149c-4e47-b451-22d1f1ccad9b',
+      'auditor',
+      auth.profile,
+    );
+    expect(api.updateUserProfile).not.toHaveBeenCalled();
   });
 
   it('calls updateUserProfile when suspending a user', async () => {
@@ -183,7 +198,6 @@ describe('UserManagement', () => {
       id: '2bccc06f-5132-4290-bd5d-c94edfc3e37d',
       email: 'antonio@iglesia.test',
       nombre_completo: 'Antonio Alvarado',
-      rol: 'tesorero',
       roles: ['tesorero'],
       aprobado: true,
       created_at: '2026-07-27T03:16:00.215Z',
@@ -193,7 +207,6 @@ describe('UserManagement', () => {
       id: 'eaef70d8-149c-4e47-b451-22d1f1ccad9b',
       email: 'maurice@iglesia.test',
       nombre_completo: 'Maurice Rondón',
-      rol: 'pastor',
       roles: ['pastor'],
       aprobado: false,
       created_at: '2026-07-04T20:47:26.031Z',
@@ -203,7 +216,6 @@ describe('UserManagement', () => {
       id: 'admin-1',
       email: 'admin@test.com',
       nombre_completo: 'Ana Administradora',
-      rol: 'administrador',
       roles: ['administrador'],
       aprobado: true,
       created_at: '2026-07-01T00:00:00.000Z',

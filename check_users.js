@@ -10,7 +10,7 @@ async function checkUsers() {
       id,
       email,
       nombre_completo,
-      rol,
+      usuario_roles ( rol ),
       aprobado,
       created_at,
       ong_id,

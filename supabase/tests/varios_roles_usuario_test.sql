@@ -128,10 +128,10 @@ SELECT is(
 
 SELECT throws_ok(
   $$DELETE FROM public.usuario_roles
-    WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2' AND rol = 'pastor'$$,
+    WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'$$,
   '23514',
-  'Un Usuario conserva siempre al menos un rol, y entre ellos su rol principal.',
-  'A direct delete cannot take away the single role'
+  'Un Usuario conserva siempre al menos un rol.',
+  'A direct delete cannot take away every role'
 );
 
 -- ---------------------------------------------------------------------------

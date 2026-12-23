@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   profile: vi.fn(),
+  roles: vi.fn(),
   reference: vi.fn(),
   insert: vi.fn(),
 }));
@@ -13,6 +14,7 @@ vi.mock('@supabase/supabase-js', () => ({
     from(table: string) {
       if (table === 'usuarios_perfiles')
         return { select: () => ({ eq: () => ({ single: mocks.profile }) }) };
+      if (table === 'usuario_roles') return { select: () => ({ eq: mocks.roles }) };
       if (table === 'donaciones') return { insert: mocks.insert };
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.reference }) }) }) };
     },
@@ -45,9 +47,10 @@ describe('internal income endpoint', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'user-a' } }, error: null });
     mocks.profile.mockResolvedValue({
-      data: { ong_id: 'tenant-a', rol: 'tesorero', aprobado: true },
+      data: { ong_id: 'tenant-a', aprobado: true },
       error: null,
     });
+    mocks.roles.mockResolvedValue({ data: [{ rol: 'tesorero' }], error: null });
     mocks.reference.mockResolvedValue({ data: { id: 'ref-a' }, error: null });
     mocks.insert.mockReturnValue({
       select: () => ({ single: async () => ({ data: { id: 'income-a' }, error: null }) }),
@@ -66,10 +69,7 @@ describe('internal income endpoint', () => {
   });
 
   it('rejects unauthorized roles, other tenants and invisible references', async () => {
-    mocks.profile.mockResolvedValueOnce({
-      data: { ong_id: 'tenant-a', rol: 'auditor', aprobado: true },
-      error: null,
-    });
+    mocks.roles.mockResolvedValueOnce({ data: [{ rol: 'auditor' }], error: null });
     expect((await POST(request(input))).status).toBe(403);
     expect((await POST(request({ ...input, ong_id: 'tenant-b' }))).status).toBe(403);
     mocks.reference.mockResolvedValueOnce({ data: null, error: null });
