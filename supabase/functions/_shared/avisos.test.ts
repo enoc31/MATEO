@@ -5,6 +5,7 @@ type Fila = Record<string, unknown>;
 
 const mocks = vi.hoisted(() => ({
   handlers: [] as unknown[],
+  metadatos: {} as Record<string, unknown>,
   tablas: {} as Record<string, Record<string, unknown>[]>,
   resend: vi.fn(),
 }));
@@ -20,8 +21,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
         Promise.resolve(
           token === 'anon'
             ? { data: {}, error: {} }
-            : { data: { user: { id: token } }, error: null },
+            : { data: { user: { id: token, app_metadata: mocks.metadatos } }, error: null },
         ),
+      admin: {
+        updateUserById: (_id: string, cambios: { app_metadata: Fila }) => {
+          Object.assign(mocks.metadatos, cambios.app_metadata);
+          return Promise.resolve({ error: null });
+        },
+      },
     },
     from(tabla: string) {
       let filas: Fila[] = mocks.tablas[tabla];
@@ -87,6 +94,7 @@ describe('notices by email', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.resend.mockImplementation(() => Promise.resolve(new Response('{}')));
+    mocks.metadatos = {};
     mocks.tablas = {
       ongs: [{ id: 'a', nombre: 'Iglesia <A>' }],
       usuarios_perfiles: [
@@ -147,6 +155,12 @@ describe('notices by email', () => {
     const [correo] = correos();
     expect(correo.to).toEqual(destinatarios.map((id) => `${id}@base.test`));
     expect(correo.html).not.toContain('Otro');
+  });
+
+  it('sends the notice of a registration once', async () => {
+    expect((await llamar('registration', 'nueva', {})).status).toBe(200);
+    expect((await llamar('registration', 'nueva', {})).status).toBe(409);
+    expect(mocks.resend).toHaveBeenCalledTimes(1);
   });
 
   it('escapes what comes from the base', async () => {

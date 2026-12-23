@@ -1,4 +1,8 @@
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  createClient,
+  type SupabaseClient,
+  type User,
+} from 'https://esm.sh/@supabase/supabase-js@2';
 
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -37,8 +41,8 @@ export const COLUMNAS_PERFIL = 'id, email, nombre_completo, ong_id, aprobado, cr
 
 export interface Sesion {
   supabase: SupabaseClient;
+  usuario: User;
   perfil: Perfil;
-  token: string;
 }
 
 /** The codes for a table that this base does not have yet. */
@@ -75,7 +79,7 @@ export async function leerSesion(req: Request): Promise<Sesion> {
     .maybeSingle();
   if (perfilError) throw perfilError;
   if (!perfil) throw new Rechazo(403, 'Tu cuenta no tiene un perfil.');
-  return { supabase, perfil, token };
+  return { supabase, usuario: data.user, perfil };
 }
 
 /** As leerSesion, for an approved profile that holds one of the roles in its organization. */

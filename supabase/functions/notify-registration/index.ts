@@ -8,12 +8,16 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * Whoever has just signed up tells the platform and the Administradores of
  * their organization. They are still waiting for approval, so the profile does
- * not have to be approved: the notice is only about the caller's own account.
+ * not have to be approved: the notice is only about the caller's own account,
+ * and it is sent once.
  */
 serve(
   atender('notify-registration', async (req) => {
-    const { supabase, perfil } = await leerSesion(req);
-    if (Date.now() - Date.parse(perfil.created_at) > UNA_HORA) {
+    const { supabase, usuario, perfil } = await leerSesion(req);
+    if (
+      usuario.app_metadata?.aviso_registro ||
+      Date.now() - Date.parse(perfil.created_at) > UNA_HORA
+    ) {
       throw new Rechazo(409, 'El aviso de registro solo se envía al crear la cuenta.');
     }
 
@@ -31,6 +35,11 @@ serve(
         ? await perfilesConRol(supabase, ['administrador', 'admin_iglesia'], perfil.ong_id)
         : []),
     ].filter((p) => p.id !== perfil.id);
+
+    const { error: marcaError } = await supabase.auth.admin.updateUserById(perfil.id, {
+      app_metadata: { aviso_registro: new Date().toISOString() },
+    });
+    if (marcaError) throw marcaError;
 
     return enviarCorreo({
       para: destinatarios.map((p) => p.email),
