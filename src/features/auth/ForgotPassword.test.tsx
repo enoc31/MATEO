@@ -68,6 +68,47 @@ describe('ForgotPassword Component', () => {
     });
   });
 
+  it('uses current window.location.origin for non-localhost deployments', async () => {
+    const originalLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        hostname: 'mateoekklesia.vercel.app',
+        origin: 'https://mateoekklesia.vercel.app',
+      },
+    });
+
+    try {
+      vi.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValue({
+        data: {},
+        error: null,
+      });
+
+      render(
+        <MemoryRouter>
+          <ForgotPassword />
+        </MemoryRouter>,
+      );
+
+      fireEvent.change(screen.getByLabelText(/Correo Electrónico/i), {
+        target: { value: 'pastor@iglesia.org' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Enviar Enlace de Recuperación/i }));
+
+      await waitFor(() => {
+        expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith('pastor@iglesia.org', {
+          redirectTo: 'https://mateoekklesia.vercel.app/update-password',
+        });
+      });
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      });
+    }
+  });
+
   it('displays error message if resetPasswordForEmail fails', async () => {
     vi.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValue({
       data: null,
