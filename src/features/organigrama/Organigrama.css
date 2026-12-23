@@ -1,4 +1,4 @@
-/* Organigrama (#91): variant D of the prototype, navigator + chart. */
+/* Organigrama (#91): variant D of the prototype, navigator + chart; under 900 px, by levels (#106). */
 
 /*
  * The chart's own tokens; the rest come from src/index.css. Text greys keep 4.5:1.
@@ -674,18 +674,157 @@
   color: var(--org-error-text);
 }
 
-/* Under 900 px: the same chart, without navigator or mini map (#106 brings «Por niveles»). */
-@media (max-width: 899px) {
-  .org-body {
-    grid-template-columns: 1fr;
-    height: calc(100vh - 400px);
-    min-height: 420px;
-  }
+/* ---------- «Por niveles», under 900 px (#106) ---------- */
 
-  .org-side,
-  .org-minimap {
-    display: none;
-  }
+.org-niveles {
+  /* Room to scroll the last row above the «+». */
+  padding-bottom: 5.5rem;
+}
+
+.org-niveles .org-tabs {
+  margin-bottom: 0;
+}
+
+.org-niveles-ruta ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-niveles-ruta li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.org-niveles-ruta li + li::before {
+  content: '›';
+  margin-right: 0.35rem;
+  color: var(--org-text-soft);
+}
+
+.org-niveles-ruta [aria-current] {
+  color: var(--org-text-muted);
+}
+
+.org-niveles-unidad,
+.org-niveles-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.org-niveles-unidad h2 {
+  margin: 0;
+  /* Focused on each level: it and the path stay clear of the app's sticky header. */
+  scroll-margin-top: min(18rem, 45vh);
+  font-size: 1.3rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.org-niveles-unidad h2:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.org-niveles-unidad h3,
+.org-niveles-panel h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.org-niveles-aviso {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--org-surface-selected);
+  font-size: 0.85rem;
+}
+
+/* Empty it stays in the page, out of the way, for screen readers to watch it. */
+.org-niveles-aviso:empty {
+  position: absolute;
+  padding: 0;
+}
+
+.org-niveles-lista,
+.org-hoja-acciones {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-niveles-lista li + li,
+.org-hoja-acciones li + li {
+  border-top: 1px solid var(--border-color);
+}
+
+.org-niveles-fila,
+.org-hoja-acciones button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  color: var(--neutral-dark);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.org-niveles-fila-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.org-niveles-fila.is-archived .org-row-name {
+  color: var(--org-text-muted);
+  font-style: italic;
+}
+
+.org-niveles-fila > svg,
+.org-hoja-acciones svg {
+  flex-shrink: 0;
+  color: var(--org-text-soft);
+}
+
+.org-mas {
+  position: fixed;
+  right: calc(1rem + env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  /* Over the page, under the app's menu (2000) and the dialogs. */
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.org-mas:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
 }
 
 /* ── Detalle de Unidad (#93): a modal over the Organigrama ─────────────── */
@@ -709,6 +848,23 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
   color: var(--neutral-dark);
+}
+
+/* The bottom sheet of the mobile «+» (#106): the same dialog, at the foot of the screen. */
+.org-modal-fondo--hoja {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.org-hoja {
+  width: 100%;
+  max-height: 88dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.org-hoja-acciones button {
+  justify-content: space-between;
 }
 
 .org-modal-head {

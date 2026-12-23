@@ -27,8 +27,10 @@ import {
 } from '../../services/organizacion';
 import type { CatalogosEnPantalla } from './CatalogosDialog';
 import type { EditorDeCargos } from './CargosDeUnidad';
+import { OrganigramaPorNiveles } from './OrganigramaPorNiveles';
 import { OrganigramaView } from './OrganigramaView';
 import type { EditorOrganigrama } from './PasoDeUnidad';
+import { useEsMovil } from './useEsMovil';
 
 type Carga =
   | { estado: 'cargando' }
@@ -182,6 +184,7 @@ interface OrganigramaPageProps {
 }
 
 export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' }) => {
+  const esMovil = useEsMovil();
   const { activeOng, profile } = useAuth();
   const activa = iglesiaDe(activeOng);
   const iglesiaId = activa?.id;
@@ -324,18 +327,18 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
         )
       : null;
 
+  const pantalla = {
+    org: carga.org,
+    convencion: carga.convencion,
+    cargos: cargos && { datos: cargos, historial: cargarHistorial, editor: editorCargos },
+    avisos: [carga.avisoConvencion, carga.avisoCargos],
+    editor,
+    catalogos,
+  };
+  if (esMovil) return <OrganigramaPorNiveles {...pantalla} search={search} />;
   return (
     <ReactFlowProvider>
-      <OrganigramaView
-        org={carga.org}
-        convencion={carga.convencion}
-        avisoConvencion={carga.avisoConvencion}
-        cargos={cargos && { datos: cargos, historial: cargarHistorial, editor: editorCargos }}
-        avisoCargos={carga.avisoCargos}
-        editor={editor}
-        unidadInicial={unidadDeLaUrl(search)}
-        catalogos={catalogos}
-      />
+      <OrganigramaView {...pantalla} unidadInicial={unidadDeLaUrl(search)} />
     </ReactFlowProvider>
   );
 };

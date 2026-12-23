@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Library, Minus, Plus, Scan } from 'lucide-react';
+import { Minus, Plus, Scan } from 'lucide-react';
 import {
   Background,
   BackgroundVariant,
@@ -18,9 +18,9 @@ import '@xyflow/react/dist/style.css';
 import './Organigrama.css';
 import type { Convencion } from '../../services/convencion';
 import type { Organizacion } from '../../services/organizacion';
+import { CabeceraOrganigrama } from './CabeceraOrganigrama';
 import type { CargosEnPantalla } from './CargosDeUnidad';
-import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
-import { SIN_ALCANCE } from './cargosTexto';
+import type { CatalogosEnPantalla } from './CatalogosDialog';
 import { ChartUiContext, type ChartUi } from './chartUi';
 import { ConvencionNodeView } from './ConvencionNodeView';
 import { boundsOf, layoutOrg, type OrgLayout, type OrgNode } from './orgLayout';
@@ -101,12 +101,10 @@ interface OrganigramaViewProps {
   org: Organizacion;
   /** The Convención of the Iglesia, shown above the root; null when it has none. */
   convencion: Convencion | null;
-  /** Why the Convención is missing when it could not be read, or null. */
-  avisoConvencion: string | null;
   /** The Cargos of the Iglesia (#96); null when they could not be read. */
   cargos: CargosEnPantalla | null;
-  /** Why the Cargos are missing when they could not be read, or null. */
-  avisoCargos: string | null;
+  /** What could not be read, if anything. */
+  avisos: readonly (string | null)[];
   /** The structure commands, for the Administrador and the Secretario; null for the rest. */
   editor: EditorOrganigrama | null;
   /** The Unidad the address asks to open (#99): its detail opens on entry, its box framed. */
@@ -118,14 +116,12 @@ interface OrganigramaViewProps {
 export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
   org,
   convencion,
-  avisoConvencion,
   cargos,
-  avisoCargos,
+  avisos,
   editor,
   unidadInicial = null,
   catalogos = null,
 }) => {
-  const [catalogosAbiertos, setCatalogosAbiertos] = useState(false);
   const rf = useReactFlow<OrgNode, Edge>();
   // A Unidad linked from another screen opens on entry, if it is still there and not archived.
   const [entrada] = useState(() => {
@@ -291,40 +287,12 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
 
   return (
     <div className="org-page">
-      <header className="org-head">
-        <div className="org-head-fila">
-          <div>
-            <h1>Estructura y Ministerios</h1>
-            <p>Organigrama de {org.raiz.nombre}</p>
-          </div>
-          {catalogos && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              aria-haspopup="dialog"
-              onClick={() => setCatalogosAbiertos(true)}
-            >
-              <Library size={16} aria-hidden="true" />
-              Catálogos
-            </button>
-          )}
-        </div>
-        {avisoConvencion && (
-          <p className="org-aviso" role="status">
-            {avisoConvencion}
-          </p>
-        )}
-        {avisoCargos && (
-          <p className="org-aviso" role="status">
-            {avisoCargos}
-          </p>
-        )}
-        {cargos?.datos.alcance.sinAlcance && (
-          <p className="org-aviso" role="status">
-            {SIN_ALCANCE}
-          </p>
-        )}
-      </header>
+      <CabeceraOrganigrama
+        org={org}
+        cargos={cargosDeIglesia}
+        avisos={avisos}
+        catalogos={catalogos}
+      />
 
       <div className="org-body">
         <OrgNavigator
@@ -455,14 +423,6 @@ export const OrganigramaView: React.FC<OrganigramaViewProps> = ({
           mostrarArchivadas={showArchived}
           onClose={cerrarDetalle}
           onOpen={(id, actual = org) => enfocarEn(actual, id)}
-        />
-      )}
-      {catalogos && catalogosAbiertos && (
-        <CatalogosDialog
-          catalogos={catalogos}
-          org={org}
-          cargos={cargosDeIglesia}
-          onClose={() => setCatalogosAbiertos(false)}
         />
       )}
     </div>
