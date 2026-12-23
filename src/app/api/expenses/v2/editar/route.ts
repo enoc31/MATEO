@@ -19,11 +19,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { data, error } = await auth.supabase.rpc('editar_datos_no_contables_gasto_v2', {
-    p_gasto_id: cmd.gasto_id,
+    p_orden_pago_id: cmd.gasto_id,
     p_descripcion: cmd.descripcion,
-    p_tercero_id: cmd.tercero_id,
-    p_tercero_nombre: cmd.tercero_nombre,
-    p_documento: cmd.documento,
+    p_doc_archivo_url: cmd.documento.adjunto_url,
   });
 
   if (error) {
