@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const SENDER_EMAIL = Deno.env.get('SENDER_EMAIL') || 'onboarding@resend.dev';
@@ -30,8 +30,45 @@ const ROLES_DE_ONG = [
   'administrador',
 ];
 const ROLES_CONOCIDOS = [...ROLES_DE_IGLESIA, ...ROLES_DE_ONG, 'super_admin'];
+const ADMIN_ROLES = ['administrador', 'admin_iglesia', 'super_admin'];
 
 class ForbiddenError extends Error {}
+
+/** The Roles de sistema of a Usuario in their current tenant (usuario_roles). */
+async function rolesDe(
+  supabase: SupabaseClient,
+  usuarioId: string,
+  ongId: string | null,
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('usuario_roles')
+    .select('rol, ong_id')
+    .eq('usuario_id', usuarioId);
+  if (error) throw new Error('Forbidden: could not verify administrator roles');
+  return (data ?? []).filter((fila) => fila.ong_id === ongId).map((fila) => fila.rol);
+}
+
+/** Leaves the Usuario with exactly this role, in this tenant. */
+async function darRol(
+  supabase: SupabaseClient,
+  usuarioId: string,
+  rol: string,
+  ongId: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('fijar_acceso_usuario', {
+    p_usuario_id: usuarioId,
+    p_roles: [rol],
+    p_ong_id: ongId,
+  });
+  if (!error) return;
+  // PGRST202: the base does not have the command yet (#89). There the single role still gives it.
+  if (error.code !== 'PGRST202') throw error;
+  const { error: legacyError } = await supabase
+    .from('usuarios_perfiles')
+    .update({ rol, ong_id: ongId })
+    .eq('id', usuarioId);
+  if (legacyError) throw legacyError;
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -65,7 +102,7 @@ serve(async (req) => {
     // Get the calling administrator's profile to know their ONG
     const { data: adminProfile, error: profileError } = await supabase
       .from('usuarios_perfiles')
-      .select('rol, ong_id, nombre_completo')
+      .select('ong_id, nombre_completo')
       .eq('id', user.id)
       .single();
 
@@ -73,11 +110,9 @@ serve(async (req) => {
       throw new Error('Forbidden: could not verify administrator profile');
     }
 
-    if (
-      adminProfile.rol !== 'administrador' &&
-      adminProfile.rol !== 'admin_iglesia' &&
-      adminProfile.rol !== 'super_admin'
-    ) {
+    const callerRoles = await rolesDe(supabase, user.id, adminProfile.ong_id);
+    const isSuperAdmin = callerRoles.includes('super_admin');
+    if (!callerRoles.some((r) => ADMIN_ROLES.includes(r))) {
       throw new Error('Forbidden: Only administrators can create users');
     }
 
@@ -92,8 +127,7 @@ serve(async (req) => {
     }
 
     // The ong_id to assign: super_admin can specify, admin uses their own ONG
-    const targetOngId =
-      adminProfile.rol === 'super_admin' ? ong_id || adminProfile.ong_id : adminProfile.ong_id;
+    const targetOngId = isSuperAdmin ? ong_id || adminProfile.ong_id : adminProfile.ong_id;
 
     if (!targetOngId) {
       throw new Error('Cannot determine target ONG for user creation');
@@ -108,7 +142,7 @@ serve(async (req) => {
     const ongNombre = ongData?.nombre || 'la Organización';
 
     // The platform panel gives any role; an Administrador only those of their tenant's type
-    if (adminProfile.rol !== 'super_admin') {
+    if (!isSuperAdmin) {
       if (ongError || !ongData) {
         throw new Error('Could not verify the organization');
       }
@@ -127,7 +161,6 @@ serve(async (req) => {
       email_confirm: true,
       user_metadata: {
         nombre_completo,
-        rol,
         ong_id: targetOngId,
         aprobado: false,
       },
@@ -143,14 +176,16 @@ serve(async (req) => {
       id: authData.user.id,
       email,
       nombre_completo,
-      rol,
       aprobado: false,
       ong_id: targetOngId,
     });
 
     if (upsertError) throw upsertError;
 
-    // 4. Send welcome email with credentials via Resend (if configured)
+    // 4. Replace the initial role with the chosen one
+    await darRol(supabase, authData.user.id, rol, targetOngId);
+
+    // 5. Send welcome email with credentials via Resend (if configured)
     let emailResult: { sent: boolean; warning?: string } = { sent: false };
 
     if (RESEND_API_KEY) {

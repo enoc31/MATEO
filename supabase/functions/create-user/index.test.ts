@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   ong: vi.fn(),
   upsert: vi.fn(),
+  update: vi.fn(),
+  roles: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock('https://deno.land/std@0.168.0/http/server.ts', () => ({
@@ -21,12 +24,15 @@ vi.mock('https://deno.land/std@0.168.0/http/server.ts', () => ({
 vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
   createClient: () => ({
     auth: { getUser: mocks.getUser, admin: { createUser: mocks.createUser } },
+    rpc: mocks.rpc,
     from(table: string) {
       if (table === 'usuarios_perfiles')
         return {
           select: () => ({ eq: () => ({ single: mocks.profile }) }),
           upsert: mocks.upsert,
+          update: (values: unknown) => ({ eq: () => mocks.update(values) }),
         };
+      if (table === 'usuario_roles') return { select: () => ({ eq: mocks.roles }) };
       if (table === 'ongs') return { select: () => ({ eq: () => ({ single: mocks.ong }) }) };
       throw new Error(`Unexpected table ${table}`);
     },
@@ -38,9 +44,13 @@ const OTHER_ONG_ID = 'a1000000-0000-0000-0000-000000000086';
 const ROLES_IGLESIA = EKKLESIA_ROLE_OPTIONS.map((option) => option.value);
 const ROLES_ONG = ONG_ROLE_OPTIONS.map((option) => option.value);
 
-function scenario(callerRole: string, tipo: string | null) {
+function scenario(callerRole: string | string[], tipo: string | null, rolesOngId = ONG_ID) {
   mocks.profile.mockResolvedValue({
-    data: { rol: callerRole, ong_id: ONG_ID, nombre_completo: 'Quien crea' },
+    data: { ong_id: ONG_ID, nombre_completo: 'Quien crea' },
+    error: null,
+  });
+  mocks.roles.mockResolvedValue({
+    data: [callerRole].flat().map((rol) => ({ rol, ong_id: rolesOngId })),
     error: null,
   });
   mocks.ong.mockResolvedValue({
@@ -68,7 +78,12 @@ async function expectCreated(rol: string, ongId: string) {
   const response = await create(rol);
   expect(response.status).toBe(200);
   expect(mocks.createUser).toHaveBeenCalledTimes(1);
-  expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({ rol, ong_id: ongId }));
+  expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({ ong_id: ongId }));
+  expect(mocks.rpc).toHaveBeenCalledWith('fijar_acceso_usuario', {
+    p_usuario_id: 'nuevo',
+    p_roles: [rol],
+    p_ong_id: ongId,
+  });
 }
 
 async function expectRejected(rol: unknown, status: number) {
@@ -97,6 +112,34 @@ describe('create-user: the role of the new Usuario', () => {
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'admin' } }, error: null });
     mocks.createUser.mockResolvedValue({ data: { user: { id: 'nuevo' } }, error: null });
     mocks.upsert.mockResolvedValue({ error: null });
+    mocks.update.mockResolvedValue({ error: null });
+    mocks.rpc.mockResolvedValue({ error: null });
+  });
+
+  it('lets in whoever is Administrador by their second role', async () => {
+    scenario(['tesorero', 'admin_iglesia'], 'ekklesia');
+    await expectCreated('pastor', ONG_ID);
+  });
+
+  it('refuses a Usuario who is not Administrador in their current tenant', async () => {
+    scenario('tesorero', 'ekklesia');
+    await expectRejected('pastor', 400);
+    scenario('admin_iglesia', 'ekklesia', OTHER_ONG_ID);
+    await expectRejected('pastor', 400);
+  });
+
+  it('gives the role with the single role while the base lacks the command', async () => {
+    scenario('admin_iglesia', 'ekklesia');
+    mocks.rpc.mockResolvedValue({ error: { code: 'PGRST202', message: 'not found' } });
+    expect((await create('pastor')).status).toBe(200);
+    expect(mocks.update).toHaveBeenCalledWith({ rol: 'pastor', ong_id: ONG_ID });
+  });
+
+  it('reports a role the base refuses instead of announcing the Usuario', async () => {
+    scenario('admin_iglesia', 'ekklesia');
+    mocks.rpc.mockResolvedValue({ error: { code: '23514', message: 'refused' } });
+    expect((await create('pastor')).status).toBe(400);
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it.each(ROLES_IGLESIA)('lets the Administrador of an Iglesia give %s', async (rol) => {
