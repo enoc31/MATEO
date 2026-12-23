@@ -50,4 +50,19 @@ describe('the Persona of the pending reports', () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '57014' } });
     await expect(financeApi.getReportesAportes('ong-1')).rejects.toMatchObject({ code: '57014' });
   });
+
+  it('is read by a Pastor of an Iglesia where the cédula does not come', async () => {
+    mocks.filas.aportes_sin_cedula = [
+      { id: 'r1', estado: 'aprobado', miembro_id: 'p1', cedula_aportante: null },
+    ];
+    const iglesia = { id: 'ong-1', nombre: 'Iglesia' };
+    const como = (...roles: string[]) => ({ iglesia, usuario: { id: 'u1', roles } });
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+
+    expect(await financeApi.getReportesAportes('ong-1', como('pastor'))).toMatchObject([
+      { cedula_aportante: null, miembro_nombre: 'Ana Rojas' },
+    ]);
+    // An ONG gives no `lector`.
+    expect(await financeApi.getReportesAportes('ong-1', null)).toHaveLength(2);
+  });
 });

@@ -14,6 +14,7 @@ import { api, type Beneficiary, type Donation } from '../../services/api';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { directorioApi, leeDatosSensibles } from '../../services/directorio';
+import { financeApi } from '../../services/financeApi';
 import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { CondicionBadge } from './CondicionBadge';
@@ -64,7 +65,10 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       if (!member) return;
       setLoadingDonations(true);
       try {
-        const allIncomes = await api.getDonations();
+        const iglesia = iglesiaDe(activeOng);
+        const allIncomes = await financeApi.getIngresos(
+          iglesia && profile ? { iglesia, usuario: profile } : null,
+        );
         const fullName = `${member.nombre} ${member.apellido}`.toLowerCase().trim();
         const memberCedula = member.cedula?.toLowerCase().trim();
 
@@ -91,7 +95,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     if (member && isOpen) {
       fetchMemberDonations();
     }
-  }, [member, isOpen]);
+  }, [member, isOpen, activeOng, profile]);
 
   if (!isOpen || !member) return null;
 

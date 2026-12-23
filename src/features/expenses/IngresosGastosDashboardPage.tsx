@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { fuenteDeIngresos } from '../../services/fuentes';
+import { iglesiaDe } from '../../services/organizacion';
 import { IngresosGastosCards } from '../../components/ekklesiaDashboard/IngresosGastosCards';
 import { api, type Donation } from '../../services/api';
 import { ekklesiaV2Api, type EkklesiaV2ActorContext } from '../../services/ekklesiaV2Api';
@@ -21,8 +23,9 @@ export const IngresosGastosDashboardPage: React.FC = () => {
       userId: profile?.id ?? null,
       roles: profile?.roles ?? ['tesorero'],
       ongId: activeOng?.id ?? profile?.ong_id ?? null,
+      ingresos: fuenteDeIngresos(profile, iglesiaDe(activeOng) !== null),
     }),
-    [profile?.id, profile?.roles, profile?.ong_id, activeOng?.id],
+    [profile, activeOng],
   );
   return <IngresosGastosDashboardContent navigate={navigate} actor={actor} />;
 };
@@ -32,6 +35,7 @@ export const IngresosGastosDashboardContent: React.FC<{
   actor?: EkklesiaV2ActorContext;
 }> = ({ navigate, actor }) => {
   const actorOngId = actor?.ongId;
+  const ingresos = actor?.ingresos;
   // A Líder de ministerio whose other roles don't open the finance screens.
   const isLeader = isMinistryLeaderOnly(
     rolesOrDefault(actor?.roles, 'tesorero'),
@@ -52,7 +56,7 @@ export const IngresosGastosDashboardContent: React.FC<{
     try {
       const [res, donList, expList] = await Promise.all([
         ekklesiaV2Api.getDashboardData(periodo, actorOngId),
-        api.getDonations().catch(() => []),
+        api.getDonations(ingresos).catch(() => []),
         api.getExpenses().catch(() => []),
       ]);
       setData(res);
@@ -68,7 +72,7 @@ export const IngresosGastosDashboardContent: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [actorOngId, isLeader, periodo]);
+  }, [ingresos, actorOngId, isLeader, periodo]);
 
   useEffect(() => {
     void load();

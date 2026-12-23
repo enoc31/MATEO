@@ -76,6 +76,21 @@ export const FINANCE_VIEW_ROLES = [
   'auditor',
 ] as const;
 
+/**
+ * Who reads the contributions of an Iglesia with the cédula written in them, as
+ * lee_aportes_sin_cedula() in the database. A Pastor without one of these roles
+ * reads them without it.
+ */
+export const APORTES_CON_CEDULA_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'auditor_iglesia',
+  'director',
+  'auditor',
+  'super_admin',
+] as const;
+
 export const EXPENSE_REQUEST_ROLES = [
   'administrador',
   'admin_iglesia',

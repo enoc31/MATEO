@@ -1,4 +1,4 @@
-import type { FuenteDePersonas } from './fuentes';
+import type { FuenteDeIngresos, FuenteDePersonas } from './fuentes';
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
@@ -1598,7 +1598,15 @@ export const api = {
     return { reconciled, failed };
   },
 
-  reconcileCashDonation: async (donationId: string): Promise<Donation> => {
+  /**
+   * In an Iglesia the movement of a contribution does not say whose it is: more
+   * Usuarios read the bank than the contributions.
+   */
+  reconcileCashDonation: async (donationId: string, enIglesia = false): Promise<Donation> => {
+    const concepto = (d: Donation) =>
+      `[CAJA EFECTIVO] Recepción de Aporte - ${
+        enIglesia && d.reporte_origen_id ? d.descripcion : d.donante
+      }`;
     if (!isSimulationMode) {
       // 1. Obtener los detalles de la donación
       const { data: donation, error: getError } = await supabase
@@ -1616,7 +1624,7 @@ export const api = {
           {
             fecha: donation.fecha,
             referencia: 'CAJA-' + donationId.split('-')[0].toUpperCase(),
-            descripcion: `[CAJA EFECTIVO] Recepción de Aporte - ${donation.donante}`,
+            descripcion: concepto(donation),
             monto: donation.monto_original || donation.monto,
             estado: 'conciliado',
             csv_metadata: { moneda: donation.moneda, tipo: 'efectivo_caja' },
@@ -1652,7 +1660,7 @@ export const api = {
         id: virtualTxId,
         fecha: donation.fecha,
         referencia: 'CAJA-' + donationId.split('-')[0].toUpperCase(),
-        descripcion: `[CAJA EFECTIVO] Recepción de Aporte - ${donation.donante}`,
+        descripcion: concepto(donation),
         monto: donation.monto_original || donation.monto,
         estado: 'conciliado',
         csv_metadata: { moneda: donation.moneda, tipo: 'efectivo_caja' },
@@ -1669,10 +1677,11 @@ export const api = {
   },
 
   // --- DONACIONES ---
-  getDonations: async (): Promise<Donation[]> => {
+  /** The latest incomes, from the relation that fuenteDeIngresos() gives. */
+  getDonations: async (fuente: FuenteDeIngresos = 'donaciones'): Promise<Donation[]> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
-        .from('donaciones')
+        .from(fuente)
         .select('*')
         .order('fecha', { ascending: false })
         .limit(300);

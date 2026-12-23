@@ -8,10 +8,9 @@ import {
   type Donation,
   type Ong,
 } from './api';
-import type { UsuarioDeIglesia } from './alcance';
-import { directorioApi } from './directorio';
-import { fuenteDePersonas } from './fuentes';
-import type { IglesiaRef } from './organizacion';
+import type { LectorDeIglesia } from './alcance';
+import { alcanceDePastorDemo, directorioApi } from './directorio';
+import { fuenteDeIngresos, fuenteDePersonas, leeAportesSinCedula } from './fuentes';
 import { uploadToGCS } from './storage';
 import { compressImage } from '../utils/imageCompression';
 import {
@@ -365,6 +364,27 @@ async function conPersonas(reportes: ReporteAporte[], ongId?: string): Promise<R
   return reportes.map((r) => ({ ...r, miembro_id: r.miembro_id ?? personas.get(r.id) ?? null }));
 }
 
+/** The reports as this Usuario reads them, in the demo: the rule of aportes_sin_cedula. */
+async function comoLosLeeDemo(
+  reportes: ReporteAporte[],
+  lector?: LectorDeIglesia | null,
+): Promise<ReporteAporte[]> {
+  if (!lector || !leeAportesSinCedula(lector.usuario, true)) return reportes;
+  const alcance = await alcanceDePastorDemo(lector.iglesia, lector.usuario);
+  return reportes.map((r) => ({
+    ...r,
+    cedula_aportante: null,
+    miembro_id: r.miembro_id && alcance.has(r.miembro_id) ? r.miembro_id : null,
+  }));
+}
+
+/** The name that an approved report gives to its income without a Persona. */
+function nombreEscrito(reporte: ReporteAporte): string {
+  return reporte.es_anonimo
+    ? 'Aporte Anónimo / Visitante'
+    : reporte.nombre_aportante?.trim() || 'Visitante';
+}
+
 export const financeApi = {
   getPublicTasaBcv: async (ongId: string, fecha: string): Promise<number | null> => {
     if (!isSimulationMode && ongId) {
@@ -601,15 +621,20 @@ export const financeApi = {
 
   /**
    * The reports of the organization, with the name of the Persona when the
-   * Usuario reads her. RLS decides it; `lector` is for Modo Demostración.
+   * Usuario reads her. In an Iglesia, `lector` says where they read them: a
+   * Pastor gets them without the cédula written in them.
    */
   getReportesAportes: async (
     ongId?: string,
-    lector?: { iglesia: IglesiaRef; usuario: UsuarioDeIglesia } | null,
+    lector?: LectorDeIglesia | null,
   ): Promise<ReporteAporte[]> => {
     if (!isSimulationMode) {
       let query = supabase
-        .from('reportes_aportes')
+        .from(
+          leeAportesSinCedula(lector?.usuario, Boolean(lector))
+            ? 'aportes_sin_cedula'
+            : 'reportes_aportes',
+        )
         .select('*')
         .order('created_at', { ascending: false });
       if (ongId) {
@@ -651,9 +676,10 @@ export const financeApi = {
     }
 
     const all = getStoredReportes();
-    const filtered = ongId
-      ? all.filter((r) => r.ong_id === ongId || r.ong_id.startsWith('11111111'))
-      : all;
+    const filtered = await comoLosLeeDemo(
+      ongId ? all.filter((r) => r.ong_id === ongId || r.ong_id.startsWith('11111111')) : all,
+      lector,
+    );
     const hasMemberLinks = filtered.some((r) => Boolean(r.miembro_id));
     if (hasMemberLinks) {
       const members = lector
@@ -676,6 +702,24 @@ export const financeApi = {
       });
     }
     return filtered;
+  },
+
+  /**
+   * The latest incomes. A Pastor gets those of a contribution with the Persona
+   * only when she is in their Alcance, and otherwise with the name written in it.
+   */
+  getIngresos: async (lector: LectorDeIglesia | null): Promise<Donation[]> => {
+    const ingresos = await api.getDonations(fuenteDeIngresos(lector?.usuario, Boolean(lector)));
+    if (!isSimulationMode || !lector || !leeAportesSinCedula(lector.usuario, true)) {
+      return ingresos;
+    }
+    const alcance = await alcanceDePastorDemo(lector.iglesia, lector.usuario);
+    const reportes = new Map(getStoredReportes().map((r) => [r.id, r]));
+    return ingresos.map((d) => {
+      const reporte = d.reporte_origen_id ? reportes.get(d.reporte_origen_id) : undefined;
+      if (!reporte || (d.miembro_id && alcance.has(d.miembro_id))) return d;
+      return { ...d, miembro_id: null, donante: nombreEscrito(reporte) };
+    });
   },
 
   aprobarReporteAporte: async (input: ApproveReporteAporteInput): Promise<string> => {

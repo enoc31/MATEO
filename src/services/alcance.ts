@@ -33,6 +33,12 @@ export interface UsuarioDeIglesia {
   roles: readonly string[];
 }
 
+/** A Usuario reading their Iglesia. */
+export interface LectorDeIglesia {
+  iglesia: IglesiaRef;
+  usuario: UsuarioDeIglesia;
+}
+
 export interface DatosDeAlcance {
   roles: readonly string[];
   /** The Unidades where their Persona has an active Cargo de liderazgo. */
