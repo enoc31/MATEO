@@ -1,4 +1,8 @@
+// The File of Node: its Request does not read the one of jsdom.
+import { File } from 'node:buffer';
+import { createClient } from '@supabase/supabase-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { uploadToGCS } from '../../../src/services/storage';
 
 type Handler = (req: Request) => Promise<Response>;
 
@@ -29,31 +33,55 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
     }),
   }),
 }));
+// What the app sends: its own client, without a session, and its own upload code.
+vi.mock('../../../src/supabaseClient', () => ({
+  get supabase() {
+    return createClient('https://base.test', 'clave-publica', { auth: { persistSession: false } });
+  },
+}));
+vi.mock('../../../src/utils/imageCompression', () => ({
+  compressImage: (file: File) =>
+    Promise.resolve(
+      file.type.startsWith('image/')
+        ? new File([WEBP], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' })
+        : file,
+    ),
+}));
 vi.mock('./google.ts', () => ({ generateGoogleAccessToken: () => Promise.resolve('de-google') }));
 
 const ONG = 'a1000000-0000-0000-0000-000000000001';
 const OTRA = 'b1000000-0000-0000-0000-000000000001';
 const WEBP = 'RIFF\0\0\0\0WEBPVP8 ';
 
-const llamar = (body: BodyInit, query = '') =>
+const llamar = (body: BodyInit, query = '', token = 'sesion') =>
   (mocks.handler as Handler)(
     new Request(`http://localhost/gcs-signed-url${query}`, {
       method: 'POST',
-      headers: { Authorization: 'Bearer sesion' },
+      headers: { Authorization: `Bearer ${token}` },
       body,
-    }),
+      duplex: 'half',
+    } as RequestInit),
   );
 const pedir = (contentType = 'image/webp', fileName = '../../mi foto.webp') =>
   llamar(JSON.stringify({ fileName, contentType }));
 const ruta = (ong: string) =>
-  `?objeto=${encodeURIComponent(`uploads/${ong}/1_${crypto.randomUUID()}_foto.webp`)}`;
+  `?objeto=${encodeURIComponent(`uploads/${ong}/${crypto.randomUUID()}.webp`)}`;
 
 describe('gcs-signed-url', () => {
   beforeAll(async () => {
+    const env: Record<string, string> = {
+      SUPABASE_URL: 'https://base.test',
+      SUPABASE_ANON_KEY: 'clave-publica',
+      SUPABASE_PUBLISHABLE_KEYS: '{"default":"sb_publishable_1"}',
+    };
     vi.stubGlobal('Deno', {
-      env: { get: (k: string) => (k === 'SUPABASE_URL' ? 'https://base.test' : 'configurado') },
+      env: { get: (k: string) => env[k] ?? 'configurado' },
     });
-    vi.stubGlobal('fetch', mocks.google);
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      String(url).startsWith('https://base.test')
+        ? (mocks.handler as Handler)(new Request(url, init))
+        : mocks.google(url, init),
+    );
     await import('./index.ts');
   });
 
@@ -72,9 +100,7 @@ describe('gcs-signed-url', () => {
   it('uploads as the app does, and the credential of the bucket stays in the function', async () => {
     const res = await pedir();
     const datos = await res.json();
-    expect(datos.objectPath).toMatch(
-      new RegExp(`^uploads/${ONG}/\\d+_[0-9a-f-]{36}_[\\w-]+\\.webp$`),
-    );
+    expect(datos.objectPath).toMatch(new RegExp(`^uploads/${ONG}/[0-9a-f-]{36}\\.webp$`));
     expect(datos.gcpAccessToken).toBe('sesion');
     expect(JSON.stringify(datos)).not.toContain('de-google');
 
@@ -88,29 +114,73 @@ describe('gcs-signed-url', () => {
   });
 
   it.each([
-    ['no session', () => mocks.usuario.mockResolvedValue({ data: {}, error: {} }), 401],
+    [
+      'the signature of /registro',
+      new File(['x'], 'firma_12345678_1.png', { type: 'image/png' }),
+      'webp',
+    ],
+    [
+      'the comprobante of an aporte',
+      new File(['%PDF-1.7'], 'pago ana.pdf', { type: 'application/pdf' }),
+      'pdf',
+    ],
+  ])('stores %s without a session, as the app sends it', async (_caso, file, extension) => {
+    const { url } = await uploadToGCS(file as unknown as Parameters<typeof uploadToGCS>[0]);
+    expect(url).toMatch(
+      new RegExp(
+        `^https://storage.googleapis.com/configurado/uploads/publico/[0-9a-f-]{36}\\.${extension}$`,
+      ),
+    );
+    const params = new URL(mocks.google.mock.calls[0][0]).searchParams;
+    expect(url.endsWith(params.get('name') ?? '-')).toBe(true);
+    expect(params.get('ifGenerationMatch')).toBe('0');
+  });
+
+  it('refuses both steps with a token that is neither a session nor the public key', async () => {
+    mocks.usuario.mockResolvedValue({ data: {}, error: {} });
+    expect((await pedir()).status).toBe(401);
+    expect((await llamar(WEBP, ruta('publico'))).status).toBe(401);
+    expect(mocks.google).not.toHaveBeenCalled();
+  });
+
+  it.each([
     [
       'a profile that is not approved',
       () => mocks.perfil.mockResolvedValue({ data: { ong_id: ONG, aprobado: false }, error: null }),
-      403,
     ],
     [
       'a role that only reads',
-      () => mocks.roles.mockResolvedValue({ data: [{ rol: 'auditor', ong_id: ONG }], error: null }),
-      403,
+      () => mocks.roles.mockResolvedValue({ data: [{ rol: 'donante', ong_id: ONG }], error: null }),
     ],
     [
       'a role held in another organization',
       () =>
         mocks.roles.mockResolvedValue({ data: [{ rol: 'tesorero', ong_id: OTRA }], error: null }),
-      403,
     ],
-  ])('refuses both steps with %s', async (_caso, preparar, status) => {
+  ])('only stores in the public folder with %s', async (_caso, preparar) => {
     preparar();
-    expect((await pedir()).status).toBe(status);
-    expect((await llamar(WEBP, ruta(ONG))).status).toBe(status);
+    expect((await (await pedir()).json()).objectPath).toMatch(/^uploads\/publico\//);
+    expect((await llamar(WEBP, ruta(ONG))).status).toBe(403);
     expect(mocks.google).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a session', 'sesion', ONG, 15],
+    ['the public key', 'clave-publica', 'publico', 5],
+  ])(
+    'stops reading a body of undeclared size at the limit, with %s',
+    async (_caso, token, carpeta, mb) => {
+      let leidos = 0;
+      const cuerpo = new ReadableStream({
+        pull(c) {
+          if (leidos++ === 40) c.close();
+          else c.enqueue(new Uint8Array(1024 * 1024));
+        },
+      });
+      expect((await llamar(cuerpo, ruta(carpeta), token)).status).toBe(413);
+      expect(leidos).toBeLessThanOrEqual(mb + 3);
+    },
+  );
 
   it('reads the role from the profile where the base has no usuario_roles', async () => {
     mocks.roles.mockResolvedValue({ data: null, error: { code: 'PGRST205' } });

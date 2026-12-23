@@ -45,6 +45,18 @@ export interface Sesion {
 const faltaLaTabla = (error: { code?: string } | null) =>
   error?.code === 'PGRST205' || error?.code === '42P01';
 
+export function leerToken(req: Request): string {
+  const token = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+  if (!token) throw new Rechazo(401, 'Inicia sesión para continuar.');
+  return token;
+}
+
+/** If the token is the public key of the project, which the app sends without a session. */
+export function esClavePublica(token: string): boolean {
+  const publicables = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
+  return [Deno.env.get('SUPABASE_ANON_KEY'), ...Object.values(publicables)].includes(token);
+}
+
 /** The session of the caller and their profile, approved or not. */
 export async function leerSesion(req: Request): Promise<Sesion> {
   const url = Deno.env.get('SUPABASE_URL');
@@ -52,8 +64,7 @@ export async function leerSesion(req: Request): Promise<Sesion> {
   if (!url || !serviceKey) throw new Error('Missing Supabase credentials');
   const supabase = createClient(url, serviceKey);
 
-  const token = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
-  if (!token) throw new Rechazo(401, 'Inicia sesión para continuar.');
+  const token = leerToken(req);
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data.user) throw new Rechazo(401, 'Inicia sesión para continuar.');
 

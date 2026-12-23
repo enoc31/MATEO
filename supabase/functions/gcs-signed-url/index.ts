@@ -1,16 +1,24 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { atender, exigirRol, Rechazo, responder, type Sesion } from '../_shared/sesion.ts';
+import {
+  atender,
+  esClavePublica,
+  exigirRol,
+  leerToken,
+  Rechazo,
+  responder,
+} from '../_shared/sesion.ts';
 import { generateGoogleAccessToken } from './google.ts';
 
 /**
- * Uploads a file of the organization to the bucket, in two requests:
+ * Uploads a file to the bucket, in two requests:
  *
  * 1. `{ fileName, contentType }` answers the path of the new file and where to
- *    send it: this same function, with the session of the caller.
+ *    send it: this same function, with the key the caller came with.
  * 2. `?objeto=<path>` with the file as the body stores it.
  *
- * The credential of the bucket stays here. Both requests ask for the session
- * and the role, the path belongs to the organization of the caller, and a file
+ * With an upload role, the file goes to the folder of the organization. The
+ * public forms (/registro and the report of an aporte) go to uploads/publico/:
+ * they are used without a session, or with one that has no upload role. A file
  * that exists is never replaced.
  */
 
@@ -28,7 +36,7 @@ const ROLES = [
   'auxiliar_campo',
 ];
 
-const MAX_BYTES = 15 * 1024 * 1024;
+const MB = 1024 * 1024;
 
 const EXTENSIONES: Record<string, string> = {
   'image/webp': 'webp',
@@ -47,8 +55,47 @@ function tipoReal(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
-const carpeta = ({ perfil }: Sesion) => `uploads/${perfil.ong_id ?? 'plataforma'}/`;
-const NOMBRE_DE_OBJETO = /^\d+_[0-9a-f-]{36}_[a-zA-Z0-9_-]{1,80}\.(webp|jpg|png|pdf)$/;
+interface Destino {
+  carpeta: string;
+  maxMb: number;
+}
+
+async function elegirDestino(req: Request): Promise<Destino> {
+  const publico = { carpeta: 'uploads/publico/', maxMb: 5 };
+  if (esClavePublica(leerToken(req))) return publico;
+  try {
+    const { perfil } = await exigirRol(req, ROLES);
+    return { carpeta: `uploads/${perfil.ong_id ?? 'plataforma'}/`, maxMb: 15 };
+  } catch (error: unknown) {
+    // A valid session without an upload role: someone filling in a public form.
+    if (error instanceof Rechazo && error.status === 403) return publico;
+    throw error;
+  }
+}
+
+/** The body, read only up to the limit. */
+async function leerHasta(req: Request, maxMb: number): Promise<Uint8Array> {
+  const partes: Uint8Array[] = [];
+  let total = 0;
+  const lector = req.body?.getReader();
+  for (let parte = await lector?.read(); parte?.value; parte = await lector?.read()) {
+    total += parte.value.length;
+    if (total > maxMb * MB) {
+      await lector?.cancel();
+      throw new Rechazo(413, `El archivo supera los ${maxMb} MB.`);
+    }
+    partes.push(parte.value);
+  }
+  const bytes = new Uint8Array(total);
+  let desde = 0;
+  for (const parte of partes) {
+    bytes.set(parte, desde);
+    desde += parte.length;
+  }
+  return bytes;
+}
+
+const NOMBRE_DE_OBJETO = /^[0-9a-f-]{36}\.(webp|jpg|png|pdf)$/;
 
 function configuracion() {
   const cuenta = Deno.env.get('GCS_SERVICE_ACCOUNT_JSON');
@@ -57,41 +104,39 @@ function configuracion() {
   return { cuenta, bucket };
 }
 
-async function preparar(req: Request, sesion: Sesion): Promise<Response> {
-  const { fileName, contentType } = await req.json();
-  if (typeof fileName !== 'string' || !fileName || typeof contentType !== 'string') {
-    throw new Rechazo(400, 'Faltan el nombre o el tipo del archivo.');
-  }
+async function preparar(req: Request, { carpeta }: Destino): Promise<Response> {
+  // The name of the file is not used: it may say whose it is.
+  const { contentType } = await req.json();
   const extension = EXTENSIONES[contentType];
   if (!extension) throw new Rechazo(400, 'Solo se admiten imágenes JPG, PNG o WebP y PDF.');
 
-  const nombre =
-    fileName
-      .replace(/\.[^.]*$/, '')
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 80) || 'archivo';
-  const objectPath = `${carpeta(sesion)}${Date.now()}_${crypto.randomUUID()}_${nombre}.${extension}`;
+  const objectPath = `${carpeta}${crypto.randomUUID()}.${extension}`;
   return responder(200, {
     uploadUrl: `${Deno.env.get('SUPABASE_URL')}/functions/v1/gcs-signed-url?objeto=${encodeURIComponent(objectPath)}`,
-    // The caller's own session, under the name the app sends it back with.
-    gcpAccessToken: sesion.token,
+    // The key the caller came with, under the name the app sends it back with.
+    gcpAccessToken: leerToken(req),
     objectPath,
     bucket: configuracion().bucket,
   });
 }
 
-async function guardar(req: Request, sesion: Sesion, objeto: string): Promise<Response> {
-  const prefijo = carpeta(sesion);
-  if (!objeto.startsWith(prefijo) || !NOMBRE_DE_OBJETO.test(objeto.slice(prefijo.length))) {
+async function guardar(
+  req: Request,
+  { carpeta, maxMb }: Destino,
+  objeto: string,
+): Promise<Response> {
+  if (!objeto.startsWith(carpeta) || !NOMBRE_DE_OBJETO.test(objeto.slice(carpeta.length))) {
     throw new Rechazo(403, 'Ese archivo no es de tu organización.');
   }
-  const demasiado = new Rechazo(413, 'El archivo supera los 15 MB.');
-  if (Number(req.headers.get('Content-Length')) > MAX_BYTES) throw demasiado;
-  const bytes = new Uint8Array(await req.arrayBuffer());
-  if (bytes.length > MAX_BYTES) throw demasiado;
-  // Some browsers send a PNG where the app asks for WebP: the real type is the one stored.
+  const bytes = await leerHasta(req, maxMb);
   const tipo = tipoReal(bytes);
-  if (!tipo) throw new Rechazo(400, 'Solo se admiten imágenes JPG, PNG o WebP y PDF.');
+  // The extension is the real type. Only a browser that cannot write WebP sends
+  // a PNG under that name: it is stored as the PNG it is.
+  const coincide =
+    tipo &&
+    (objeto.endsWith(`.${EXTENSIONES[tipo]}`) ||
+      (tipo === 'image/png' && objeto.endsWith('.webp')));
+  if (!coincide) throw new Rechazo(400, 'Solo se admiten imágenes JPG, PNG o WebP y PDF.');
 
   const { cuenta, bucket } = configuracion();
   const googleToken = await generateGoogleAccessToken(cuenta);
@@ -109,8 +154,8 @@ async function guardar(req: Request, sesion: Sesion, objeto: string): Promise<Re
 
 serve(
   atender('gcs-signed-url', async (req) => {
-    const sesion = await exigirRol(req, ROLES);
+    const destino = await elegirDestino(req);
     const objeto = new URL(req.url).searchParams.get('objeto');
-    return objeto === null ? preparar(req, sesion) : guardar(req, sesion, objeto);
+    return objeto === null ? preparar(req, destino) : guardar(req, destino, objeto);
   }),
 );
