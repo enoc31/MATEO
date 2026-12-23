@@ -42,4 +42,18 @@ describe('The simulated session', () => {
 
     expect(await screen.findByText('pastor')).toBeInTheDocument();
   });
+
+  it('deletes the files of Personas that earlier versions left in the browser', async () => {
+    sessionStorage.setItem('cache_members_ong-1', '[]');
+    sessionStorage.setItem('cache_members_ong-1_u-1_pastor', '[]');
+    sessionStorage.setItem('cnbv_active_jornada', 'j-1');
+    render(
+      <AuthProvider>
+        <RolesDeLaSesion />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('sin sesión')).toBeInTheDocument();
+    expect(Object.keys(sessionStorage)).toEqual(['cnbv_active_jornada']);
+  });
 });

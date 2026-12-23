@@ -251,16 +251,16 @@ describe('ChurchMembersManager', () => {
     expect(await screen.findByText(/Todavía no tienes Alcance/)).toBeInTheDocument();
   });
 
-  it('never shows one Usuario the directory kept for another in the same browser', async () => {
+  it('keeps no file in the browser, nor on screen when the roles change', async () => {
     signIn(['secretario']);
-    const { unmount } = render(<ChurchMembersManager />);
+    const { rerender } = render(<ChurchMembersManager />);
     await screen.findByText(/Ricardo Flores/);
-    unmount();
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain('Ricardo');
 
     signIn(['pastor']);
     vi.mocked(directorioApi.fichas).mockReturnValue(new Promise(() => undefined));
-    render(<ChurchMembersManager />);
-    expect(screen.queryByText(/Ricardo Flores/)).not.toBeInTheDocument();
+    rerender(<ChurchMembersManager />);
+    await waitFor(() => expect(screen.queryByText(/Ricardo Flores/)).not.toBeInTheDocument());
   });
 
   it.each([

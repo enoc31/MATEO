@@ -65,6 +65,20 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/**
+ * Earlier versions kept whole files of Personas in this tab. The directory no
+ * longer does, so what they left is deleted when the app opens.
+ */
+function borrarFichasGuardadas() {
+  try {
+    Object.keys(sessionStorage)
+      .filter((clave) => clave.startsWith('cache_members_'))
+      .forEach((clave) => sessionStorage.removeItem(clave));
+  } catch (error) {
+    console.warn('No se pudieron borrar las fichas guardadas en el navegador:', error);
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -242,6 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
+    borrarFichasGuardadas();
     initializeAuth();
 
     // Intento de sincronización silenciosa (Lazy Sync) de tasa BCV

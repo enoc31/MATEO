@@ -55,8 +55,8 @@ export const ChurchMembersManager: React.FC = () => {
 
   // A Pastor sees only the Personas with a Cargo in their Alcance (#103).
   const soloAlcance = !leeTodasLasPersonas(profile);
-  // Kept per Usuario and roles: another one in this browser may not see the same.
-  const cacheKey = `cache_members_${activeOng?.id || 'default'}_${profile?.id}_${profile?.roles.join(',')}`;
+  // Whoever reads, and where: another Usuario, or other roles, may not see the same.
+  const lectura = `${activeOng?.id}/${profile?.id}/${profile?.roles.join(',')}`;
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
   // The Cargos of each Persona (#99), read again whenever the directory is.
@@ -226,11 +226,7 @@ export const ChurchMembersManager: React.FC = () => {
         `Miembro ${updated.nombre} ${updated.apellido} actualizado correctamente`,
         'success',
       );
-      setMembers((prev) => {
-        const newList = prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
-        sessionStorage.setItem(cacheKey, JSON.stringify(newList));
-        return newList;
-      });
+      setMembers((prev) => prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)));
       setIsEditModalOpen(false);
       setEditingMember(null);
       if (selectedMember?.id === updated.id) {
@@ -263,34 +259,14 @@ export const ChurchMembersManager: React.FC = () => {
         setIsProfileModalOpen(false);
         setSelectedMember(null);
       }
-      const updatedList = members.filter((m) => m.id !== member.id);
-      sessionStorage.setItem(cacheKey, JSON.stringify(updatedList));
     } catch (err: any) {
       addNotification(err.message || 'Error al eliminar el miembro', 'warning');
     }
   };
 
   const loadMembers = async (isBackgroundRefresh = false) => {
-    let hasCache = false;
-    // 1. Mostrar cache instantáneamente (0ms) si existe
     if (!isBackgroundRefresh) {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setMembers(parsed);
-            setLoading(false);
-            hasCache = true;
-          }
-        } catch (err) {
-          console.warn('Error parsing cached members:', err);
-          sessionStorage.removeItem(cacheKey);
-        }
-      }
-    }
-
-    if (!hasCache && !isBackgroundRefresh) {
+      setMembers([]);
       setLoading(true);
     }
 
@@ -298,11 +274,6 @@ export const ChurchMembersManager: React.FC = () => {
       const iglesia = iglesiaDe(activeOng);
       const data = iglesia && profile ? await directorioApi.fichas(iglesia, profile) : [];
       setMembers(data);
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify(data));
-      } catch (storageErr) {
-        console.warn('No se pudo guardar caché de miembros en sessionStorage:', storageErr);
-      }
       return data;
     } catch (err) {
       console.error('Error al cargar miembros:', err);
@@ -314,7 +285,7 @@ export const ChurchMembersManager: React.FC = () => {
 
   useEffect(() => {
     loadMembers();
-  }, [cacheKey]);
+  }, [lectura]);
 
   const toggleArea = (
     area: 'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN',
