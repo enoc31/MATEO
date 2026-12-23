@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  filas: {} as Record<string, unknown[]>,
+}));
+vi.mock('./api', () => ({ api: {}, isSimulationMode: false }));
+vi.mock('../supabaseClient', () => ({
+  supabase: {
+    rpc: mocks.rpc,
+    from: (tabla: string) => {
+      const respuesta = Promise.resolve({ data: mocks.filas[tabla], error: null });
+      const consulta = {
+        select: () => consulta,
+        order: () => consulta,
+        eq: () => respuesta,
+        in: () => respuesta,
+      };
+      return consulta;
+    },
+  },
+}));
+
+import { financeApi } from './financeApi';
+
+describe('the Persona of the pending reports', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.filas = {
+      reportes_aportes: [
+        { id: 'r1', estado: 'pendiente', miembro_id: null, cedula_aportante: 'V-12345678' },
+        { id: 'r2', estado: 'pendiente', miembro_id: null, cedula_aportante: 'V-99999999' },
+      ],
+      beneficiarios: [{ id: 'p1', nombre: 'Ana', apellido: 'Rojas', cedula: '12345678' }],
+    };
+  });
+
+  it('comes from the base, only for the reports it relates', async () => {
+    mocks.rpc.mockResolvedValue({ data: [{ reporte_id: 'r1', miembro_id: 'p1' }], error: null });
+    const [r1, r2] = await financeApi.getReportesAportes('ong-1');
+    expect(mocks.rpc).toHaveBeenCalledWith('personas_de_aportes', { p_ong_id: 'ong-1' });
+    expect(r1).toMatchObject({ miembro_id: 'p1', miembro_nombre: 'Ana Rojas' });
+    expect(r2.miembro_id).toBeNull();
+  });
+
+  it('is left out while the base does not have the function, and other errors are not hidden', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'no' } });
+    expect(await financeApi.getReportesAportes('ong-1')).toHaveLength(2);
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '57014' } });
+    await expect(financeApi.getReportesAportes('ong-1')).rejects.toMatchObject({ code: '57014' });
+  });
+});

@@ -16,7 +16,6 @@ import { compressImage } from '../utils/imageCompression';
 import {
   CATEGORIAS_APORTE,
   generateConfirmationCode,
-  maskPersonName,
   slugifyCategoriaAporte,
   type CategoriaAporte,
   type IncomeCategoryOption,
@@ -103,12 +102,6 @@ export interface PublicOngInfo {
   tipo_organizacion?: 'ong' | 'ekklesia';
 }
 
-export interface MemberLookupResult {
-  encontrado: boolean;
-  miembro_id?: string;
-  nombre_enmascarado?: string;
-}
-
 export interface DuplicateReferenceInfo {
   hasDuplicate: boolean;
   reason?: string;
@@ -117,9 +110,6 @@ export interface DuplicateReferenceInfo {
 export interface SubmitReporteAporteInput {
   ong_id: string;
   cuenta_receptora_id: string | null;
-  miembro_id: string | null;
-  miembro_nombre?: string | null;
-  miembro_cedula?: string | null;
   es_anonimo: boolean;
   nombre_aportante: string | null;
   telefono_aportante: string | null;
@@ -337,6 +327,43 @@ export function findDuplicateReferences(
   return result;
 }
 
+/** Modo Demostración: the Persona of a cédula, with the rule of personas_de_aportes(). */
+async function personaSimuladaDe(cedula: string | null): Promise<string | null> {
+  const limpia = (valor: string | null) => (valor ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  const digitos = (valor: string) => valor.replace(/[^0-9]/g, '');
+  const buscada = limpia(cedula);
+  if (buscada.length < 4 || !digitos(buscada)) return null;
+
+  const fichas = (await api.getBeneficiaries()).map((p: Beneficiary) => ({
+    id: p.id,
+    cedula: limpia(p.cedula),
+  }));
+  const conLetra = fichas.find((f) => /[A-Z]/.test(f.cedula) && f.cedula === buscada);
+  if (conLetra) return conLetra.id;
+  const sinLetra = fichas.filter((f) => f.cedula === digitos(buscada));
+  return sinLetra.length === 1 ? sinLetra[0].id : null;
+}
+
+/** The pending reports with the Persona of their cédula, when the Usuario may read her. */
+async function conPersonas(reportes: ReporteAporte[], ongId?: string): Promise<ReporteAporte[]> {
+  if (!reportes.some((r) => r.estado === 'pendiente' && !r.miembro_id && r.cedula_aportante)) {
+    return reportes;
+  }
+  const { data, error } = await supabase.rpc('personas_de_aportes', { p_ong_id: ongId ?? null });
+  if (error?.code === 'PGRST202') {
+    console.warn('La base aún no relaciona los aportes con Personas:', error.message);
+    return reportes;
+  }
+  if (error) throw error;
+  const personas = new Map(
+    ((data ?? []) as { reporte_id: string; miembro_id: string }[]).map((p) => [
+      p.reporte_id,
+      p.miembro_id,
+    ]),
+  );
+  return reportes.map((r) => ({ ...r, miembro_id: r.miembro_id ?? personas.get(r.id) ?? null }));
+}
+
 export const financeApi = {
   getPublicTasaBcv: async (ongId: string, fecha: string): Promise<number | null> => {
     if (!isSimulationMode && ongId) {
@@ -490,37 +517,6 @@ export const financeApi = {
     localStorage.setItem(CUENTAS_STORAGE_KEY, JSON.stringify(all));
   },
 
-  buscarMiembroParaAporte: async (ongId: string, cedula: string): Promise<MemberLookupResult> => {
-    const cleanCedula = cedula.replace(/[^0-9A-Za-z]/g, '');
-    if (cleanCedula.length < 4) {
-      return { encontrado: false };
-    }
-
-    if (!isSimulationMode) {
-      const { data, error } = await supabase.rpc('buscar_miembro_para_aporte', {
-        p_ong_id: ongId,
-        p_cedula: cleanCedula,
-      });
-      if (error) throw error;
-      return (data as MemberLookupResult) || { encontrado: false };
-    }
-
-    const members = await api.getBeneficiaries();
-    const found = members.find(
-      (m: Beneficiary) =>
-        m.cedula.replace(/[^0-9A-Za-z]/g, '').toLowerCase() === cleanCedula.toLowerCase(),
-    );
-    if (!found) {
-      return { encontrado: false };
-    }
-
-    return {
-      encontrado: true,
-      miembro_id: found.id,
-      nombre_enmascarado: maskPersonName(found.nombre, found.apellido),
-    };
-  },
-
   uploadComprobanteAporte: async (file: File): Promise<string> => {
     const fileToDataUrl = async (input: File): Promise<string> => {
       let targetFile = input;
@@ -560,7 +556,6 @@ export const financeApi = {
       const { data, error } = await supabase.rpc('registrar_reporte_aporte', {
         p_ong_id: input.ong_id,
         p_cuenta_receptora_id: input.cuenta_receptora_id,
-        p_miembro_id: input.miembro_id,
         p_es_anonimo: input.es_anonimo,
         p_nombre_aportante: input.nombre_aportante,
         p_telefono_aportante: input.telefono_aportante,
@@ -588,6 +583,7 @@ export const financeApi = {
     const all = getStoredReportes();
     const created: ReporteAporte = {
       ...input,
+      miembro_id: input.es_anonimo ? null : await personaSimuladaDe(input.cedula_aportante),
       id: `rep-${Date.now()}`,
       codigo_confirmacion: codigo,
       estado: 'pendiente',
@@ -620,7 +616,7 @@ export const financeApi = {
       }
       const { data, error } = await query;
       if (error) throw error;
-      const reports = (data || []) as ReporteAporte[];
+      const reports = await conPersonas((data || []) as ReporteAporte[], ongId);
       const memberIds = Array.from(
         new Set(reports.map((r) => r.miembro_id).filter((id): id is string => Boolean(id))),
       );
