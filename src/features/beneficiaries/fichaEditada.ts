@@ -8,7 +8,7 @@ export function valoresDelFormulario(p: Beneficiary) {
     nombre: p.nombre || '',
     apellido: p.apellido || '',
     cedula: p.cedula || '',
-    sexo: p.sexo === 'Femenino' ? 'Femenino' : 'Masculino',
+    sexo: p.sexo === 'Femenino' || p.sexo === 'Masculino' ? p.sexo : '',
     fecha_nacimiento: p.fecha_nacimiento || '',
     direccion: formatFullAddress(
       lugar.estado,

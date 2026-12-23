@@ -118,7 +118,7 @@ export const ChurchMembersManager: React.FC = () => {
   const [editNombre, setEditNombre] = useState('');
   const [editApellido, setEditApellido] = useState('');
   const [editCedula, setEditCedula] = useState('');
-  const [editSexo, setEditSexo] = useState<'Masculino' | 'Femenino'>('Masculino');
+  const [editSexo, setEditSexo] = useState('');
   const [editFechaNacimiento, setEditFechaNacimiento] = useState('');
   const [editEstado, setEditEstado] = useState('Distrito Capital');
   const [editMunicipio, setEditMunicipio] = useState('Libertador');
@@ -142,7 +142,7 @@ export const ChurchMembersManager: React.FC = () => {
     setEditNombre(valores.nombre);
     setEditApellido(valores.apellido);
     setEditCedula(valores.cedula);
-    setEditSexo(valores.sexo === 'Femenino' ? 'Femenino' : 'Masculino');
+    setEditSexo(valores.sexo);
     setEditFechaNacimiento(valores.fecha_nacimiento);
     setEditEstado(lugar.estado);
     setEditMunicipio(lugar.municipio);
@@ -2013,8 +2013,11 @@ export const ChurchMembersManager: React.FC = () => {
                   <select
                     className="app-input"
                     value={editSexo}
-                    onChange={(e) => setEditSexo(e.target.value as any)}
+                    onChange={(e) => setEditSexo(e.target.value)}
                   >
+                    {!valoresDelFormulario(editingMember).sexo && (
+                      <option value="">No indicado</option>
+                    )}
                     <option value="Masculino">Masculino</option>
                     <option value="Femenino">Femenino</option>
                   </select>

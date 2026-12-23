@@ -28,6 +28,16 @@ it.each([
   });
 });
 
+it('leaves the sex of a Persona without one until somebody chooses it', () => {
+  const ficha = persona({ sexo: '' });
+  const formulario = valoresDelFormulario(ficha);
+
+  expect(cambiosDeFicha(ficha, formulario)).toEqual({});
+  expect(cambiosDeFicha(ficha, { ...formulario, sexo: 'Masculino' })).toEqual({
+    sexo: 'Masculino',
+  });
+});
+
 it('sends a datum that was emptied', () => {
   const ficha = persona({ email: 'ana@example.test' });
   expect(cambiosDeFicha(ficha, { ...valoresDelFormulario(ficha), email: '' })).toEqual({
