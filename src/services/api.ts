@@ -1598,10 +1598,7 @@ export const api = {
     return { reconciled, failed };
   },
 
-  /**
-   * In an Iglesia the movement of a contribution does not say whose it is: more
-   * Usuarios read the bank than the contributions.
-   */
+  /** In an Iglesia the movement has the description of the contribution. */
   reconcileCashDonation: async (donationId: string, enIglesia = false): Promise<Donation> => {
     const concepto = (d: Donation) =>
       `[CAJA EFECTIVO] Recepción de Aporte - ${
