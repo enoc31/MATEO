@@ -14,6 +14,8 @@ SET statement_timeout = '30s';
 -- same (V-123 is not E-123); one without it is compared by its digits. The same
 -- letter wins over digits alone, and digits alone relate one Persona or none.
 -- financeApi.ts has the same rule for Modo Demostración.
+--
+-- MATERIALIZED: each cédula is cleaned once, whatever plan the join gets.
 CREATE FUNCTION public.personas_de_aportes(p_ong_id UUID DEFAULT NULL)
 RETURNS TABLE (reporte_id UUID, miembro_id TEXT)
 LANGUAGE sql
@@ -21,7 +23,7 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH reportes AS (
+  WITH reportes AS MATERIALIZED (
     SELECT r.id, r.ong_id, limpia.cedula, regexp_replace(limpia.cedula, '[^0-9]', '', 'g') AS digitos
     FROM public.reportes_aportes r
     CROSS JOIN LATERAL (
@@ -33,7 +35,7 @@ AS $$
       AND (p_ong_id IS NULL OR r.ong_id = p_ong_id)
       AND length(limpia.cedula) >= 4
   ),
-  fichas AS (
+  fichas AS MATERIALIZED (
     SELECT b.id, b.ong_id, b.created_at, limpia.cedula,
       regexp_replace(limpia.cedula, '[^0-9]', '', 'g') AS digitos,
       limpia.cedula ~ '[A-Z]' AS con_letra
@@ -41,6 +43,7 @@ AS $$
     CROSS JOIN LATERAL (
       SELECT upper(regexp_replace(b.cedula, '[^0-9A-Za-z]', '', 'g')) AS cedula
     ) limpia
+    WHERE p_ong_id IS NULL OR b.ong_id = p_ong_id
   ),
   posibles AS (
     SELECT r.id AS reporte_id, f.id AS miembro_id, f.con_letra, f.created_at,
