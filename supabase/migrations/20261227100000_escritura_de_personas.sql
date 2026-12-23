@@ -11,6 +11,8 @@
 --   or whose Condición has changed, only by whoever manages Cargos and
 --   Condiciones: deleting her deletes that history.
 -- - The public form (/registro) also works with a session open.
+--
+-- The role is asked in a subquery: once per statement, not once per row.
 -- =============================================================================
 
 SET lock_timeout = '5s';
@@ -71,9 +73,9 @@ FOR INSERT TO authenticated
 WITH CHECK (
   ong_id = public.get_user_ong_id()
   AND (
-    public.puede_gestionar_personas()
+    (SELECT public.puede_gestionar_personas())
     OR (
-      public.has_role('lider_ministerio')
+      (SELECT public.has_role('lider_ministerio'))
       AND public.es_iglesia(ong_id)
       AND condicion = 'visitante'
     )
@@ -82,16 +84,16 @@ WITH CHECK (
 
 CREATE POLICY beneficiarios_update ON public.beneficiarios
 FOR UPDATE TO authenticated
-USING (ong_id = public.get_user_ong_id() AND public.puede_gestionar_personas())
-WITH CHECK (ong_id = public.get_user_ong_id() AND public.puede_gestionar_personas());
+USING (ong_id = public.get_user_ong_id() AND (SELECT public.puede_gestionar_personas()))
+WITH CHECK (ong_id = public.get_user_ong_id() AND (SELECT public.puede_gestionar_personas()));
 
 CREATE POLICY beneficiarios_delete ON public.beneficiarios
 FOR DELETE TO authenticated
 USING (
   ong_id = public.get_user_ong_id()
-  AND public.puede_gestionar_personas()
+  AND (SELECT public.puede_gestionar_personas())
   AND (
-    public.has_any_role(ARRAY['administrador', 'admin_iglesia', 'secretario'])
+    (SELECT public.has_any_role(ARRAY['administrador', 'admin_iglesia', 'secretario']))
     OR NOT public.persona_con_historial(id)
   )
 );
