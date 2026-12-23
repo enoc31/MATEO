@@ -2,7 +2,7 @@
 -- her health data (story 56 of #83), and what a Tesorero still edits.
 BEGIN;
 
-SELECT plan(38);
+SELECT plan(39);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000056', 'Iglesia Fichas', 'ekklesia'),
@@ -165,6 +165,11 @@ SELECT is(
   (SELECT string_agg(id, ',') FROM public.beneficiarios WHERE ong_id = 'a1000000-0000-0000-0000-000000000056'),
   'jefa',
   'A Tesorero deletes Personas of their Iglesia, but not one with a Cargo'
+);
+
+SELECT ok(
+  NOT has_table_privilege('anon', 'public.fichas_limitadas', 'SELECT'),
+  'Without a session nobody reads them'
 );
 
 SELECT * FROM finish();
