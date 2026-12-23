@@ -6,7 +6,8 @@ vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
 vi.mock('../supabaseClient', () => ({ supabase }));
 
 import { cargosApi } from './cargos';
-import { directorioApi, leeFichas } from './directorio';
+import type { Beneficiary } from './api';
+import { directorioApi, leeDatosSensibles, leeFichas } from './directorio';
 import { organizacionApi } from './organizacion';
 import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
@@ -38,10 +39,52 @@ describe('The directory by Rol de sistema (simulation)', () => {
     [['pastor'], 4, 0],
     [['lider_ministerio'], 0, 4],
     [['donante'], 0, 0],
-  ])('%j reads %i whole files and %i basic cards', async (roles, fichas, tarjetas) => {
+  ])('%j reads %i files and %i basic cards', async (roles, fichas, tarjetas) => {
     expect(await directorioApi.fichas(IGLESIA, como(...roles))).toHaveLength(fichas);
     expect(await directorioApi.tarjetas(IGLESIA, como(...roles))).toHaveLength(tarjetas);
     expect(leeFichas({ roles })).toBe(fichas > 0);
+  });
+
+  // As fichas_limitadas_test.sql says for the database. Carmen is of Jóvenes.
+  it.each([
+    [['tesorero'], []],
+    [['auditor_iglesia'], []],
+    [['tesorero', 'pastor'], DE_JOVENES],
+    [['tesorero', 'secretario'], 'todas'],
+    [['pastor'], 'todas'],
+  ])('%j reads the address and the health data of %j', async (roles, quienes) => {
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify(
+        personasDemoIglesia().map((p) => ({ ...p, direccion: 'Calle 1', enfermedad: 'Asma' })),
+      ),
+    );
+    const fichas = await directorioApi.fichas(IGLESIA, como(...roles));
+    const conDatos = fichas.filter((p) => p.direccion || p.enfermedad);
+
+    expect(nombres(conDatos)).toEqual(quienes === 'todas' ? nombres(fichas) : quienes);
+    expect(conDatos).toEqual(fichas.filter(leeDatosSensibles));
+    expect(fichas.every((p) => p.cedula)).toBe(true);
+  });
+
+  it('lets a Tesorero edit a file and keeps the data that they do not read', async () => {
+    const [pedro, ...otras] = personasDemoIglesia();
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify([{ ...pedro, direccion: 'Calle 1', enfermedad: 'Asma' }, ...otras]),
+    );
+    const editar = (cambios: Partial<Beneficiary>) =>
+      directorioApi.editar(IGLESIA, como('tesorero'), pedro.id, cambios);
+
+    expect((await editar({ telefono: '0414' })).direccion).toBeUndefined();
+    await expect(editar({ direccion: '' })).rejects.toThrow('no puede cambiar ese dato');
+
+    const [guardada] = await directorioApi.fichas(IGLESIA, como('secretario'));
+    expect(guardada).toMatchObject({
+      telefono: '0414',
+      direccion: 'Calle 1',
+      enfermedad: 'Asma',
+    });
   });
 
   it('gives a Líder the Personas of their Alcance, without any sensitive field', async () => {

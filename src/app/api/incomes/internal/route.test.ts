@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   roles: vi.fn(),
   reference: vi.fn(),
+  tabla: vi.fn(),
   insert: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock('@supabase/supabase-js', () => ({
       if (table === 'usuarios_perfiles')
         return { select: () => ({ eq: () => ({ single: mocks.profile }) }) };
       if (table === 'usuario_roles') return { select: () => ({ eq: mocks.roles }) };
+      mocks.tabla(table);
       if (table === 'donaciones') return { insert: mocks.insert };
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.reference }) }) }) };
     },
@@ -75,6 +77,18 @@ describe('internal income endpoint', () => {
     mocks.reference.mockResolvedValueOnce({ data: null, error: null });
     expect((await POST(request({ ...input, miembro_id: 'other-tenant' }))).status).toBe(400);
     expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ekklesia', 'fichas_limitadas'],
+    ['ong', 'beneficiarios'],
+  ])('looks for the Persona where a Tesorero of an %s reads her', async (tipo, tabla) => {
+    mocks.profile.mockResolvedValue({
+      data: { ong_id: 'tenant-a', aprobado: true, ongs: { tipo_organizacion: tipo } },
+      error: null,
+    });
+    expect((await POST(request({ ...input, miembro_id: 'p-1' }))).status).toBe(201);
+    expect(mocks.tabla.mock.calls[0]).toEqual([tabla]);
   });
 
   it('derives amounts and inserts with the authenticated tenant', async () => {

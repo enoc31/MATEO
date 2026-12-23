@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
+import { fuenteDePersonas } from './fuentes';
 import { PERSONA_READ_ROLES, hasAnyRole, hasRole, type RoleHolder } from '../utils/rolePermissions';
 import { cargarAlcance, type UsuarioDeIglesia } from './alcance';
 import { api, type Beneficiary } from './api';
@@ -9,9 +10,9 @@ import { organizacionApi, type IglesiaRef } from './organizacion';
 import { todasLasFilas } from './paginas';
 
 /**
- * The directory of an Iglesia, by Alcance (#103). The whole file of a Persona
- * has her cédula, her address and her health data, so whoever may not see them
- * reads a different thing, a basic card, and never the file with fields hidden.
+ * The directory of an Iglesia, by Alcance (#103). Tesorero and Auditor read the
+ * file of every Persona without her address nor her health data, and a Líder de
+ * ministerio only a basic card.
  * The database decides; Modo Demostración follows the same rules.
  */
 
@@ -31,9 +32,25 @@ export function leeTodasLasPersonas(usuario: RoleHolder | null | undefined): boo
   return hasAnyRole(usuario, PERSONA_READ_ROLES);
 }
 
-/** Whether the directory gives them whole files, rather than basic cards. */
+/** Whether the directory gives them files, whole or limited, rather than basic cards. */
 export function leeFichas(usuario: RoleHolder | null | undefined): boolean {
   return leeTodasLasPersonas(usuario) || hasRole(usuario, 'pastor');
+}
+
+/** Whether the reader of this file gets her address and her health data. */
+export function leeDatosSensibles(persona: Pick<Beneficiary, 'lee_datos_sensibles'>): boolean {
+  return persona.lee_datos_sensibles !== false;
+}
+
+const DATO_NO_EDITABLE = 'Tu Rol de sistema no puede cambiar ese dato de la Persona.';
+
+function limitada(persona: Beneficiary): Beneficiary {
+  return {
+    ...persona,
+    direccion: undefined,
+    enfermedad: undefined,
+    lee_datos_sensibles: false,
+  };
 }
 
 /** The Personas with an active Cargo in the Alcance of one of the reader's roles, in the demo. */
@@ -52,13 +69,47 @@ async function enAlcanceDemo(
   return (await api.getBeneficiaries(iglesia.id)).filter((p) => conCargo.has(p.id));
 }
 
+/** Whom a reader of limited files reads whole, in the demo: their Alcance as Pastor. */
+async function completasDemo(
+  iglesia: IglesiaRef,
+  lector: UsuarioDeIglesia,
+): Promise<ReadonlySet<string>> {
+  if (!hasRole(lector, 'pastor')) return new Set();
+  return new Set((await enAlcanceDemo(iglesia, lector, 'pastor')).map((p) => p.id));
+}
+
 export const directorioApi = {
-  /** The whole files this Usuario reads: all of them, or those of their Alcance as Pastor. */
+  /**
+   * The files this Usuario reads: all of them, or those of their Alcance as
+   * Pastor. leeDatosSensibles() says which ones come whole.
+   */
   async fichas(iglesia: IglesiaRef, lector: UsuarioDeIglesia): Promise<Beneficiary[]> {
-    if (!supabaseConfig.isSimulationMode || leeTodasLasPersonas(lector)) {
-      return api.getBeneficiaries(iglesia.id);
+    const fuente = fuenteDePersonas(lector, true);
+    if (!supabaseConfig.isSimulationMode) return api.getBeneficiaries(iglesia.id, fuente);
+    if (!leeTodasLasPersonas(lector)) return enAlcanceDemo(iglesia, lector, 'pastor');
+    const todas = await api.getBeneficiaries(iglesia.id);
+    if (fuente === 'beneficiarios') return todas;
+    const completas = await completasDemo(iglesia, lector);
+    return todas.map((p) => (completas.has(p.id) ? p : limitada(p)));
+  },
+
+  /** Saves what was edited in a file, and gives it back as this Usuario reads it. */
+  async editar(
+    iglesia: IglesiaRef,
+    lector: UsuarioDeIglesia,
+    personaId: string,
+    cambios: Partial<Beneficiary>,
+  ): Promise<Beneficiary> {
+    const fuente = fuenteDePersonas(lector, true);
+    if (!supabaseConfig.isSimulationMode || fuente === 'beneficiarios') {
+      return api.updateBeneficiary(personaId, cambios, iglesia.id, fuente);
     }
-    return enAlcanceDemo(iglesia, lector, 'pastor');
+    const completa = (await completasDemo(iglesia, lector)).has(personaId);
+    if (!completa && ('direccion' in cambios || 'enfermedad' in cambios)) {
+      throw new Error(DATO_NO_EDITABLE);
+    }
+    const editada = await api.updateBeneficiary(personaId, cambios, iglesia.id);
+    return completa ? editada : limitada(editada);
   },
 
   /** The basic cards of the Personas in their Alcance as Líder de ministerio, by name. */

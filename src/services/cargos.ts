@@ -22,6 +22,7 @@ import {
   type IglesiaRef,
   type Organizacion,
 } from './organizacion';
+import { fuenteDePersonas } from './fuentes';
 import { todasLasFilas } from './paginas';
 import { PERSONAS_DEMO_KEY, nuevaPersonaDemo, registrarPersonaDemo } from './personasDemo';
 
@@ -704,7 +705,7 @@ export const cargosApi = {
       alcance.esGlobal
         ? todasLasFilas<FilaPersona>((desde, hasta) =>
             supabase
-              .from('beneficiarios')
+              .from(fuenteDePersonas(lector, true))
               .select('id, nombre, apellido, condicion, foto_url')
               .eq('ong_id', iglesia.id)
               .order('id')
