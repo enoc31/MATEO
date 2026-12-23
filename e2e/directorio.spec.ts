@@ -17,14 +17,13 @@ test('un Líder encuentra en el menú las tarjetas básicas de su Alcance, tambi
     localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
   });
   await page.goto('/app/estructura');
-  await page.getByRole('button', { name: /Miembros y Comunidad/ }).click();
+  await page.getByRole('link', { name: 'Miembros y Comunidad' }).click();
   await expect(page).toHaveURL(/\/app\/miembros$/);
 
   const personas = page.getByRole('list', { name: 'Personas de tu Alcance' });
   await expect(personas.getByRole('heading')).toHaveCount(4);
   await expect(personas).toContainText('Carmen Díaz');
   await expect(page.getByText(/Cédula/i)).toHaveCount(0);
-  await page.screenshot({ path: 'test-results/directorio-escritorio.png' });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(personas).toBeVisible();
@@ -33,5 +32,4 @@ test('un Líder encuentra en el menú las tarjetas básicas de su Alcance, tambi
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     ),
   ).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: 'test-results/directorio-movil.png' });
 });
