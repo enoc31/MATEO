@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   roles: vi.fn(),
   rolDelPerfil: vi.fn(),
   google: vi.fn(),
+  clave: vi.fn(),
 }));
 
 vi.mock('https://deno.land/std@0.168.0/http/server.ts', () => ({
@@ -21,17 +22,20 @@ vi.mock('https://deno.land/std@0.168.0/http/server.ts', () => ({
   },
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
-  createClient: () => ({
-    auth: { getUser: mocks.usuario },
-    from: (table: string) => ({
-      select: () => ({
-        eq: () =>
-          table === 'usuario_roles'
-            ? mocks.roles()
-            : { maybeSingle: mocks.perfil, single: mocks.rolDelPerfil },
+  createClient: (_url: string, clave: string) => (
+    mocks.clave(clave),
+    {
+      auth: { getUser: mocks.usuario },
+      from: (table: string) => ({
+        select: () => ({
+          eq: () =>
+            table === 'usuario_roles'
+              ? mocks.roles()
+              : { maybeSingle: mocks.perfil, single: mocks.rolDelPerfil },
+        }),
       }),
-    }),
-  }),
+    }
+  ),
 }));
 // What the app sends: its own client, without a session, and its own upload code.
 vi.mock('../../../src/supabaseClient', () => ({
@@ -73,6 +77,7 @@ describe('gcs-signed-url', () => {
       SUPABASE_URL: 'https://base.test',
       SUPABASE_ANON_KEY: 'clave-publica',
       SUPABASE_PUBLISHABLE_KEYS: '{"default":"sb_publishable_1"}',
+      SUPABASE_SECRET_KEYS: '{"default":"sb_secret_1"}',
     };
     vi.stubGlobal('Deno', {
       env: { get: (k: string) => env[k] ?? 'configurado' },
@@ -101,6 +106,7 @@ describe('gcs-signed-url', () => {
     const res = await pedir();
     const datos = await res.json();
     expect(datos.objectPath).toMatch(new RegExp(`^uploads/${ONG}/[0-9a-f-]{36}\\.webp$`));
+    expect(mocks.clave).toHaveBeenCalledWith('sb_secret_1');
     expect(datos.gcpAccessToken).toBe('sesion');
     expect(JSON.stringify(datos)).not.toContain('de-google');
 

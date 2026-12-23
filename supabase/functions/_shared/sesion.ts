@@ -49,6 +49,10 @@ export interface Sesion {
 const faltaLaTabla = (error: { code?: string } | null) =>
   error?.code === 'PGRST205' || error?.code === '42P01';
 
+/** The keys of the project of one kind: Supabase gives them as JSON, by name. */
+const clavesDelProyecto = (variable: string): string[] =>
+  Object.values(JSON.parse(Deno.env.get(variable) || '{}'));
+
 export function leerToken(req: Request): string {
   const token = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
   if (!token) throw new Rechazo(401, 'Inicia sesión para continuar.');
@@ -57,14 +61,18 @@ export function leerToken(req: Request): string {
 
 /** If the token is the public key of the project, which the app sends without a session. */
 export function esClavePublica(token: string): boolean {
-  const publicables = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
-  return [Deno.env.get('SUPABASE_ANON_KEY'), ...Object.values(publicables)].includes(token);
+  return [
+    Deno.env.get('SUPABASE_ANON_KEY'),
+    ...clavesDelProyecto('SUPABASE_PUBLISHABLE_KEYS'),
+  ].includes(token);
 }
 
 /** The session of the caller and their profile, approved or not. */
 export async function leerSesion(req: Request): Promise<Sesion> {
   const url = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  // The service_role key only where the project has no secret keys.
+  const serviceKey =
+    clavesDelProyecto('SUPABASE_SECRET_KEYS')[0] ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !serviceKey) throw new Error('Missing Supabase credentials');
   const supabase = createClient(url, serviceKey);
 

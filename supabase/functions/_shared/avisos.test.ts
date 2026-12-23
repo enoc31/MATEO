@@ -84,6 +84,7 @@ const correos = () =>
 describe('notices by email', () => {
   beforeAll(async () => {
     const env: Record<string, string> = { SENDER_EMAIL: 'avisos@mateo.test' };
+    env.SUPABASE_SECRET_KEYS = '{}';
     vi.stubGlobal('Deno', { env: { get: (k: string) => env[k] ?? 'configurado' } });
     vi.stubGlobal('fetch', mocks.resend);
     await import('../notify-approval/index.ts');
