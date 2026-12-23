@@ -2,7 +2,7 @@
 -- again while it is suspended, a Usuario only reads their own profile.
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(34);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000227', 'Iglesia A aprobación', 'ekklesia'),
@@ -163,6 +163,15 @@ SELECT isnt_empty(
     WHERE id = 'e1000000-0000-0000-0000-0000000227e2' RETURNING id$$,
   'The platform approves anyone'
 );
+
+SELECT throws_ok(
+  format('UPDATE public.usuarios_perfiles SET aprobado = false WHERE id = %L', set_config('request.jwt.claim.sub', v.id, true)),
+  '42501', 'Nadie aprueba ni suspende su propio acceso.', v.caso
+)
+FROM (VALUES
+  ('a1000000-0000-0000-0000-0000000227a1', 'An Administrador does not suspend themself'),
+  ('e1000000-0000-0000-0000-0000000227e1', 'Nor does a super_admin')
+) AS v (id, caso);
 
 -- ---------------------------------------------------------------------------
 -- The Alcance (ADR 0005) also needs approval

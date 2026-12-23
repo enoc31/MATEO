@@ -3,6 +3,8 @@
 -- =============================================================================
 -- - An Administrador approves and suspends the Usuarios of their organization;
 --   the platform, anyone. Only the platform approves or suspends a super_admin.
+-- - Nobody changes the approval of their own profile, so an organization and
+--   the platform always keep at least whoever suspends.
 -- - Whoever signs up waits for approval in the base organization. Another
 --   organization is given by the server (invitations, «Crear usuario») or by
 --   the platform, never by the metadata of the account.
@@ -24,7 +26,16 @@ DECLARE
 BEGIN
   -- current_user is the caller's role only because this function is SECURITY
   -- INVOKER: app requests arrive as authenticated or anon.
-  IF current_user NOT IN ('authenticated', 'anon') OR public.is_super_admin() THEN
+  IF current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.aprobado IS DISTINCT FROM OLD.aprobado AND OLD.id = auth.uid() THEN
+    RAISE EXCEPTION 'Nadie aprueba ni suspende su propio acceso.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF public.is_super_admin() THEN
     RETURN NEW;
   END IF;
 
