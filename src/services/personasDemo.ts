@@ -189,7 +189,6 @@ export function usuariosDemoIglesia(): UserWithOng[] {
       id: 'user-demo-lider',
       email: 'andres.rojas@iglesia-demo.org',
       nombre_completo: 'Andrés Rojas',
-      rol: 'lider_ministerio',
       roles: ['lider_ministerio'],
       persona_id: 'demo-persona-3',
     },
