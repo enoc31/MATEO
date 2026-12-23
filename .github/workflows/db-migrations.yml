@@ -24,6 +24,7 @@ on:
           - validate
           - repair-reverted
           - repair-applied
+          - deploy
       migration_version:
         description: '14-digit migration version for repair (e.g. 20261127005058)'
         required: false
@@ -257,7 +258,7 @@ jobs:
 
   deploy-production-migrations:
     name: Deploy Migrations to Production DB
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'deploy')
     runs-on: ubuntu-latest
 
     steps:
