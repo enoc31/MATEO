@@ -58,13 +58,14 @@ describe('What the Organigrama says of the Cargos', () => {
     expect(loTienen(3)).toBe('Lo tienen 3 Personas');
   });
 
-  it('warns of a change of leadership only when someone has the Cargo', () => {
-    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 0)).toBeNull();
-    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 2)).toBe(
-      'Hoy lo tienen 2 Personas. Si «Maestro» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para los Usuarios que solo ven los Cargos de liderazgo.',
+  it('always warns that marking a Cargo gives access to data; taking it away, when someone has it', () => {
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 0)).toMatch(/acceso a datos/);
+    expect(avisoDeLiderazgo({ nombre: 'Maestro', liderazgo: false }, 2)).toMatch(
+      /^Hoy lo tienen 2 Personas\. .*acceso a datos/,
     );
+    expect(avisoDeLiderazgo({ nombre: 'Líder', liderazgo: true }, 0)).toBeNull();
     expect(avisoDeLiderazgo({ nombre: 'Líder', liderazgo: true }, 1)).toMatch(
-      /^Hoy lo tiene 1 Persona\. Si «Líder» deja de ser de liderazgo/,
+      /^Hoy lo tiene 1 Persona\. .*perderán el acceso/,
     );
   });
 });

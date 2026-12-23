@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion } from '../../services/organizacion';
-import { avisoDeLiderazgo, loTienen } from './cargosTexto';
+import { LIDERAZGO_DA_ACCESO, avisoDeLiderazgo, loTienen } from './cargosTexto';
 import { ListaDeCatalogo, type EditorDeCatalogo } from './ListaDeCatalogo';
 import { useDialogo } from './useDialogo';
 import { usePestanas } from './usePestanas';
@@ -143,6 +143,7 @@ export function CatalogosDialog({ catalogos, org, cargos, onClose }: CatalogosDi
                   uso={usoDeCargo}
                   liderazgo={{
                     aviso: (cargo) => avisoDeLiderazgo(cargo, usos.personasConCargo(cargo.id)),
+                    avisoAlCrear: LIDERAZGO_DA_ACCESO,
                   }}
                   onGuardando={setGuardando}
                 />

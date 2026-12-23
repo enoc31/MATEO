@@ -67,16 +67,17 @@ export function resumenCargos(cargos: CargosDeIglesia, unidadId: string): string
 }
 
 /**
- * What changing the mark of leadership of a Cargo (#100) does to those who have
- * it now, or null when nobody has it: then it needs no warning.
+ * What changing the mark of leadership of a Cargo (#100) does. Marking always
+ * warns, because it gives access to data (#102); taking the mark away, only
+ * when someone has the Cargo.
  */
 export function avisoDeLiderazgo(
   cargo: { nombre: string; liderazgo?: boolean },
   personas: number,
 ): string | null {
-  if (personas === 0) return null;
+  if (personas === 0) return cargo.liderazgo ? null : LIDERAZGO_DA_ACCESO;
   const quienes = `Hoy lo ${tienen(personas)}.`;
   return cargo.liderazgo
-    ? `${quienes} Si «${cargo.nombre}» deja de ser de liderazgo, ya no se verán como líderes de sus Unidades en el Organigrama, y los Usuarios que solo ven los Cargos de liderazgo dejarán de ver esos Cargos.`
-    : `${quienes} Si «${cargo.nombre}» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama, también para los Usuarios que solo ven los Cargos de liderazgo.`;
+    ? `${quienes} Si «${cargo.nombre}» deja de ser de liderazgo, ya no se verán como líderes de sus Unidades en el Organigrama, y los que sean Usuarios Pastor o Líder de ministerio perderán el acceso a los datos que ese Cargo les da.`
+    : `${quienes} Si «${cargo.nombre}» pasa a ser de liderazgo, se verán como líderes de sus Unidades en todo el Organigrama. ${LIDERAZGO_DA_ACCESO}`;
 }
