@@ -64,7 +64,7 @@ AS $$
 $$;
 
 -- -----------------------------------------------------------------------------
--- The two commands that did not ask who calls them
+-- Who runs these two commands
 -- -----------------------------------------------------------------------------
 -- Only the trigger that creates an organization runs seed_new_ong().
 REVOKE ALL ON FUNCTION public.seed_new_ong(UUID) FROM PUBLIC, anon, authenticated;
