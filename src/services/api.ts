@@ -3,7 +3,8 @@ import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
 import type { Condicion, MotivoInactividad } from './condicion';
 import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
-import { resolveUserRoles, rolesDelPerfil } from '../utils/rolePermissions';
+import { rolesDelPerfil } from '../utils/rolePermissions';
+import { rolesDeFila } from './rolUnicoTransitorio';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
@@ -215,9 +216,7 @@ export interface UserWithOng {
   id: string;
   email: string;
   nombre_completo: string;
-  /** Single role, kept while the expand–contract to several roles is in progress. */
-  rol: UserRole;
-  /** Every Rol de sistema of the Usuario (always includes `rol`). */
+  /** Every Rol de sistema of the Usuario. */
   roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
@@ -2025,25 +2024,25 @@ export const api = {
       const { data, error } = await query;
       if (error) throw error;
       const rows = (data ?? []) as Array<
-        Omit<UserWithOng, 'roles'> & { usuario_roles?: Array<{ rol: UserRole }> | null }
+        PerfilGuardado & { usuario_roles?: Array<{ rol: UserRole }> | null; rol?: UserRole }
       >;
-      return rows.map(({ usuario_roles, ...user }) => ({
+      return rows.map(({ usuario_roles, rol, ...user }) => ({
         ...user,
-        roles: resolveUserRoles(user.rol, usuario_roles),
+        roles: rolesDeFila(usuario_roles, rol),
       }));
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        Omit<UserWithOng, 'roles'> & { roles?: UserRole[] }
+        PerfilGuardado & { roles?: UserRole[]; rol?: UserRole }
       >;
       const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
       return Object.values(profiles)
         .filter((p) => !ongId || p.ong_id === ongId)
-        .map((p) => {
+        .map(({ rol, roles, ...p }) => {
           const ong = ongs.find((o) => o.id === p.ong_id);
           return {
             ...p,
-            roles: rolesDelPerfil(p),
+            roles: rolesDelPerfil({ rol, roles }),
             ongs: ong
               ? { nombre: ong.nombre }
               : { nombre: 'Convención Nacional Bautista de Venezuela' },
@@ -2052,9 +2051,10 @@ export const api = {
     }
   },
 
+  /** Edits the profile. The roles and the tenant change through rolesUsuarioApi. */
   updateUserProfile: async (
     userId: string,
-    updates: { rol?: UserRole; aprobado?: boolean; ong_id?: string },
+    updates: { aprobado?: boolean },
   ): Promise<PerfilGuardado> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
@@ -2099,14 +2099,9 @@ export const api = {
       const anterior = profiles[userId];
       if (!anterior) throw new Error('User profile not found in simulation');
 
-      // A new single role leaves the Usuario with just that role, as in the
-      // database (sync_usuario_roles_from_perfil): Gestión de Usuarios writes
-      // the roles of an Iglesia through rolesUsuarioApi instead.
-      const cambiaRol = updates.rol !== undefined && updates.rol !== anterior.rol;
       const updated = {
         ...anterior,
         ...updates,
-        roles: cambiaRol ? undefined : anterior.roles,
         updated_at: new Date().toISOString(),
       };
 
@@ -3383,7 +3378,6 @@ export const requisitionsApi = {
         id: userId,
         email: inv.email,
         nombre_completo: params.nombreCompleto.trim(),
-        rol: inv.rol,
         roles: [inv.rol],
         aprobado: true,
         ong_id: inv.ong_id,

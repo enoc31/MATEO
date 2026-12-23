@@ -171,33 +171,15 @@ export interface RoleHolder {
 }
 
 /**
- * The Roles de sistema of a Usuario: the rows of the role table plus the single
- * role while it still exists (expand–contract, ADR 0005). If the table cannot be
- * read, the single role alone keeps today's behaviour.
- */
-export function resolveUserRoles<R extends string>(
-  singleRole: R,
-  rows: ReadonlyArray<{ rol: R }> | null | undefined,
-): R[] {
-  const roles: R[] = [singleRole];
-  for (const row of rows ?? []) {
-    if (!roles.includes(row.rol)) roles.push(row.rol);
-  }
-  return roles;
-}
-
-/**
- * The roles of a profile as Modo Demostración stores it: its single role plus
- * the roles kept beside it, if any (#88).
+ * The roles of a profile as Modo Demostración stores it. A browser may still
+ * keep profiles saved with a single `rol`, before several roles existed.
  */
 export function rolesDelPerfil<R extends string>(perfil: {
-  rol: R;
   roles?: readonly R[] | null;
+  rol?: R;
 }): R[] {
-  return resolveUserRoles(
-    perfil.rol,
-    perfil.roles?.map((rol) => ({ rol })),
-  );
+  if (perfil.roles?.length) return [...perfil.roles];
+  return perfil.rol ? [perfil.rol] : [];
 }
 
 /** True when the Usuario holds this Rol de sistema, among all of their roles. */

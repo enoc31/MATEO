@@ -6,7 +6,6 @@ import type { UserRole } from '../../context/AuthContext';
 const usuario = (roles: UserRole[]) => ({
   id: 'u-1',
   nombre_completo: 'Antonio Alvarado',
-  rol: roles[0],
   roles,
 });
 

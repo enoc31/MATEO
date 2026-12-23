@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
-  profile: null as null | { id: string; ong_id: string; rol: string; roles: string[] },
+  profile: null as null | { id: string; ong_id: string; roles: string[] },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -31,7 +31,6 @@ import ModuleClient from './module-client';
 const profileWith = (roles: string[]) => ({
   id: 'u-1',
   ong_id: 'ong-1',
-  rol: roles[0],
   roles,
 });
 

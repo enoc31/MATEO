@@ -39,13 +39,14 @@ serve(async (req) => {
     }
 
     // 2. Verificar que el solicitante sea verdaderamente un Super Administrador
-    const { data: profile, error: profileError } = await supabase
-      .from('usuarios_perfiles')
+    const { data: superAdminRole, error: roleError } = await supabase
+      .from('usuario_roles')
       .select('rol')
-      .eq('id', user.id)
-      .single();
+      .eq('usuario_id', user.id)
+      .eq('rol', 'super_admin')
+      .maybeSingle();
 
-    if (profileError || !profile || profile.rol !== 'super_admin') {
+    if (roleError || !superAdminRole) {
       throw new Error('Permiso denegado: solo el Super Administrador puede eliminar usuarios.');
     }
 

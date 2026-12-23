@@ -35,7 +35,7 @@ describe('UserInviteModal Component', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     (AuthContextModule.useAuth as any).mockReturnValue({
-      profile: { id: 'admin-123', ong_id: 'ong-456', rol: 'administrador' },
+      profile: { id: 'admin-123', ong_id: 'ong-456', roles: ['administrador'] },
     });
   });
 

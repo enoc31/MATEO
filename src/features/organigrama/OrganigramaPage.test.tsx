@@ -86,7 +86,7 @@ beforeAll(() => {
 
 function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] = ['pastor']) {
   vi.mocked(AuthContextModule.useAuth).mockReturnValue({
-    profile: { id: 'u-1', rol: roles[0], roles, nombre_completo: 'Marta Ruiz' },
+    profile: { id: 'u-1', roles, nombre_completo: 'Marta Ruiz' },
     activeOng: { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel', tipo_organizacion },
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
 }

@@ -21,7 +21,6 @@ vi.mock('../../context/AuthContext', () => ({
       id: 'user-1',
       email: 'admin@test.org',
       nombre_completo: 'Admin Test',
-      rol: 'administrador',
       roles: ['administrador'],
       aprobado: true,
       ong_id: 'ong-123',

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { NativeLink } from '../../components/NativeLink';
 import { supabase } from '../../supabaseClient';
 import { isSimulationMode } from '../../services/api';
+import { loadUserRoles } from '../../services/userRoles';
 import { ShieldAlert, KeyRound, Mail, ArrowRight } from 'lucide-react';
 
 export const SaasLogin: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false }) => {
@@ -27,29 +28,16 @@ export const SaasLogin: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = f
 
       if (signInError) throw signInError;
 
-      // Auto-asegurar que si es gerardoh31@gmail.com o metadata de super_admin, se aplique rol super_admin
-      const isSuperAdminEmail =
-        email.trim().toLowerCase() === 'gerardoh31@gmail.com' ||
-        data.user.user_metadata?.rol === 'super_admin';
-
-      if (isSuperAdminEmail) {
-        await supabase.from('usuarios_perfiles').upsert({
-          id: data.user.id,
-          email: data.user.email,
-          nombre_completo: data.user.user_metadata?.nombre_completo || 'Super Administrador',
-          rol: 'super_admin',
-          aprobado: true,
-        });
+      // Only the role table opens the platform panel
+      let roles: string[];
+      try {
+        roles = await loadUserRoles(supabase, data.user.id);
+      } catch (rolesError) {
+        await supabase.auth.signOut();
+        throw rolesError;
       }
 
-      // Verify profile
-      const { data: profile } = await supabase
-        .from('usuarios_perfiles')
-        .select('rol')
-        .eq('id', data.user.id)
-        .single();
-
-      if (!profile || (profile.rol !== 'super_admin' && !isSuperAdminEmail)) {
+      if (!roles.includes('super_admin')) {
         await supabase.auth.signOut();
         throw new Error(
           'Acceso denegado. Este portal es de uso exclusivo para Super Administradores del SaaS.',
@@ -73,7 +61,7 @@ export const SaasLogin: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = f
         user: {
           id: 'user-super_admin',
           email: 'superadmin@mateo.org',
-          user_metadata: { nombre_completo: 'Super Administrador SaaS', rol: 'super_admin' },
+          user_metadata: { nombre_completo: 'Super Administrador SaaS' },
         },
       };
 
@@ -82,7 +70,7 @@ export const SaasLogin: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = f
         id: 'user-super_admin',
         email: 'superadmin@mateo.org',
         nombre_completo: 'Super Administrador SaaS (Demo)',
-        rol: 'super_admin',
+        roles: ['super_admin'],
         aprobado: true,
         ong_id: '11111111-1111-1111-1111-111111111111',
         created_at: new Date().toISOString(),
