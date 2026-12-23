@@ -222,7 +222,9 @@ export const ChurchMembersManager: React.FC = () => {
 
       const cambios = cambiosDeFicha(editingMember, updatedData);
       const iglesia = iglesiaDe(activeOng);
-      if (!iglesia || !profile || Object.keys(cambios).length === 0) {
+      const sinCambios = Object.keys(cambios).length === 0;
+      if (sinCambios) addNotification('No hay cambios que guardar', 'info');
+      if (!iglesia || !profile || sinCambios) {
         setIsEditModalOpen(false);
         setEditingMember(null);
         return;

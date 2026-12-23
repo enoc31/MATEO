@@ -297,4 +297,22 @@ describe('ChurchMembersManager', () => {
     await waitFor(() => expect(editar).toHaveBeenCalledTimes(1));
     expect(editar.mock.calls[0].slice(2)).toEqual(['mem-9', { cedula: 'V-2' }]);
   });
+
+  it('says that there was nothing to save, without choosing a sex that is not registered', async () => {
+    signIn(['secretario']);
+    vi.mocked(directorioApi.fichas).mockResolvedValue([
+      persona({ id: 'mem-9', nombre: 'Rita', sexo: '' }),
+    ]);
+    const editar = vi.spyOn(directorioApi, 'editar');
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Rita/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Rita' }));
+    fireEvent.click(screen.getByText(/Editar miembro/));
+    expect(await screen.findByDisplayValue('No indicado')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/ }));
+
+    await waitFor(() => expect(addNotification).toHaveBeenCalledWith(expect.any(String), 'info'));
+    expect(editar).not.toHaveBeenCalled();
+  });
 });
