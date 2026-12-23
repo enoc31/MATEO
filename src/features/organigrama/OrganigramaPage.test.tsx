@@ -930,6 +930,42 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
       'Líderes: Andrés Rojas, Carmen Díaz. 3 Personas.',
     );
   });
+
+  it('a Líder gives and ends Cargos in their Alcance, but those of leadership are blocked', async () => {
+    comoLiderDeJovenes();
+    const { detalle, form } = await abrirAsignar('Ministerio de Jóvenes');
+
+    for (const nombre of ['Pastor', 'Copastor', 'Líder', 'Colíder']) {
+      const chip = within(form).getByRole('radio', { name: nombre });
+      expect(chip).toBeDisabled();
+      expect(chip.closest('label')).toHaveAttribute(
+        'title',
+        'Solo Administración asigna Cargos de liderazgo',
+      );
+    }
+    expect(within(form).getByText(/De quien está fuera de tu Alcance/)).toBeInTheDocument();
+
+    // Carmen is a Colíder there: a Líder does not replace that Cargo.
+    await elegirPersona(form, 'carmen', 'Carmen Díaz');
+    fireEvent.click(within(form).getByRole('radio', { name: 'Miembro' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/Cargos de liderazgo/);
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Cambiar Persona' }));
+    await elegirPersona(form, 'salazar', 'Pedro Salazar');
+    fireEvent.click(within(form).getByRole('button', { name: 'Asignar Cargo' }));
+    await within(detalle).findByText('Pedro Salazar ahora es Miembro en Ministerio de Jóvenes.');
+
+    expect(
+      within(detalle)
+        .getAllByRole('button', { name: /^Terminar el Cargo/ })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual([
+      'Terminar el Cargo de Javier Torres (Miembro)',
+      'Terminar el Cargo de Pedro Salazar (Miembro)',
+      'Terminar el Cargo de Sofía Herrera (Miembro)',
+    ]);
+  });
 });
 
 describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
