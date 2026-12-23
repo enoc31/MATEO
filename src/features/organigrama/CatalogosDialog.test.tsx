@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { crearAlcance } from '../../services/alcance';
 import { crearCargos, type Asignacion } from '../../services/cargos';
 import { crearOrganizacion, type Unidad } from '../../services/organizacion';
 import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
@@ -67,7 +68,7 @@ const CARGOS_DE_IGLESIA = crearCargos({
     asignacion('a-6', 'p-5', 'c-anciano'),
   ],
   personas: [],
-  leeTodas: true,
+  alcance: crearAlcance(ORG, { roles: ['secretario'], lideradas: [] }),
 });
 
 function abrir(cargos: EditorDeCatalogo | null = editorFalso('Cargo', CARGOS)) {

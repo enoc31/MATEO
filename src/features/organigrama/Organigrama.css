@@ -506,6 +506,15 @@
   color: var(--org-text-muted);
 }
 
+/* Outside the Alcance (#102): the coloured top edge stays, to tell its Tipo. */
+.org-box.is-fuera {
+  border-right: 2px dotted var(--org-edge-archived);
+  border-bottom: 2px dotted var(--org-edge-archived);
+  border-left: 2px dotted var(--org-edge-archived);
+  border-top-style: dotted;
+  box-shadow: none;
+}
+
 .org-box.is-persona {
   background: var(--org-persona-bg);
   box-shadow:
@@ -1097,6 +1106,15 @@
   background: var(--org-surface-selected);
   color: var(--primary);
   font-weight: 600;
+}
+
+/* A Cargo de liderazgo, for whoever may not give it (#102). */
+.org-chip.is-bloqueado {
+  gap: 0.35rem;
+  border-style: dashed;
+  background: var(--org-surface-soft);
+  color: var(--org-text-muted);
+  cursor: not-allowed;
 }
 
 .org-chip:has(input:focus-visible) {

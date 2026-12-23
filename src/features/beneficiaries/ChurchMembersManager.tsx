@@ -1576,9 +1576,9 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
-      {cargosDelDirectorio?.estado === 'listo' && cargosDelDirectorio.soloLiderazgo && (
+      {cargosDelDirectorio?.estado === 'listo' && cargosDelDirectorio.soloAlcance && (
         <p className="cargos-persona-nota cargos-persona-alcance">
-          Por ahora ves solo los Cargos de liderazgo de cada Persona.
+          De cada Persona ves sus Cargos en tu Alcance y los que tiene de liderazgo.
         </p>
       )}
       {cargosDelDirectorio?.estado === 'error' && (

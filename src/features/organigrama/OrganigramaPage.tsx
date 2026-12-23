@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useAuth } from '../../context/AuthContext';
+import { daCargos, type Alcance, type UsuarioDeIglesia } from '../../services/alcance';
 import {
   cargosApi,
+  conOrganigrama,
   crearCargos,
-  puedeAsignarCargos,
   sinCargosEnUnidad,
   type ActorCargos,
   type Cargo,
@@ -63,9 +64,13 @@ async function leerConvencion(iglesiaId: string): Promise<LecturaConvencion> {
 type LecturaCargos = Pick<Extract<Carga, { estado: 'listo' }>, 'cargos' | 'avisoCargos'>;
 
 /** Without its Cargos the Organigrama still shows its Unidades, and says so. */
-async function leerCargos(iglesia: IglesiaRef, roles: readonly string[]): Promise<LecturaCargos> {
+async function leerCargos(
+  iglesia: IglesiaRef,
+  org: Organizacion,
+  lector: UsuarioDeIglesia,
+): Promise<LecturaCargos> {
   try {
-    return { cargos: await cargosApi.cargar(iglesia, { roles }), avisoCargos: null };
+    return { cargos: await cargosApi.cargar(iglesia, org, lector), avisoCargos: null };
   } catch (err) {
     console.warn('No se pudieron cargar los Cargos:', err);
     return {
@@ -123,7 +128,7 @@ function crearEditorCargos(
     registrarVisitante: async (nueva) =>
       onCambio(await cargosApi.registrarVisitante(iglesia, org, cargos, nueva, actor)),
     terminar: async (asignacionId) =>
-      onCambio(await cargosApi.terminar(iglesia, cargos, asignacionId, actor)),
+      onCambio(await cargosApi.terminar(iglesia, org, cargos, asignacionId, actor)),
     buscarPersonas,
   };
 }
@@ -188,16 +193,22 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
   );
   // The roles as a value, so a new profile object with the same roles reads nothing again.
   const rolesClave = (profile?.roles ?? []).join(',');
-  const roles = useMemo(() => (rolesClave ? rolesClave.split(',') : []), [rolesClave]);
+  const usuarioId = profile?.id ?? '';
+  const lector = useMemo<UsuarioDeIglesia>(
+    () => ({ id: usuarioId, roles: rolesClave ? rolesClave.split(',') : [] }),
+    [usuarioId, rolesClave],
+  );
 
   const cargar = useCallback(async () => {
     if (!iglesia) return;
     setCarga({ estado: 'cargando' });
     try {
+      // The Alcance is worked out on the Organigrama, so the Cargos wait for it.
+      const leyendoOrg = organizacionApi.cargar(iglesia);
       const [org, lectura, lecturaCargos] = await Promise.all([
-        organizacionApi.cargar(iglesia),
+        leyendoOrg,
         leerConvencion(iglesia.id),
-        leerCargos(iglesia, roles),
+        leyendoOrg.then((organigrama) => leerCargos(iglesia, organigrama, lector)),
       ]);
       setCarga({ estado: 'listo', org, ...lectura, ...lecturaCargos });
     } catch (err) {
@@ -206,14 +217,14 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
         mensaje: err instanceof Error ? err.message : 'No se pudo cargar el Organigrama.',
       });
     }
-  }, [iglesia, roles]);
+  }, [iglesia, lector]);
 
   const cargarHistorial = useCallback(
-    (unidadId: string) =>
+    (unidadId: string, alcance: Alcance) =>
       iglesia
-        ? cargosApi.historial(iglesia, unidadId, { roles })
+        ? cargosApi.historial(iglesia, unidadId, alcance)
         : Promise.reject(new Error('El Organigrama está disponible para las Iglesias.')),
-    [iglesia, roles],
+    [iglesia],
   );
 
   // Stable, so the search of the form does not start again on every render.
@@ -255,14 +266,24 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
     );
   }
 
-  const actor = profile && { nombre: profile.nombre_completo, roles: profile.roles };
+  const actor = profile && {
+    id: profile.id,
+    nombre: profile.nombre_completo,
+    roles: profile.roles,
+  };
   const editor =
     actor && puedeEditarEstructura(actor)
       ? crearEditor(
           iglesia,
           carga.org,
           actor,
-          (org) => setCarga((antes) => (antes.estado === 'listo' ? { ...antes, org } : antes)),
+          // The Alcance follows the Organigrama: a new sub-Unidad is in it at once.
+          (org) =>
+            setCarga((antes) =>
+              antes.estado === 'listo'
+                ? { ...antes, org, cargos: antes.cargos && conOrganigrama(antes.cargos, org) }
+                : antes,
+            ),
           // Its Cargos ended with it: they leave the screen, as after ending one.
           (unidadId) =>
             setCarga((antes) =>
@@ -275,7 +296,7 @@ export const OrganigramaPage: React.FC<OrganigramaPageProps> = ({ search = '' })
 
   const { cargos } = carga;
   const editorCargos =
-    actor && cargos && puedeAsignarCargos(actor)
+    actor && cargos && daCargos(actor)
       ? crearEditorCargos(iglesia, carga.org, cargos, actor, buscarPersonas, (nuevos) =>
           setCarga((antes) => (antes.estado === 'listo' ? { ...antes, cargos: nuevos } : antes)),
         )

@@ -64,6 +64,7 @@ interface UnidadDetalleProps {
  * The detail of a Unidad (#93): its Tipo, its path from the root and its
  * sub-Unidades as links. The Administrador and the Secretario also add
  * sub-Unidades, rename it and change its Tipo, as steps inside the dialog.
+ * Cargos are given and ended by whoever may, within their Alcance (#102).
  */
 export function UnidadDetalle({
   org,
@@ -134,6 +135,10 @@ export function UnidadDetalle({
     onOpen(superiorId, archivada);
   };
   const editorCargos = cargos?.editor ?? null;
+  const alcance = cargos?.datos.alcance;
+  const asignaAqui = Boolean(editorCargos && alcance?.puedeAsignarEn(unidad.id));
+  // Archived, it takes no Cargos from anyone: whoever reads it is told so.
+  const notaDeCargos = Boolean(editorCargos && alcance?.alcance.has(unidad.id));
   const comunesDeCargo = cargos &&
     editorCargos && { datos: cargos.datos, editor: editorCargos, unidad, ...salida };
 
@@ -203,14 +208,12 @@ export function UnidadDetalle({
               </p>
             )}
 
-            {(editor || editorCargos) && unidad.archivada && (
-              <p className="org-modal-nota">
-                {notaDeArchivada(Boolean(editor), Boolean(editorCargos))}
-              </p>
+            {(editor || notaDeCargos) && unidad.archivada && (
+              <p className="org-modal-nota">{notaDeArchivada(Boolean(editor), notaDeCargos)}</p>
             )}
-            {(editor || editorCargos) && (
+            {(editor || asignaAqui) && (
               <div className="org-modal-acciones">
-                {editorCargos && !unidad.archivada && (
+                {asignaAqui && (
                   <button type="button" className="btn btn-primary" onClick={() => irA('cargo')}>
                     Asignar Cargo
                   </button>
@@ -218,7 +221,7 @@ export function UnidadDetalle({
                 {editor && !unidad.archivada && (
                   <button
                     type="button"
-                    className={editorCargos ? 'btn btn-outline' : 'btn btn-primary'}
+                    className={asignaAqui ? 'btn btn-outline' : 'btn btn-primary'}
                     onClick={() => irA('agregar')}
                   >
                     Agregar sub-Unidad

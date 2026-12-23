@@ -91,6 +91,17 @@ function inOrganization(tipo_organizacion: 'ekklesia' | 'ong', roles: string[] =
   } as unknown as ReturnType<typeof AuthContextModule.useAuth>);
 }
 
+const SECRETARIA = { id: 'u-1', nombre: 'Marta Ruiz', roles: ['secretario'] };
+
+/** Signs in as Andrés Rojas, who leads Jóvenes in the demo (#102). */
+function comoLiderDeJovenes(roles: string[] = ['lider_ministerio']) {
+  localStorage.setItem(
+    'cnbv_profiles',
+    JSON.stringify({ 'u-1': { id: 'u-1', ong_id: 'iglesia-1', persona_id: 'demo-persona-3' } }),
+  );
+  inOrganization('ekklesia', roles);
+}
+
 const chart = () => screen.getByRole('region', { name: 'Organigrama' });
 const navigator = () => screen.getByRole('complementary', { name: 'Navegador del Organigrama' });
 /** A box of the chart by the Unidad's name («Coro, Ministerio»), not its +N / − toggle. */
@@ -188,6 +199,7 @@ describe('OrganigramaPage: the Iglesia’s Organigrama on desktop (simulation)',
   it('shows the Organigrama without the Convención when it cannot be read, and says so', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     localStorage.setItem('cnbv_ongs', '{dañado');
+    inOrganization('ekklesia', ['secretario']);
 
     await openOrganigrama();
 
@@ -609,7 +621,7 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
     const iglesia = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
     const [org, cargos, [pedro]] = await Promise.all([
       organizacionApi.cargar(iglesia),
-      cargosApi.cargar(iglesia, { roles: ['secretario'] }),
+      organizacionApi.cargar(iglesia).then((o) => cargosApi.cargar(iglesia, o, SECRETARIA)),
       cargosApi.buscarPersonas(iglesia, 'salazar'),
     ]);
     await cargosApi.asignar(
@@ -617,7 +629,7 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
       org,
       cargos,
       { persona: pedro, unidadId: 'demo-u-jovenes', cargoId: 'demo-cargo-lider' },
-      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+      SECRETARIA,
     );
 
     await openOrganigrama();
@@ -664,32 +676,6 @@ describe('OrganigramaPage: the Cargos of the Iglesia (simulation)', () => {
       'Javier TorresMiembroVisitante',
     );
     expect(await within(jovenes).findByText('Sofía Herrera · Miembro')).toBeInTheDocument();
-  });
-
-  it('until the Alcance, a Pastor sees the leaders but not the integrantes', async () => {
-    inOrganization('ekklesia', ['pastor']);
-    await openOrganigrama();
-
-    const jovenes = await findBox('Ministerio de Jóvenes');
-    expect(jovenes).toHaveAccessibleDescription('Líderes: Andrés Rojas, Carmen Díaz.');
-    expect(jovenes).toHaveTextContent('Carmen Díaz');
-    expect(jovenes).not.toHaveTextContent('Personas');
-    expect(
-      within(navigator()).getByRole('button', { name: 'Ministerio de Jóvenes, Ministerio' }),
-    ).not.toHaveTextContent('Personas');
-
-    fireEvent.click(jovenes);
-    const detalle = await screen.findByRole('dialog', { name: 'Ministerio de Jóvenes' });
-    expect(
-      within(detalle).getByText(
-        'Por ahora solo Administración, Secretaría, Tesorería y Auditoría ven los integrantes y el historial de las Unidades. Tú ves su estructura y sus líderes.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(detalle).getByRole('region', { name: 'Líderes' })).toHaveTextContent(
-      'Andrés Rojas',
-    );
-    expect(within(detalle).queryByRole('region', { name: /Integrantes/ })).toBeNull();
-    expect(within(detalle).queryByRole('region', { name: 'Historial de Cargos' })).toBeNull();
   });
 
   it('shows the Organigrama without its Cargos when they cannot be read, and says so', async () => {
@@ -944,18 +930,6 @@ describe('OrganigramaPage: assigning and ending Cargos (simulation)', () => {
       'Líderes: Andrés Rojas, Carmen Díaz. 3 Personas.',
     );
   });
-
-  it('a Pastor neither assigns nor ends Cargos', async () => {
-    inOrganization('ekklesia', ['pastor']);
-    const detalle = await abrirDetalle('Ministerio de Jóvenes');
-
-    expect(
-      within(detalle).queryByRole('button', { name: 'Asignar Cargo' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(detalle).queryByRole('button', { name: /^Terminar el Cargo/ }),
-    ).not.toBeInTheDocument();
-  });
 });
 
 describe('OrganigramaPage: archiving a Unidad (simulation)', () => {
@@ -1157,7 +1131,7 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     inOrganization('ekklesia', ['secretario']);
     // Carmen also serves in Adolescentes, a sub-Unidad of Jóvenes the chart starts with closed.
     const org = await organizacionApi.cargar(IGLESIA);
-    const cargos = await cargosApi.cargar(IGLESIA, { roles: ['secretario'] });
+    const cargos = await cargosApi.cargar(IGLESIA, org, SECRETARIA);
     await cargosApi.asignar(
       IGLESIA,
       org,
@@ -1167,7 +1141,7 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
         unidadId: 'demo-u-adolescentes',
         cargoId: 'demo-cargo-miembro',
       },
-      { nombre: 'Marta Ruiz', roles: ['secretario'] },
+      SECRETARIA,
     );
     const lista = await abrirPersonas();
     await expectNoBox('Adolescentes');
@@ -1315,18 +1289,15 @@ describe('OrganigramaPage: the Personas tab (simulation)', () => {
     expect(within(navigator()).getByRole('searchbox', { name: 'Buscar Unidad' })).toBeVisible();
   });
 
-  it('shows a Pastor the leaders only, and says so', async () => {
-    inOrganization('ekklesia', ['pastor']);
+  it('lists to a Líder the Personas with a Cargo in their Alcance', async () => {
+    comoLiderDeJovenes();
     const lista = await abrirPersonas();
 
     expect(
       within(lista)
         .getAllByRole('button')
         .map((f) => f.querySelector('.org-persona-nombre')?.textContent),
-    ).toEqual(['Andrés Rojas', 'Carmen Díaz', 'Lucía Fernández', 'Pedro Salazar']);
-    expect(
-      within(navigator()).getByText('Por ahora ves a quienes tienen un Cargo de liderazgo.'),
-    ).toBeInTheDocument();
+    ).toEqual(['Andrés Rojas', 'Carmen Díaz', 'Javier Torres', 'Sofía Herrera']);
   });
 });
 

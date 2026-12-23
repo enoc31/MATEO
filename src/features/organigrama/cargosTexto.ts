@@ -3,12 +3,23 @@ import type { CargosDeIglesia } from '../../services/cargos';
 /** The leaders a box shows by name; the rest are counted as «+N». */
 export const LIDERES_EN_CAJA = 2;
 
-/**
- * Until the Alcance exists (#102), only the Roles globales read the integrantes
- * and the history of a Unidad; Pastor and Líder de ministerio see this instead.
- */
-export const INTEGRANTES_RESERVADOS =
-  'Por ahora solo Administración, Secretaría, Tesorería y Auditoría ven los integrantes y el historial de las Unidades. Tú ves su estructura y sus líderes.';
+/** What a box or a row says instead of its Personas, outside the Alcance (#102). */
+export const FUERA_DE_TU_ALCANCE = 'Fuera de tu Alcance';
+
+/** What the detail of a Unidad outside the Alcance says instead of its integrantes. */
+export const INTEGRANTES_FUERA_DE_ALCANCE =
+  'Esta Unidad está fuera de tu Alcance: ves su estructura y sus líderes, pero no a sus integrantes.';
+
+/** What a Pastor or a Líder de ministerio who leads no Unidad is told, and what to ask for. */
+export const SIN_ALCANCE =
+  'Todavía no tienes Alcance. Tu Usuario no tiene un Cargo de liderazgo activo en ninguna Unidad. Pide a Secretaría que te asigne uno para ver tu ministerio.';
+
+/** Why the Cargos de liderazgo are blocked for a Pastor or a Líder de ministerio. */
+export const LIDERAZGO_BLOQUEADO = 'Solo Administración asigna Cargos de liderazgo';
+
+/** What a Cargo de liderazgo gives to whoever has it: the Alcance, which is access to data. */
+export const LIDERAZGO_DA_ACCESO =
+  'Un Cargo de liderazgo da acceso a datos: los Usuarios Pastor o Líder de ministerio que lo tengan ven a los integrantes y el historial de su Unidad y de todas las que cuelgan de ella, y asignan Cargos en ellas.';
 
 /** «AR» for Andrés Rojas: the first letters of the first two words. */
 export function iniciales(nombre: string): string {
@@ -52,7 +63,7 @@ function textoLideres(cargos: CargosDeIglesia, unidadId: string): string {
 export function resumenCargos(cargos: CargosDeIglesia, unidadId: string): string {
   const personas = cargos.personasConCargo(unidadId);
   const lideres = `${textoLideres(cargos, unidadId)}.`;
-  return personas === null ? lideres : `${lideres} ${textoPersonas(personas)}.`;
+  return `${lideres} ${personas === null ? FUERA_DE_TU_ALCANCE : textoPersonas(personas)}.`;
 }
 
 /**

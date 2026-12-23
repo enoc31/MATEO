@@ -99,7 +99,7 @@ export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] a
 
 /**
  * The Roles globales (GLOSSARY.md): their Alcance is always the whole Iglesia.
- * They read every Cargo of the Iglesia, not only those of leadership (#96).
+ * They read every Cargo of the Iglesia (#96).
  */
 export const GLOBAL_ROLES = [
   'admin_iglesia',
@@ -108,6 +108,9 @@ export const GLOBAL_ROLES = [
   'tesorero',
   'auditor_iglesia',
 ] as const;
+
+/** The roles whose Alcance is what their Persona leads, and every Unidad below (#102). */
+export const SCOPED_ROLES = ['pastor', 'lider_ministerio'] as const;
 
 /** Roles that register, pay and post Ekklesia expenses directly. */
 export const EKKLESIA_EXPENSE_MANAGE_ROLES = [

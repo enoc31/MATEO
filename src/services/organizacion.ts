@@ -207,16 +207,16 @@ function asegurarPermiso(actor: ActorOrganizacion): void {
 
 /**
  * The message for a refused write. The rules of the Organigrama and its Cargos
- * raise their message with HINT 'organigrama' (check_violation, or
- * no_data_found for a row that is not there); a missing permission is 42501;
- * any other refusal gets a generic message.
+ * raise their message with HINT 'organigrama' (check_violation, no_data_found
+ * for a row that is not there, or insufficient_privilege outside the Alcance);
+ * any other missing permission is 42501; the rest gets a generic message.
  */
 export function mensajeDeRechazo(
   error: { code?: string; message?: string; hint?: string | null },
   mensajes: { sinPermiso: string; generico: string },
 ): string {
-  if (error.code === '42501') return mensajes.sinPermiso;
   if (error.hint === 'organigrama' && error.message) return error.message;
+  if (error.code === '42501') return mensajes.sinPermiso;
   return mensajes.generico;
 }
 

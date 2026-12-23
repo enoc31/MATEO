@@ -9,7 +9,7 @@ vi.mock('../../supabaseConfig', () => ({
 }));
 
 const IGLESIA = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
-const PASTOR = { roles: ['pastor'] };
+const PASTOR = { id: 'u-juan', roles: ['pastor'] };
 const LIDER: CargoDePersona = { id: 'a-1', cargo: 'Líder', unidad: 'Jóvenes', unidadId: 'u-jov' };
 // The directory as the screen keeps it: the same array until it reloads.
 const DIRECTORIO: unknown[] = [];
@@ -31,18 +31,18 @@ describe('The Cargos of the directory (#99)', () => {
 
     rerender({ iglesia: IGLESIA, directorio: DIRECTORIO });
     expect(result.current).toEqual({ estado: 'cargando' });
-    // A Pastor reads the Cargos de liderazgo only, until the Alcance (#102).
+    // Without a Rol global, only the Cargos of their Alcance and who leads (#102).
     await waitFor(() =>
-      expect(result.current).toEqual({ estado: 'listo', porPersona, soloLiderazgo: true }),
+      expect(result.current).toEqual({ estado: 'listo', porPersona, soloAlcance: true }),
     );
-    expect(activos).toHaveBeenCalledWith(IGLESIA, { roles: ['pastor'] });
+    expect(activos).toHaveBeenCalledWith(IGLESIA, PASTOR);
 
     // The same Iglesia in a new object reads nothing again; a reloaded directory does.
     rerender({ iglesia: { ...IGLESIA }, directorio: DIRECTORIO });
     expect(activos).toHaveBeenCalledTimes(1);
     rerender({ iglesia: IGLESIA, directorio: [] });
     // What was read stays on screen meanwhile.
-    expect(result.current).toEqual({ estado: 'listo', porPersona, soloLiderazgo: true });
+    expect(result.current).toEqual({ estado: 'listo', porPersona, soloAlcance: true });
     await waitFor(() => expect(activos).toHaveBeenCalledTimes(2));
   });
 
