@@ -4,6 +4,7 @@ import {
   SIN_CUENTA_KEY,
   buildAccountBreakdown,
   buildCategoryBreakdown,
+  buildDailyTrend,
   buildIncomeExpenseDailyTrend,
   buildMonthlyTrend,
   dayKeyOf,
@@ -268,6 +269,28 @@ describe('buildIncomeExpenseDailyTrend', () => {
       key: '2026-11-14',
       ingresosUsd: 0,
       gastosUsd: 45,
+    });
+  });
+});
+
+describe('buildDailyTrend', () => {
+  it('agrupa movimientos por día para los últimos 30 días', () => {
+    const series = buildDailyTrend(
+      [
+        donation({ fecha: '2026-11-15', monto_usd: 80 }),
+        donation({ fecha: '2026-11-15', monto_usd: 20 }),
+        donation({ fecha: '2026-09-01', monto_usd: 500 }),
+      ],
+      { days: 30, referenceDate },
+    );
+
+    expect(series).toHaveLength(30);
+    expect(series[0].key).toBe('2026-10-17');
+    expect(series[29]).toMatchObject({
+      key: '2026-11-15',
+      label: '15 nov',
+      totalUsd: 100,
+      count: 2,
     });
   });
 });

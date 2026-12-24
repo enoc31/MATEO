@@ -13,17 +13,18 @@ import {
 } from 'recharts';
 import type { EkklesiaV2Overview } from '../../services/ekklesiaV2Types';
 import { formatBudgetDisplayName, formatUsd } from '../../utils/formatters';
-import { buildMonthlyTrend, sumTrendTotal } from '../../utils/financeTrends';
+import { buildDailyTrend, buildMonthlyTrend, sumTrendTotal } from '../../utils/financeTrends';
 
 export interface ExpensesTrendChartsProps {
   overview: EkklesiaV2Overview;
 }
 
-type RangeMonths = 6 | 12;
+type TrendRange = '30d' | '6m' | '12m';
 
-const RANGE_OPTIONS: ReadonlyArray<{ value: RangeMonths; label: string }> = [
-  { value: 6, label: '6 meses' },
-  { value: 12, label: '12 meses' },
+const RANGE_OPTIONS: ReadonlyArray<{ value: TrendRange; label: string; testId: string }> = [
+  { value: '30d', label: '30 Días', testId: 'expenses-trend-range-30d' },
+  { value: '6m', label: '6 meses', testId: 'expenses-trend-range-6' },
+  { value: '12m', label: '12 meses', testId: 'expenses-trend-range-12' },
 ];
 
 const PARTIDA_COLORS = [
@@ -83,23 +84,21 @@ const compactMoney = (value: number | string): string => {
 };
 
 export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overview }) => {
-  const [rangeMonths, setRangeMonths] = useState<RangeMonths>(6);
+  const [trendRange, setTrendRange] = useState<TrendRange>('6m');
 
   const activeOrders = useMemo(
     () => overview.ordenes_pago.filter((op) => op.estado !== 'anulada'),
     [overview.ordenes_pago],
   );
 
-  const monthlyData = useMemo(
-    () =>
-      buildMonthlyTrend(
-        activeOrders.map((op) => ({ fecha: op.fecha_emision, monto_usd: op.monto_usd })),
-        { months: rangeMonths },
-      ),
-    [activeOrders, rangeMonths],
-  );
+  const trendData = useMemo(() => {
+    const items = activeOrders.map((op) => ({ fecha: op.fecha_emision, monto_usd: op.monto_usd }));
+    return trendRange === '30d'
+      ? buildDailyTrend(items, { days: 30 })
+      : buildMonthlyTrend(items, { months: trendRange === '12m' ? 12 : 6 });
+  }, [activeOrders, trendRange]);
 
-  const periodTotal = sumTrendTotal(monthlyData);
+  const periodTotal = sumTrendTotal(trendData);
 
   const partidaData = useMemo(() => {
     const partidaNames = new Map<string, string>();
@@ -177,14 +176,14 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
             style={{ display: 'flex', gap: '0.35rem' }}
           >
             {RANGE_OPTIONS.map((option) => {
-              const active = option.value === rangeMonths;
+              const active = option.value === trendRange;
               return (
                 <button
                   key={option.value}
                   type="button"
-                  onClick={() => setRangeMonths(option.value)}
+                  onClick={() => setTrendRange(option.value)}
                   aria-pressed={active}
-                  data-testid={`expenses-trend-range-${option.value}`}
+                  data-testid={option.testId}
                   style={{
                     padding: '0.25rem 0.6rem',
                     borderRadius: '999px',
@@ -207,7 +206,7 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
             <div style={emptyStyle}>Aún no hay gastos registrados para graficar.</div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <AreaChart data={trendData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="expensesTrendFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#ef4444" stopOpacity={0.32} />
@@ -215,7 +214,7 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="label" {...AXIS_STYLE} />
+                <XAxis dataKey="label" {...AXIS_STYLE} minTickGap={trendRange === '30d' ? 20 : 5} />
                 <YAxis
                   {...AXIS_STYLE}
                   width={52}
@@ -224,7 +223,9 @@ export const ExpensesTrendCharts: React.FC<ExpensesTrendChartsProps> = ({ overvi
                 />
                 <Tooltip
                   formatter={(value) => [money(value as number), 'Gastos']}
-                  labelFormatter={(label) => `Mes: ${label}`}
+                  labelFormatter={(label) =>
+                    trendRange === '30d' ? `Día: ${label}` : `Mes: ${label}`
+                  }
                 />
                 <Area
                   type="monotone"
