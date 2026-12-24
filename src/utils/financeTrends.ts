@@ -25,12 +25,19 @@ export interface MonthlyTrendPoint {
 }
 
 export interface IncomeExpenseMonthlyPoint {
-  /** Clave ordenable con formato `YYYY-MM`. */
+  /** Clave ordenable con formato `YYYY-MM` o `YYYY-MM-DD`. */
   key: string;
-  /** Etiqueta legible, por ejemplo `nov 2026`. */
+  /** Etiqueta legible, por ejemplo `nov 2026` o `23 dic`. */
   label: string;
   ingresosUsd: number;
   gastosUsd: number;
+}
+
+export interface DailyTrendOptions {
+  /** Cantidad de días a devolver, terminando en la fecha de referencia. Por defecto 30. */
+  days?: number;
+  /** Fecha de referencia para cerrar la serie. Por defecto, hoy. */
+  referenceDate?: Date;
 }
 
 export interface BreakdownPoint {
@@ -85,6 +92,8 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const DEFAULT_MONTHS = 6;
 const MAX_MONTHS = 24;
+const DEFAULT_DAYS = 30;
+const MAX_DAYS = 90;
 
 /**
  * Monto en USD de un aporte. Misma precedencia que usa el resto del módulo:
@@ -117,6 +126,43 @@ export function monthLabelOf(key: string): string {
   const monthIndex = Number(match[2]) - 1;
   const name = MONTHS_ES[monthIndex];
   return name ? `${name} ${match[1]}` : key;
+}
+
+/**
+ * Extrae la clave `YYYY-MM-DD` de una fecha sin construir un `Date` sobre el texto,
+ * evitando desplazamientos de día por zona horaria.
+ */
+export function dayKeyOf(fecha: string | null | undefined): string | null {
+  if (typeof fecha !== 'string') return null;
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(fecha.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+  if (!Number.isInteger(day) || day < 1 || day > 31) return null;
+  const check = new Date(year, month - 1, day);
+  if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+    return null;
+  }
+  return `${match[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Convierte `2026-12-23` en `23 dic`. Devuelve la clave original si no es válida. */
+export function dayLabelOf(key: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return key;
+  const monthIndex = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const name = MONTHS_ES[monthIndex];
+  return name ? `${day} ${name}` : key;
+}
+
+function dayKeyFromDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function monthKeyFromIndex(year: number, monthIndex: number): string {
@@ -271,6 +317,37 @@ export function sumTrendTotal(series: readonly MonthlyTrendPoint[]): number {
   );
 }
 
+function aggregateIncomeExpense(
+  series: IncomeExpenseMonthlyPoint[],
+  buckets: Map<string, { ingresosUsd: number; gastosUsd: number }>,
+  incomes: readonly TrendDonationInput[],
+  expenses: readonly TrendDonationInput[],
+  keyOf: (fecha: string | null | undefined) => string | null,
+): IncomeExpenseMonthlyPoint[] {
+  for (const item of incomes) {
+    const key = keyOf(item.fecha);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.ingresosUsd += donationAmountUsd(item);
+  }
+
+  for (const item of expenses) {
+    const key = keyOf(item.fecha);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.gastosUsd += donationAmountUsd(item);
+  }
+
+  return series.map((point) => {
+    const bucket = buckets.get(point.key);
+    return {
+      ...point,
+      ingresosUsd: roundTo(bucket?.ingresosUsd ?? 0, 2),
+      gastosUsd: roundTo(bucket?.gastosUsd ?? 0, 2),
+    };
+  });
+}
+
 /**
  * Serie mensual combinada de ingresos y gastos en USD, del mes más antiguo al más reciente.
  * Sigue la misma semántica de `buildMonthlyTrend` (omite el mes actual si ambos están en cero).
@@ -310,28 +387,35 @@ export function buildIncomeExpenseMonthlyTrend(
     series.push({ key, label: monthLabelOf(key), ingresosUsd: 0, gastosUsd: 0 });
   }
 
-  for (const item of incomes) {
-    const key = monthKeyOf(item.fecha);
-    if (!key) continue;
-    const bucket = buckets.get(key);
-    if (!bucket) continue;
-    bucket.ingresosUsd += donationAmountUsd(item);
+  return aggregateIncomeExpense(series, buckets, incomes, expenses, monthKeyOf);
+}
+
+/**
+ * Serie diaria combinada de ingresos y gastos en USD para los últimos N días (por defecto 30),
+ * del día más antiguo al día de referencia inclusive.
+ */
+export function buildIncomeExpenseDailyTrend(
+  incomes: readonly TrendDonationInput[],
+  expenses: readonly TrendDonationInput[],
+  options: DailyTrendOptions = {},
+): IncomeExpenseMonthlyPoint[] {
+  const requested = options.days ?? DEFAULT_DAYS;
+  const days = Math.min(Math.max(Math.trunc(requested) || DEFAULT_DAYS, 1), MAX_DAYS);
+  const reference = options.referenceDate ?? new Date();
+
+  const buckets = new Map<string, { ingresosUsd: number; gastosUsd: number }>();
+  const series: IncomeExpenseMonthlyPoint[] = [];
+
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(
+      reference.getFullYear(),
+      reference.getMonth(),
+      reference.getDate() - offset,
+    );
+    const key = dayKeyFromDate(date);
+    buckets.set(key, { ingresosUsd: 0, gastosUsd: 0 });
+    series.push({ key, label: dayLabelOf(key), ingresosUsd: 0, gastosUsd: 0 });
   }
 
-  for (const item of expenses) {
-    const key = monthKeyOf(item.fecha);
-    if (!key) continue;
-    const bucket = buckets.get(key);
-    if (!bucket) continue;
-    bucket.gastosUsd += donationAmountUsd(item);
-  }
-
-  return series.map((point) => {
-    const bucket = buckets.get(point.key);
-    return {
-      ...point,
-      ingresosUsd: roundTo(bucket?.ingresosUsd ?? 0, 2),
-      gastosUsd: roundTo(bucket?.gastosUsd ?? 0, 2),
-    };
-  });
+  return aggregateIncomeExpense(series, buckets, incomes, expenses, dayKeyOf);
 }
