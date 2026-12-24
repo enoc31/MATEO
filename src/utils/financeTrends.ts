@@ -390,6 +390,59 @@ export function buildIncomeExpenseMonthlyTrend(
   return aggregateIncomeExpense(series, buckets, incomes, expenses, monthKeyOf);
 }
 
+function createDailyKeys(options: DailyTrendOptions = {}): string[] {
+  const requested = options.days ?? DEFAULT_DAYS;
+  const days = Math.min(Math.max(Math.trunc(requested) || DEFAULT_DAYS, 1), MAX_DAYS);
+  const reference = options.referenceDate ?? new Date();
+  const keys: string[] = [];
+
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(
+      reference.getFullYear(),
+      reference.getMonth(),
+      reference.getDate() - offset,
+    );
+    keys.push(dayKeyFromDate(date));
+  }
+  return keys;
+}
+
+/**
+ * Serie diaria de aportes o gastos en USD para los últimos N días (por defecto 30),
+ * del día más antiguo al día de referencia inclusive.
+ */
+export function buildDailyTrend(
+  donations: readonly TrendDonationInput[],
+  options: DailyTrendOptions = {},
+): MonthlyTrendPoint[] {
+  const keys = createDailyKeys(options);
+  const buckets = new Map<string, { totalUsd: number; count: number }>();
+  const series: MonthlyTrendPoint[] = [];
+
+  for (const key of keys) {
+    buckets.set(key, { totalUsd: 0, count: 0 });
+    series.push({ key, label: dayLabelOf(key), totalUsd: 0, count: 0 });
+  }
+
+  for (const donation of donations) {
+    const key = dayKeyOf(donation.fecha);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (!bucket) continue;
+    bucket.totalUsd += donationAmountUsd(donation);
+    bucket.count += 1;
+  }
+
+  return series.map((point) => {
+    const bucket = buckets.get(point.key);
+    return {
+      ...point,
+      totalUsd: roundTo(bucket?.totalUsd ?? 0, 2),
+      count: bucket?.count ?? 0,
+    };
+  });
+}
+
 /**
  * Serie diaria combinada de ingresos y gastos en USD para los últimos N días (por defecto 30),
  * del día más antiguo al día de referencia inclusive.
@@ -399,20 +452,11 @@ export function buildIncomeExpenseDailyTrend(
   expenses: readonly TrendDonationInput[],
   options: DailyTrendOptions = {},
 ): IncomeExpenseMonthlyPoint[] {
-  const requested = options.days ?? DEFAULT_DAYS;
-  const days = Math.min(Math.max(Math.trunc(requested) || DEFAULT_DAYS, 1), MAX_DAYS);
-  const reference = options.referenceDate ?? new Date();
-
+  const keys = createDailyKeys(options);
   const buckets = new Map<string, { ingresosUsd: number; gastosUsd: number }>();
   const series: IncomeExpenseMonthlyPoint[] = [];
 
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const date = new Date(
-      reference.getFullYear(),
-      reference.getMonth(),
-      reference.getDate() - offset,
-    );
-    const key = dayKeyFromDate(date);
+  for (const key of keys) {
     buckets.set(key, { ingresosUsd: 0, gastosUsd: 0 });
     series.push({ key, label: dayLabelOf(key), ingresosUsd: 0, gastosUsd: 0 });
   }

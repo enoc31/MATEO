@@ -93,6 +93,29 @@ describe('FinanceTrendCharts', () => {
     expect(six).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('permite cambiar la tendencia a 30 Días', () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const older = new Date(now.getFullYear(), now.getMonth() - 2, 10);
+    const olderIso = `${older.getFullYear()}-${pad(older.getMonth() + 1)}-${pad(older.getDate())}`;
+
+    render(
+      <FinanceTrendCharts
+        donations={[
+          donation({ id: 'hoy', fecha: todayIso, monto_usd: 320 }),
+          donation({ id: 'antiguo', fecha: olderIso, monto_usd: 800 }),
+        ]}
+      />,
+    );
+
+    const btn30d = screen.getByRole('button', { name: '30 Días' });
+    fireEvent.click(btn30d);
+
+    expect(btn30d).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('trend-period-total')).toHaveTextContent('$320,00');
+  });
+
   it('etiqueta la cuenta receptora con banco y últimos dígitos', () => {
     render(
       <FinanceTrendCharts
