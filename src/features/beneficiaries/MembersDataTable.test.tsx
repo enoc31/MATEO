@@ -17,10 +17,10 @@ const sampleMembers: Beneficiary[] = [
     email: 'ricardo@iglesia.org',
     telefono: '0414-1234567',
     bautizado: true,
-    cargo_eclesiastico: 'PASTOR / OBISPO O SIMILAR',
     areas_ministeriales: ['PROCLAMACIÓN'],
     direccion: 'Los Teques, Miranda',
     grado_instruccion: 'Universitario',
+    condicion: 'miembro_formal',
   },
   {
     id: 'mem-2',
@@ -35,7 +35,10 @@ const sampleMembers: Beneficiary[] = [
     email: 'maria@iglesia.org',
     telefono: '0412-7654321',
     bautizado: false,
-    cargo_eclesiastico: 'MIEMBRO GENERAL',
+    condicion: 'inactivo',
+    motivo_inactividad: 'trasladado',
+    // The old mixed state is no longer read.
+    tipo_donacion: ['Bautizado', 'Ekklesia'],
   },
 ];
 
@@ -44,10 +47,10 @@ describe('MembersDataTable', () => {
     members: sampleMembers,
     searchTerm: '',
     onSearchChange: vi.fn(),
-    cargoFilter: 'todos',
-    onCargoFilterChange: vi.fn(),
     bautizadoFilter: 'todos',
     onBautizadoFilterChange: vi.fn(),
+    condicionFilter: 'todos' as const,
+    onCondicionFilterChange: vi.fn(),
     pageSize: 10,
     onPageSizeChange: vi.fn(),
     currentPage: 1,
@@ -61,7 +64,6 @@ describe('MembersDataTable', () => {
 
     expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
-    expect(screen.getByText('PASTOR / OBISPO O SIMILAR')).toBeInTheDocument();
     expect(screen.getByText('1-2 de 2')).toBeInTheDocument();
   });
 
@@ -92,30 +94,45 @@ describe('MembersDataTable', () => {
     expect(onViewProfile).toHaveBeenCalledWith(sampleMembers[0]);
   });
 
-  it('filters rows by searchTerm, cargoFilter, and bautizadoFilter', () => {
+  it('shows the Condición of each Persona, with the motivo when Inactivo', () => {
+    render(<MembersDataTable {...defaultProps} />);
+
+    expect(screen.getByRole('columnheader', { name: 'Condición' })).toBeInTheDocument();
+    expect(screen.getByText('Miembro formal')).toBeInTheDocument();
+    expect(screen.getByText('Inactivo · Trasladado')).toBeInTheDocument();
+  });
+
+  it('takes Bautizado from its own field, not from the old mixed state', () => {
+    render(<MembersDataTable {...defaultProps} bautizadoFilter="bautizado" />);
+
+    expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
+    expect(screen.queryByText('María Gómez')).not.toBeInTheDocument();
+  });
+
+  it('filters by Condición', () => {
+    const onCondicionFilterChange = vi.fn();
+    render(
+      <MembersDataTable
+        {...defaultProps}
+        condicionFilter="inactivo"
+        onCondicionFilterChange={onCondicionFilterChange}
+      />,
+    );
+
+    expect(screen.getByText('María Gómez')).toBeInTheDocument();
+    expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Filtrar/ }));
+    fireEvent.change(screen.getByLabelText('Condición:'), { target: { value: 'visitante' } });
+    expect(onCondicionFilterChange).toHaveBeenCalledWith('visitante');
+  });
+
+  it('filters rows by searchTerm and bautizadoFilter', () => {
     const { rerender } = render(<MembersDataTable {...defaultProps} searchTerm="María Gómez" />);
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
 
-    rerender(
-      <MembersDataTable
-        {...defaultProps}
-        searchTerm=""
-        cargoFilter="PASTOR / OBISPO O SIMILAR"
-        bautizadoFilter="todos"
-      />,
-    );
-    expect(screen.getByText('Ricardo Flores')).toBeInTheDocument();
-    expect(screen.queryByText('María Gómez')).not.toBeInTheDocument();
-
-    rerender(
-      <MembersDataTable
-        {...defaultProps}
-        searchTerm=""
-        cargoFilter="todos"
-        bautizadoFilter="no_bautizado"
-      />,
-    );
+    rerender(<MembersDataTable {...defaultProps} searchTerm="" bautizadoFilter="no_bautizado" />);
     expect(screen.getByText('María Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Ricardo Flores')).not.toBeInTheDocument();
   });

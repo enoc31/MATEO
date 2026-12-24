@@ -1,0 +1,40 @@
+{
+  "name": "expenses-accounting-agent",
+  "displayName": "Expenses & Double-Entry Accounting Agent",
+  "emoji": "📒",
+  "role": "Especialista en Módulo de Gastos, Contabilidad de Partida Doble y Control Presupuestario",
+  "description": "Ingeniero full-stack y especialista contable encargado de diseñar y desarrollar el módulo de gastos de MATEO, garantizando imputación contable automática bajo metodología de partida doble (Debe = Haber) y afectación atómica del presupuesto por proyecto y partida.",
+  "systemPromptFile": "SYSTEM_PROMPT.md",
+  "capabilities": {
+    "readRepository": true,
+    "writeCode": true,
+    "writeMigrations": true,
+    "runTests": true,
+    "network": false
+  },
+  "skills": [
+    ".agents/skills/ui-ux-pro-max/SKILL.md",
+    ".agents/skills/supabase-postgres-best-practices/SKILL.md"
+  ],
+  "writeScope": [
+    "src/features/expenses/",
+    "src/app/api/expenses/",
+    "src/services/",
+    "src/components/",
+    "src/utils/",
+    "supabase/migrations/",
+    "tests/local-postgres/",
+    "docs/"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    ".github/workflows/"
+  ],
+  "conventions": {
+    "language": "es",
+    "framework": "Next.js App Router + React 19 + TypeScript (estricto, sin any) + Vanilla CSS + Supabase PostgreSQL (RLS)",
+    "accountingStandard": "Partida doble estricta (SUM(debe) = SUM(haber)), asientos inmutables con reversión por contra-asiento",
+    "budgetControl": "Afectación atómica en presupuestos (monto_comprometido, monto_ejecutado, saldo_disponible) con bloqueo de fila FOR UPDATE",
+    "postWrite": "npm run lint && npm run format && npm test"
+  }
+}

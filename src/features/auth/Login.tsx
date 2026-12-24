@@ -3,6 +3,7 @@ import type { UserRole } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../supabaseClient';
 import { isSimulationMode } from '../../services/api';
+import { SIMULATED_IGLESIA, SIMULATED_ONG } from '../../services/simulatedTenants';
 import { Link } from 'react-router-dom';
 import { NativeLink } from '../../components/NativeLink';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
@@ -142,7 +143,7 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
         user: {
           id: `user-${role}`,
           email: `${role}@cnbv.org`,
-          user_metadata: { nombre_completo: `Usuario Demo (${role.toUpperCase()})`, rol: role },
+          user_metadata: { nombre_completo: `Usuario Demo (${role.toUpperCase()})` },
         },
       };
 
@@ -161,9 +162,11 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
                   ? 'Pedro Páez (Auxiliar de Campo)'
                   : role === 'donante'
                     ? 'Donante Internacional (Alianza)'
-                    : 'Coordinador Ayuda Apure',
-        rol: role,
-        ong_id: '11111111-1111-1111-1111-111111111111',
+                    : role === 'admin_iglesia'
+                      ? 'Raquel Méndez (Admin Iglesia)'
+                      : 'Coordinador Ayuda Apure',
+        roles: [role],
+        ong_id: role === 'admin_iglesia' ? SIMULATED_IGLESIA.id : SIMULATED_ONG.id,
         aprobado: true,
         created_at: new Date().toISOString(),
       };
@@ -187,7 +190,7 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
     try {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        { id: string; email: string; nombre_completo: string; rol: UserRole }
+        { id: string; email: string; nombre_completo: string }
       >;
       const foundProfile = Object.values(profiles).find(
         (p) => p.email.toLowerCase() === email.toLowerCase(),
@@ -203,7 +206,7 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
         user: {
           id: foundProfile.id,
           email: foundProfile.email,
-          user_metadata: { nombre_completo: foundProfile.nombre_completo, rol: foundProfile.rol },
+          user_metadata: { nombre_completo: foundProfile.nombre_completo },
         },
       };
 
@@ -350,6 +353,14 @@ export const Login: React.FC<{ nativeLinks?: boolean }> = ({ nativeLinks = false
                   style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem', borderRadius: '6px' }}
                 >
                   Admin ONG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSimulatedLogin('admin_iglesia')}
+                  className="btn btn-outline"
+                  style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem', borderRadius: '6px' }}
+                >
+                  Admin Iglesia
                 </button>
                 <button
                   type="button"

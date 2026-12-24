@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Wallet,
@@ -16,7 +16,10 @@ import { api } from '../../services/api';
 import type { Project, Donation, Donante } from '../../services/api';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import { generateCashIntakeActPdf } from '../../utils/cashIntakeActPdf';
+import { financeApi } from '../../services/financeApi';
+import { iglesiaDe } from '../../services/organizacion';
 import { useAuth } from '../../context/AuthContext';
+import { hasAnyRole } from '../../utils/rolePermissions';
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
@@ -53,13 +56,14 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 50;
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      const iglesia = iglesiaDe(activeOng);
       const [projList, donList, donationList] = await Promise.all([
         api.getProjects(),
         api.getDonantes(),
-        api.getDonations(),
+        financeApi.getIngresos(iglesia && profile ? { iglesia, usuario: profile } : null),
       ]);
       setProjects(projList.filter((p) => p.activo));
       setDonantes(donList);
@@ -69,11 +73,11 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeOng, profile]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const handleReconcileCash = async (donation: Donation) => {
     const isVES = donation.moneda === 'VES';
@@ -93,7 +97,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
 
     try {
       setLoading(true);
-      await api.reconcileCashDonation(donation.id);
+      await api.reconcileCashDonation(donation.id, iglesiaDe(activeOng) !== null);
       await loadData();
       alert('Aporte en efectivo conciliado con éxito en la caja de efectivo.');
     } catch (err) {
@@ -186,7 +190,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
             Diezmos, ofrendas y aportes confirmados por proyecto y feligrés
           </p>
         </div>
-        {['administrador', 'director'].includes(profile?.rol || '') && (
+        {hasAnyRole(profile, ['administrador', 'director']) && (
           <div style={{ display: 'flex', gap: '0.75rem' }}>
             <button
               className="btn btn-outline"
@@ -658,7 +662,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                           </span>
                           {!d.transaccion_id &&
                             d.medio_pago === 'efectivo' &&
-                            ['administrador', 'director'].includes(profile?.rol || '') && (
+                            hasAnyRole(profile, ['administrador', 'director']) && (
                               <button
                                 onClick={() => handleReconcileCash(d)}
                                 className="btn btn-secondary"

@@ -1,14 +1,17 @@
 import React, { useState, useCallback } from 'react';
 import { LogOut, Menu, Lightbulb, LayoutGrid, Building, Compass, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useRoleLabels } from '../context/roleLabels';
 import { api, isSimulationMode } from '../services/api';
 import { InternalControlModal } from './InternalControlModal';
 import { ChurchImplementationGuideModalContent } from '../features/auth/ChurchImplementationGuideModal';
 import { getCaracasDateParts } from '../utils/formatters';
 import { checkAndSyncBCVRate, forceSyncBCVRate } from '../utils/bcvSync';
+import { hasRole } from '../utils/rolePermissions';
 import { useLocation, NavLink, useNavigate } from 'react-router-dom';
-import { getMenuItems, getMenuIcon } from './menuConfig';
+import { getMenuIcon, getVisibleNavigationModules, resolveActiveModule } from './menuConfig';
 import { SidebarNav } from './SidebarNav';
+import { ModuleSubNav } from './ModuleSubNav';
 import { NativeNavLink } from './NativeNavLink';
 
 interface LayoutProps {
@@ -30,6 +33,7 @@ export const LayoutContent: React.FC<
 > = ({ children, pathname, navigate, nativeLinks = false }) => {
   const NavigationLink = nativeLinks ? NativeNavLink : NavLink;
   const { profile, logout, activeOng } = useAuth();
+  const { labelFor } = useRoleLabels();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(window.innerWidth >= 1024);
   const [isCosoModalOpen, setIsCosoModalOpen] = useState(false);
@@ -147,7 +151,7 @@ export const LayoutContent: React.FC<
     return <>{children}</>;
   }
 
-  const role = profile.rol;
+  const roleNames = profile.roles.map((r) => labelFor(r)).join(' · ');
 
   const handleCloseCosoModal = () => {
     if (profile && profile.id) {
@@ -156,9 +160,8 @@ export const LayoutContent: React.FC<
     setIsCosoModalOpen(false);
   };
 
-  const visibleMenuItems = getMenuItems(activeOng?.tipo_organizacion).filter((item) =>
-    item.roles.includes(role),
-  );
+  const visibleModules = getVisibleNavigationModules(activeOng?.tipo_organizacion, profile.roles);
+  const activeModule = resolveActiveModule(visibleModules, currentPath);
 
   const handleResetSimulation = () => {
     if (
@@ -295,9 +298,9 @@ export const LayoutContent: React.FC<
           style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}
         >
           <ul className="nav-menu">
-            {visibleMenuItems.map((item) => (
-              <li key={item.id}>
-                {item.disabled ? (
+            {visibleModules.map((mod) => (
+              <li key={mod.id}>
+                {mod.isDisabled || !mod.defaultTo ? (
                   <span
                     className="nav-link"
                     aria-disabled="true"
@@ -310,13 +313,13 @@ export const LayoutContent: React.FC<
                       pointerEvents: 'none',
                     }}
                   >
-                    <span>{getMenuIcon(item.iconName)}</span>
-                    <span>{item.label}</span>
+                    <span>{getMenuIcon(mod.iconName)}</span>
+                    <span>{mod.label}</span>
                   </span>
                 ) : (
                   <NavigationLink
-                    to={`/app/${item.id}`}
-                    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                    to={mod.defaultTo}
+                    className={`nav-link ${mod.id === activeModule?.id ? 'active' : ''}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -324,8 +327,8 @@ export const LayoutContent: React.FC<
                     }}
                     onClick={() => setIsMobileMenuOpen(false)} // Close menu on mobile
                   >
-                    <span>{getMenuIcon(item.iconName)}</span>
-                    <span>{item.label}</span>
+                    <span>{getMenuIcon(mod.iconName)}</span>
+                    <span>{mod.label}</span>
                   </NavigationLink>
                 )}
               </li>
@@ -450,15 +453,15 @@ export const LayoutContent: React.FC<
                 )}
                 <span
                   className={`badge ${
-                    role === 'administrador'
+                    hasRole(profile, 'administrador')
                       ? 'badge-danger'
-                      : role === 'auditor'
+                      : hasRole(profile, 'auditor')
                         ? 'badge-success'
                         : 'badge-info'
                   }`}
                   style={{ fontSize: '0.65rem', padding: '0.1rem 0.5rem' }}
                 >
-                  {role.toUpperCase()}
+                  {roleNames.toUpperCase()}
                 </span>
               </div>
             </div>
@@ -557,10 +560,14 @@ export const LayoutContent: React.FC<
                 display: 'inline-block',
               }}
             >
-              {role.toUpperCase()}
+              {roleNames.toUpperCase()}
             </span>
           </div>
         </div>
+
+        {activeModule && (
+          <ModuleSubNav module={activeModule} currentPath={currentPath} nativeLinks={nativeLinks} />
+        )}
 
         {children}
       </main>
@@ -573,14 +580,14 @@ export const LayoutContent: React.FC<
       ></div>
       <SidebarNav
         nativeLinks={nativeLinks}
-        visibleMenuItems={visibleMenuItems}
-        currentPath={currentPath}
+        visibleModules={visibleModules}
+        activeModuleId={activeModule?.id}
         isPinned={isPinned}
         onTogglePin={() => setIsPinned((prev) => !prev)}
         isMobileMenuOpen={isMobileMenuOpen}
         onCloseMobileMenu={() => setIsMobileMenuOpen(false)}
         userName={profile.nombre_completo}
-        userRole={role}
+        userRole={roleNames}
         orgName={activeOng?.nombre}
         orgLogoUrl={activeOng?.logo_url}
         onNavigateHome={() => navigate('/app')}

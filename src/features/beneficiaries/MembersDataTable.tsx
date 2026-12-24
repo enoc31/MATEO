@@ -12,18 +12,24 @@ import {
   Users,
 } from 'lucide-react';
 import type { Beneficiary } from '../../services/api';
+import { condicionDe, type FiltroCondicion } from '../../services/condicion';
+import { leeDatosSensibles } from '../../services/directorio';
+import { CargosDePersona } from './CargosDePersona';
+import { CondicionBadge } from './CondicionBadge';
+import { CondicionOptions } from './CondicionFields';
+import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import './MembersDataTable.css';
 
-export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar' | 'lideres';
+export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar';
 
 export interface MembersDataTableProps {
   members: Beneficiary[];
   searchTerm: string;
   onSearchChange: (value: string) => void;
-  cargoFilter: string;
-  onCargoFilterChange: (value: string) => void;
   bautizadoFilter: string;
   onBautizadoFilterChange: (value: string) => void;
+  condicionFilter: FiltroCondicion;
+  onCondicionFilterChange: (value: FiltroCondicion) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
   currentPage: number;
@@ -31,13 +37,9 @@ export interface MembersDataTableProps {
   onViewProfile: (member: Beneficiary) => void;
   onEditMember: (member: Beneficiary) => void;
   onNewMember?: () => void;
+  /** The active Cargos of each Persona (#99); none outside an Iglesia. */
+  cargos?: CargosDelDirectorio | null;
 }
-
-const LEADER_CARGOS = new Set([
-  'PASTOR / OBISPO O SIMILAR',
-  'DIÁCONO / ANCIANO O SIMILAR',
-  'MINISTRO / COORDINADOR / LÍDER O SIMILAR',
-]);
 
 function formatShortDate(dateValue?: string): string {
   if (!dateValue) return 'Sin registro';
@@ -54,10 +56,10 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   members,
   searchTerm,
   onSearchChange,
-  cargoFilter,
-  onCargoFilterChange,
   bautizadoFilter,
   onBautizadoFilterChange,
+  condicionFilter,
+  onCondicionFilterChange,
   pageSize,
   onPageSizeChange,
   currentPage,
@@ -65,6 +67,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   onViewProfile,
   onEditMember,
   onNewMember,
+  cargos = null,
 }) => {
   const [activeTab, setActiveTab] = useState<MemberTableTab>('todos');
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
@@ -75,25 +78,16 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   const tabFilteredMembers = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
     return members.filter((member) => {
-      const isBautizado =
-        Boolean(member.bautizado) ||
-        (Array.isArray(member.tipo_donacion) && member.tipo_donacion.includes('Bautizado'));
+      const isBautizado = Boolean(member.bautizado);
 
       if (activeTab === 'bautizados' && !isBautizado) return false;
       if (activeTab === 'por_bautizar' && isBautizado) return false;
-      if (
-        activeTab === 'lideres' &&
-        !(member.cargo_eclesiastico && LEADER_CARGOS.has(member.cargo_eclesiastico))
-      ) {
-        return false;
-      }
-
-      if (cargoFilter !== 'todos' && member.cargo_eclesiastico !== cargoFilter) {
-        return false;
-      }
 
       if (bautizadoFilter === 'bautizado' && !isBautizado) return false;
       if (bautizadoFilter === 'no_bautizado' && isBautizado) return false;
+      if (condicionFilter !== 'todos' && condicionDe(member) !== condicionFilter) {
+        return false;
+      }
 
       if (term) {
         const fullName = `${member.nombre || ''} ${member.apellido || ''}`.toLowerCase();
@@ -107,7 +101,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       return true;
     });
-  }, [members, activeTab, searchTerm, cargoFilter, bautizadoFilter]);
+  }, [members, activeTab, searchTerm, bautizadoFilter, condicionFilter]);
 
   const totalFiltered = tabFilteredMembers.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
@@ -203,15 +197,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
           >
             Por Bautizar
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'lideres'}
-            className={`mdt-tab ${activeTab === 'lideres' ? 'mdt-tab--active' : ''}`}
-            onClick={() => handleTabSelect('lideres')}
-          >
-            Líderes y Pastores
-          </button>
         </div>
 
         <div className="mdt-summary font-numeric">
@@ -262,24 +247,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
         {showFilterDrawer && (
           <div className="mdt-filter-drawer">
-            <label htmlFor="mdt-cargo-select" className="mdt-secondary-text">
-              Cargo eclesiástico:
-            </label>
-            <select
-              id="mdt-cargo-select"
-              className="mdt-filter-select"
-              value={cargoFilter}
-              onChange={(e) => onCargoFilterChange(e.target.value)}
-            >
-              <option value="todos">Todos los cargos</option>
-              <option value="PASTOR / OBISPO O SIMILAR">Pastor / Obispo</option>
-              <option value="DIÁCONO / ANCIANO O SIMILAR">Diácono / Anciano</option>
-              <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                Ministro / Coordinador / Líder
-              </option>
-              <option value="MIEMBRO GENERAL">Miembro General</option>
-            </select>
-
             <label htmlFor="mdt-baptism-select" className="mdt-secondary-text">
               Bautismo:
             </label>
@@ -292,6 +259,19 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
               <option value="todos">Todos</option>
               <option value="bautizado">Bautizados</option>
               <option value="no_bautizado">Por Bautizar</option>
+            </select>
+
+            <label htmlFor="mdt-condicion-select" className="mdt-secondary-text">
+              Condición:
+            </label>
+            <select
+              id="mdt-condicion-select"
+              className="mdt-filter-select"
+              value={condicionFilter}
+              onChange={(e) => onCondicionFilterChange(e.target.value as FiltroCondicion)}
+            >
+              <option value="todos">Todas</option>
+              <CondicionOptions />
             </select>
           </div>
         )}
@@ -320,7 +300,8 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                   </th>
                   <th style={{ width: '36px' }} aria-label="Expandir detalle" />
                   <th>Miembro / Feligrés</th>
-                  <th>Cargo Eclesiástico</th>
+                  <th>Condición</th>
+                  {cargos && <th className="mdt-cargos">Cargos</th>}
                   <th>Estado Bautismal</th>
                   <th className="mdt-align-right">Cédula / Contacto</th>
                   <th className="mdt-align-right">Acciones</th>
@@ -330,9 +311,6 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                 {pageMembers.map((member) => {
                   const isSelected = selectedIds.has(member.id);
                   const isExpanded = expandedIds.has(member.id);
-                  const isLeader = Boolean(
-                    member.cargo_eclesiastico && LEADER_CARGOS.has(member.cargo_eclesiastico),
-                  );
                   const areasCount = member.areas_ministeriales?.length || 0;
 
                   return (
@@ -385,16 +363,23 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                           </div>
                         </td>
                         <td>
-                          <span
-                            className={`mdt-pill ${isLeader ? 'mdt-pill--role' : 'mdt-pill--general'}`}
-                          >
-                            <span className="mdt-pill-dot" />
-                            {member.cargo_eclesiastico || 'MIEMBRO GENERAL'}
-                          </span>
+                          <CondicionBadge
+                            condicion={member.condicion}
+                            motivo={member.motivo_inactividad}
+                          />
                           <div className="mdt-secondary-text">
                             Membresía: {formatShortDate(member.fecha_membresia)}
                           </div>
                         </td>
+                        {cargos && (
+                          <td className="mdt-cargos">
+                            <CargosDePersona
+                              cargos={cargos}
+                              personaId={member.id}
+                              nombre={`${member.nombre} ${member.apellido}`}
+                            />
+                          </td>
+                        )}
                         <td>
                           <span
                             className={`mdt-pill ${
@@ -470,14 +455,16 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
                       {isExpanded && (
                         <tr className="mdt-expanded-row">
-                          <td colSpan={7}>
+                          <td colSpan={cargos ? 8 : 7}>
                             <div className="mdt-expanded-grid">
-                              <div>
-                                <div className="mdt-expanded-label">Dirección</div>
-                                <div className="mdt-expanded-value">
-                                  {member.direccion || 'No especificada'}
+                              {leeDatosSensibles(member) && (
+                                <div>
+                                  <div className="mdt-expanded-label">Dirección</div>
+                                  <div className="mdt-expanded-value">
+                                    {member.direccion || 'No especificada'}
+                                  </div>
                                 </div>
-                              </div>
+                              )}
                               <div>
                                 <div className="mdt-expanded-label">Áreas Ministeriales</div>
                                 <div className="mdt-expanded-value">

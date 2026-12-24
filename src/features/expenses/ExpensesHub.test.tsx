@@ -1,83 +1,148 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { ExpensesHub } from './ExpensesHub';
-import { ExpensesTable } from './ExpensesTable';
-import { requisitionsApi, type Requisition } from '../../services/api';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('../../services/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../services/api')>();
-  return {
-    ...actual,
-    requisitionsApi: {
-      ...actual.requisitionsApi,
-      getRequisitions: vi.fn(),
-    },
-  };
-});
-
-const sampleRequisitions: Requisition[] = [
-  {
-    id: 'req-1',
-    codigo: 'REQ-2026-001',
-    proyecto_id: 'proj-1',
-    proyecto_nombre: 'Ministerio de Jóvenes',
-    solicitante_id: 'u-1',
-    solicitante_nombre: 'Ana Líder',
-    partida_id: 'part-1',
-    partida_nombre: 'Equipos de Sonido',
-    monto_solicitado: 150,
-    motivo: 'Micrófonos para culto',
-    estado: 'aprobada_ejecucion',
-    fecha_solicitud: '2026-04-10',
+vi.mock('../../supabaseConfig', () => ({
+  supabaseConfig: {
+    url: 'https://placeholder-url.supabase.co',
+    anonKey: 'placeholder-anon-key',
+    isSimulationMode: true,
   },
-  {
-    id: 'req-2',
-    codigo: 'REQ-2026-002',
-    proyecto_id: 'proj-2',
-    proyecto_nombre: 'Acción Social',
-    solicitante_id: 'u-2',
-    solicitante_nombre: 'Luis Coordinador',
-    partida_id: 'part-2',
-    partida_nombre: 'Alimentos',
-    monto_solicitado: 80,
-    motivo: 'Jornada comunitaria',
-    estado: 'pendiente_admin',
-    fecha_solicitud: '2026-04-12',
-  },
-];
+}));
 
-describe('ExpensesHub', () => {
+import { ExpensesHubContent } from './ExpensesHub';
+import { ekklesiaV2Api } from '../../services/ekklesiaV2Api';
+
+describe('ExpensesHub v2', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(requisitionsApi.getRequisitions).mockResolvedValue(sampleRequisitions);
+    window.localStorage.clear();
+    vi.restoreAllMocks();
   });
 
-  it('renders Gastos KPIs, tabs, and switches to Listado de Gastos table', async () => {
+  it('shows the treasury view to a Líder de ministerio who is also Tesorero', async () => {
     render(
-      <MemoryRouter>
-        <ExpensesHub />
-      </MemoryRouter>,
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-lid-tes', roles: ['lider_ministerio', 'tesorero'], ongId: 'ong-sim' }}
+      />,
     );
 
-    expect(await screen.findByRole('heading', { name: /^Gastos$/i })).toBeInTheDocument();
-    expect(await screen.findByText(/\$150,00/)).toBeInTheDocument();
-    expect(screen.getByTestId('pending-expenses-badge')).toHaveTextContent('1');
-
-    fireEvent.click(screen.getByRole('tab', { name: /Listado de Gastos/i }));
-    expect(await screen.findByText(/REQ-2026-001 · Micrófonos para culto/i)).toBeInTheDocument();
-    expect(screen.getByText(/REQ-2026-002 · Jornada comunitaria/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /Mis solicitudes de gasto/i }),
+    ).not.toBeInTheDocument();
   });
 
-  it('renders ExpensesTable with formatted amount and status pill', () => {
-    const onNavigate = vi.fn();
-    render(<ExpensesTable requisitions={sampleRequisitions} onNavigateRequisitions={onNavigate} />);
+  it("shows the whole hub to a Líder de ministerio who is also Pastor, with both roles' actions", async () => {
+    render(
+      <ExpensesHubContent
+        navigate={vi.fn()}
+        actor={{ userId: 'u-pas-lid', roles: ['pastor', 'lider_ministerio'], ongId: 'ong-sim' }}
+      />,
+    );
 
-    expect(screen.getByText(/REQ-2026-001 · Micrófonos para culto/i)).toBeInTheDocument();
-    expect(screen.getByText('Aprobada')).toBeInTheDocument();
-    expect(screen.getByText('Pendiente Admin')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Ver más' })[0]);
-    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Registrar solicitud/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar gasto/i })).not.toBeInTheDocument();
+  });
+
+  it('shows only own solicitudes and Registrar solicitud button for lider_ministerio', async () => {
+    const overview = await ekklesiaV2Api.getOverview('ong-sim');
+    const tipo = overview.tipos_gasto[0];
+    await ekklesiaV2Api.submitLeaderRequest(
+      {
+        tipo_gasto_id: tipo.id,
+        partida_id: tipo.partida_id,
+        tercero_id: null,
+        tercero_nombre: null,
+        ministerio_o_fondo: 'Jóvenes',
+        descripcion: 'Transporte retiro juvenil',
+        moneda_original: 'USD',
+        monto_original: 60,
+        tasa_bcv: null,
+        fecha_gasto: '2026-12-05',
+        documento: {
+          tipo_documento: 'recibo',
+          numero_documento: 'REC-01',
+          fecha_documento: '2026-12-05',
+          adjunto_url: 'https://example.com/rec01.jpg',
+        },
+      },
+      { ongId: 'ong-sim', userId: 'u-lid', roles: ['lider_ministerio'] },
+    );
+
+    const navigate = vi.fn();
+    render(
+      <ExpensesHubContent
+        navigate={navigate}
+        actor={{ userId: 'u-lid', roles: ['lider_ministerio'], ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Mis solicitudes de gasto/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Transporte retiro juvenil/i)).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Gastos y OP/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Registrar solicitud/i }));
+    expect(navigate).toHaveBeenCalledWith('/app/registrar-gasto');
+  });
+
+  it('allows tesorero to emit OP from Solicitudes por atender and sign OP', async () => {
+    const overview = await ekklesiaV2Api.getOverview('ong-sim');
+    const tipo = overview.tipos_gasto[0];
+    await ekklesiaV2Api.submitLeaderRequest(
+      {
+        tipo_gasto_id: tipo.id,
+        partida_id: tipo.partida_id,
+        tercero_id: null,
+        tercero_nombre: null,
+        ministerio_o_fondo: 'Templo',
+        descripcion: 'Mantenimiento luces',
+        moneda_original: 'USD',
+        monto_original: 150,
+        tasa_bcv: null,
+        fecha_gasto: '2026-12-05',
+        documento: {
+          tipo_documento: 'factura',
+          numero_documento: 'FAC-88',
+          fecha_documento: '2026-12-05',
+          adjunto_url: 'https://example.com/fac88.pdf',
+        },
+      },
+      { ongId: 'ong-sim', userId: 'u-lid', roles: ['lider_ministerio'] },
+    );
+
+    const navigate = vi.fn();
+    render(
+      <ExpensesHubContent
+        navigate={navigate}
+        actor={{ userId: 'u-tes', roles: ['tesorero'], ongId: 'ong-sim' }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /Gastos y Órdenes de Pago/i }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Solicitudes por atender/i }));
+    expect(await screen.findByText(/Mantenimiento luces/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Emitir OP/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/OP-2026-00001/);
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Gastos y OP/i }));
+    expect(await screen.findByText(/Sin segunda firma/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Firmar$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Sin segunda firma/i)).not.toBeInTheDocument();
+    });
   });
 });

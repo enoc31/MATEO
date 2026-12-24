@@ -112,9 +112,13 @@ const TECH_CONTEXT = {
     },
     {
       tabla: 'usuarios_perfiles',
-      descripcion: 'Usuarios del sistema y roles asignados por congregación.',
-      campos_clave:
-        'id, email, nombre_completo, rol (superadmin, director, administrador, auditor, etc.), aprobado, ong_id',
+      descripcion: 'Usuarios del sistema por congregación.',
+      campos_clave: 'id, email, nombre_completo, aprobado, ong_id',
+    },
+    {
+      tabla: 'usuario_roles',
+      descripcion: 'Roles de sistema de cada Usuario en su organización (uno o varios).',
+      campos_clave: 'usuario_id, rol (super_admin, director, administrador, auditor, etc.), ong_id',
     },
     {
       tabla: 'partidas_gasto y categorias_gasto',

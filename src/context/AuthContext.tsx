@@ -3,6 +3,9 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabaseClient';
 import { isSimulationMode } from '../services/api';
 import { checkAndSyncBCVRate } from '../utils/bcvSync';
+import { rolesDelPerfil } from '../utils/rolePermissions';
+import { loadUserRoles } from '../services/userRoles';
+import { simulatedOrganizationFor } from '../services/simulatedTenants';
 
 export type UserRole =
   | 'administrador'
@@ -23,11 +26,21 @@ export interface UserProfile {
   id: string;
   email: string;
   nombre_completo: string;
-  rol: UserRole;
+  /**
+   * Every Rol de sistema of the Usuario in their Iglesia u ONG: at least one, or
+   * none while the profile is not approved.
+   */
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
 }
+
+/** A usuarios_perfiles row as stored: its Roles de sistema are in usuario_roles. */
+type StoredProfile = Omit<UserProfile, 'roles'>;
+
+/** The simulation keeps the roles in the profile itself; old ones have a single `rol`. */
+type SimulatedProfile = StoredProfile & { roles?: UserRole[]; rol?: UserRole };
 
 interface AuthContextType {
   user: User | null;
@@ -51,6 +64,20 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/**
+ * Earlier versions kept whole files of Personas in this tab. The directory no
+ * longer does, so what they left is deleted when the app opens.
+ */
+function borrarFichasGuardadas() {
+  try {
+    Object.keys(sessionStorage)
+      .filter((clave) => clave.startsWith('cache_members_'))
+      .forEach((clave) => sessionStorage.removeItem(clave));
+  } catch (error) {
+    console.warn('No se pudieron borrar las fichas guardadas en el navegador:', error);
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -81,121 +108,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const { data, error } = await supabase
           .from('usuarios_perfiles')
-          .select('*')
+          .select('id, email, nombre_completo, aprobado, ong_id, created_at')
           .eq('id', currentUser.id)
           .single();
 
         if (error) {
-          if (error.code === 'PGRST116' || error.message?.includes('0 rows')) {
-            const meta = currentUser.user_metadata;
-            // IMPORTANTE: No usar ONG por defecto como fallback.
-            // Si el usuario no tiene ong_id en su metadata, quedará sin ONG (null)
-            // hasta que un SuperAdmin lo configure, evitando contaminación entre tenants.
-            const metaOngIdRaw = meta?.ong_id;
-            let parsedOngId: string | null = null;
-            if (metaOngIdRaw && typeof metaOngIdRaw === 'string' && metaOngIdRaw.length > 0) {
-              parsedOngId = metaOngIdRaw;
-            }
-            const newProfile = {
-              id: currentUser.id,
-              email: currentUser.email,
-              nombre_completo: meta?.nombre_completo || 'Usuario',
-              rol: meta?.rol || 'donante',
-              aprobado: meta?.aprobado !== undefined ? Boolean(meta.aprobado) : false,
-              ong_id: parsedOngId,
-            };
-
-            const { data: upsertedData, error: upsertError } = await supabase
-              .from('usuarios_perfiles')
-              .upsert(newProfile)
-              .select()
-              .single();
-
-            if (!upsertError && upsertedData) {
-              const insertedProfile = upsertedData as UserProfile;
-              setProfile(insertedProfile);
-              setAuthError(null);
-              // Fetch active ONG for the newly created profile
-              if (insertedProfile.ong_id) {
-                const { data: ongData } = await supabase
-                  .from('ongs')
-                  .select(
-                    'id, nombre, logo_url, tipo_organizacion, direccion, plan, estado, trial_ends_at',
-                  )
-                  .eq('id', insertedProfile.ong_id)
-                  .single();
-                if (ongData) {
-                  setActiveOng(ongData);
-                }
-              }
-              return;
-            } else {
-              console.error('Error auto-creating profile:', upsertError);
-              setAuthError(
-                `No se pudo crear el perfil: ${upsertError?.message || 'Error desconocido'}`,
-              );
-            }
-          } else {
-            setAuthError(`Error (Fetch): ${error.message || 'Error desconocido'}`);
-          }
           console.error('Error fetching user profile:', error);
+          setAuthError(
+            error.code === 'PGRST116'
+              ? 'Tu cuenta todavía no tiene un perfil. Pide a tu Administrador que lo revise.'
+              : `Error (Fetch): ${error.message || 'Error desconocido'}`,
+          );
           setProfile(null);
           setActiveOng(null);
         } else {
-          let profileData = data as UserProfile;
-          const metaRol = currentUser.user_metadata?.rol;
-          const isSuperAdminEmail =
-            currentUser.email?.toLowerCase() === 'gerardoh31@gmail.com' ||
-            metaRol === 'super_admin' ||
-            profileData.rol === 'super_admin';
+          const profileData = data as StoredProfile;
 
-          // Auto-corregir perfil si es SuperAdmin o Administrador
-          if (isSuperAdminEmail && (profileData.rol !== 'super_admin' || !profileData.aprobado)) {
-            profileData = { ...profileData, rol: 'super_admin', aprobado: true };
-            supabase
-              .from('usuarios_perfiles')
-              .upsert({
-                id: currentUser.id,
-                email: currentUser.email,
-                nombre_completo:
-                  currentUser.user_metadata?.nombre_completo || 'Super Administrador',
-                rol: 'super_admin',
-                aprobado: true,
-              })
-              .then();
-          } else if (
-            (metaRol === 'administrador' || metaRol === 'admin_iglesia') &&
-            (profileData.rol !== metaRol || !profileData.aprobado)
-          ) {
-            profileData = { ...profileData, rol: metaRol, aprobado: true };
-            supabase
-              .from('usuarios_perfiles')
-              .update({ rol: metaRol, aprobado: true })
-              .eq('id', currentUser.id)
-              .then();
-          } else if (
-            (profileData.rol === 'administrador' || profileData.rol === 'admin_iglesia') &&
-            !profileData.aprobado
-          ) {
-            profileData = { ...profileData, aprobado: true };
-            supabase
-              .from('usuarios_perfiles')
-              .update({ aprobado: true })
-              .eq('id', currentUser.id)
-              .then();
-          } else if (!profileData.aprobado && !isSuperAdminEmail) {
-            // PRIMER INICIO DE SESIÓN: el usuario fue creado por un administrador con
-            // aprobado=false (pendiente de activación). Al autenticarse exitosamente
-            // con sus credenciales, lo activamos automáticamente.
-            profileData = { ...profileData, aprobado: true };
-            supabase
-              .from('usuarios_perfiles')
-              .update({ aprobado: true })
-              .eq('id', currentUser.id)
-              .then();
+          // Only the role table says what the Usuario may do: never the account's
+          // metadata, and never a supposed role when the table does not answer.
+          // Without approval no role counts, and only an Administrador approves.
+          const roles = profileData.aprobado
+            ? await loadUserRoles<UserRole>(supabase, currentUser.id)
+            : [];
+          if (profileData.aprobado && roles.length === 0) {
+            setAuthError(
+              'Tu cuenta no tiene ningún rol asignado. Pide a tu Administrador que lo revise.',
+            );
+            setProfile(null);
+            setActiveOng(null);
+            return;
           }
 
-          setProfile(profileData);
+          setProfile({ ...profileData, roles });
           setAuthError(null);
 
           // Fetch active ONG
@@ -225,13 +169,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}');
       const mockProfile = profiles[currentUser.id];
       if (mockProfile) {
-        const profileData = mockProfile as UserProfile;
-        setProfile(profileData);
-        setActiveOng({
-          id: profileData.ong_id || '11111111-1111-1111-1111-111111111111',
-          nombre: 'Convención Nacional Bautista de Venezuela (Simulado)',
-          logo_url: 'https://cnbv.org/wp-content/uploads/2020/09/logo-cnbv.jpg',
-        });
+        const { rol, roles: storedRoles, ...profileData } = mockProfile as SimulatedProfile;
+        const roles = rolesDelPerfil({ rol, roles: storedRoles });
+        if (roles.length === 0) {
+          setAuthError('Este Usuario de demostración no tiene ningún rol asignado.');
+          setProfile(null);
+          setActiveOng(null);
+          return;
+        }
+        setProfile({ ...profileData, roles: profileData.aprobado === false ? [] : roles });
+        setActiveOng(simulatedOrganizationFor(profileData.ong_id));
       } else {
         setProfile(null);
         setActiveOng(null);
@@ -309,6 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
+    borrarFichasGuardadas();
     initializeAuth();
 
     // Intento de sincronización silenciosa (Lazy Sync) de tasa BCV

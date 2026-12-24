@@ -22,25 +22,54 @@ import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { MemberProfileModal } from './MemberProfileModal';
 import { MembersDataTable } from './MembersDataTable';
+import { CargosDePersona } from './CargosDePersona';
+import { useCargosDelDirectorio } from './useCargosDelDirectorio';
+import { SIN_ALCANCE } from '../../services/alcance';
+import { directorioApi, leeDatosSensibles, leeTodasLasPersonas } from '../../services/directorio';
+import { fuenteDePersonas } from '../../services/fuentes';
+import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
 import { SkeletonMembers } from '../../components/SkeletonMembers';
 import { LocationSelector } from '../../components/LocationSelector';
 import { formatFullAddress, parseFullAddress } from '../../data/venezuelaLocations';
-
-export type EclesiasticalStatus = 'Activo' | 'Bautizado' | 'En Visita' | 'Líder' | 'Inactivo';
+import {
+  CONDICION_INICIAL,
+  condicionDe,
+  puedeGestionarCondicion,
+  validarCondicion,
+  type FiltroCondicion,
+  type NuevaCondicion,
+} from '../../services/condicion';
+import { cambiosDeFicha, valoresDelFormulario } from './fichaEditada';
+import { CondicionBadge } from './CondicionBadge';
+import { CondicionFields, CondicionOptions } from './CondicionFields';
+import { puedeRevisarPendientes } from '../../services/pendientes';
+import { PendienteDeRevisar } from './PendienteDeRevisar';
 
 export const ChurchMembersManager: React.FC = () => {
-  const { activeOng } = useAuth();
+  const { activeOng, profile } = useAuth();
   const { addNotification } = useNotifications();
+  // Only the Administrador and the Secretario give a Condición other than Visitante.
+  const puedeGestionar = puedeGestionarCondicion(profile);
+
+  // «Pendiente de revisar» (#104) is theirs too.
+  const puedeRevisar = puedeRevisarPendientes(profile);
+
+  // A Pastor sees only the Personas with a Cargo in their Alcance (#103).
+  const soloAlcance = !leeTodasLasPersonas(profile);
+  // Whoever reads, and where: another Usuario, or other roles, may not see the same.
+  const lectura = `${activeOng?.id}/${profile?.id}/${profile?.roles.join(',')}`;
 
   const [members, setMembers] = useState<Beneficiary[]>([]);
+  // The Cargos of each Persona (#99), read again whenever the directory is.
+  const cargosDelDirectorio = useCargosDelDirectorio(iglesiaDe(activeOng), profile, members);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('list');
-  const [screenMode, setScreenMode] = useState<'directory' | 'form'>('directory');
+  const [screenMode, setScreenMode] = useState<'directory' | 'form' | 'pendientes'>('directory');
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [cargoFilter, setCargoFilter] = useState<string>('todos');
   const [bautizadoFilter, setBautizadoFilter] = useState<string>('todos');
+  const [condicionFilter, setCondicionFilter] = useState<FiltroCondicion>('todos');
 
   // Modal 360 profile
   const [selectedMember, setSelectedMember] = useState<Beneficiary | null>(null);
@@ -65,15 +94,14 @@ export const ChurchMembersManager: React.FC = () => {
   const [newFotoCedulaUrl, setNewFotoCedulaUrl] = useState('');
 
   const [newBautizado, setNewBautizado] = useState(false);
+  const [newCondicion, setNewCondicion] = useState<NuevaCondicion>({
+    condicion: CONDICION_INICIAL,
+    motivo: null,
+  });
+  const [condicionError, setCondicionError] = useState<string | null>(null);
   const [newGradoInstruccion, setNewGradoInstruccion] = useState('Universitario');
   const [newEnfermedad, setNewEnfermedad] = useState('');
   const [newFechaMembresia, setNewFechaMembresia] = useState('');
-  const [newCargo, setNewCargo] = useState<
-    | 'PASTOR / OBISPO O SIMILAR'
-    | 'DIÁCONO / ANCIANO O SIMILAR'
-    | 'MINISTRO / COORDINADOR / LÍDER O SIMILAR'
-    | 'MIEMBRO GENERAL'
-  >('MIEMBRO GENERAL');
   const [newAreas, setNewAreas] = useState<
     ('PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN')[]
   >([]);
@@ -90,7 +118,7 @@ export const ChurchMembersManager: React.FC = () => {
   const [editNombre, setEditNombre] = useState('');
   const [editApellido, setEditApellido] = useState('');
   const [editCedula, setEditCedula] = useState('');
-  const [editSexo, setEditSexo] = useState<'Masculino' | 'Femenino'>('Masculino');
+  const [editSexo, setEditSexo] = useState('');
   const [editFechaNacimiento, setEditFechaNacimiento] = useState('');
   const [editEstado, setEditEstado] = useState('Distrito Capital');
   const [editMunicipio, setEditMunicipio] = useState('Libertador');
@@ -105,35 +133,31 @@ export const ChurchMembersManager: React.FC = () => {
   const [editGradoInstruccion, setEditGradoInstruccion] = useState('Universitario');
   const [editEnfermedad, setEditEnfermedad] = useState('');
   const [editFechaMembresia, setEditFechaMembresia] = useState('');
-  const [editCargo, setEditCargo] = useState('MIEMBRO GENERAL');
   const [editAreas, setEditAreas] = useState<string[]>([]);
 
   const handleOpenEditModal = (member: Beneficiary) => {
     setEditingMember(member);
-    setEditNombre(member.nombre || '');
-    setEditApellido(member.apellido || '');
-    setEditCedula(member.cedula || '');
-    setEditSexo(member.sexo === 'Femenino' ? 'Femenino' : 'Masculino');
-    setEditFechaNacimiento(member.fecha_nacimiento || '');
-
-    // Desglosar dirección estructurada
-    const parsedLoc = parseFullAddress(member.direccion);
-    setEditEstado(parsedLoc.estado);
-    setEditMunicipio(parsedLoc.municipio);
-    setEditParroquia(parsedLoc.parroquia);
-    setEditDireccionDetalle(parsedLoc.direccionDetalle);
-
-    setEditTelefono(member.telefono || '');
-    setEditEmail(member.email || '');
-    setEditRedesSociales(member.redes_sociales || '');
-    setEditFotoUrl(member.foto_url || '');
-    setEditFotoCedulaUrl(member.foto_cedula_url || '');
-    setEditBautizado(Boolean(member.bautizado));
-    setEditGradoInstruccion(member.grado_instruccion || 'Universitario');
-    setEditEnfermedad(member.enfermedad || '');
-    setEditFechaMembresia(member.fecha_membresia || '');
-    setEditCargo(member.cargo_eclesiastico || 'MIEMBRO GENERAL');
-    setEditAreas(member.areas_ministeriales || []);
+    const valores = valoresDelFormulario(member);
+    const lugar = parseFullAddress(member.direccion);
+    setEditNombre(valores.nombre);
+    setEditApellido(valores.apellido);
+    setEditCedula(valores.cedula);
+    setEditSexo(valores.sexo);
+    setEditFechaNacimiento(valores.fecha_nacimiento);
+    setEditEstado(lugar.estado);
+    setEditMunicipio(lugar.municipio);
+    setEditParroquia(lugar.parroquia);
+    setEditDireccionDetalle(lugar.direccionDetalle);
+    setEditTelefono(valores.telefono);
+    setEditEmail(valores.email);
+    setEditRedesSociales(valores.redes_sociales);
+    setEditFotoUrl(valores.foto_url || '');
+    setEditFotoCedulaUrl(valores.foto_cedula_url || '');
+    setEditBautizado(valores.bautizado);
+    setEditGradoInstruccion(valores.grado_instruccion);
+    setEditEnfermedad(valores.enfermedad);
+    setEditFechaMembresia(valores.fecha_membresia);
+    setEditAreas(valores.areas_ministeriales);
     setIsEditModalOpen(true);
   };
 
@@ -193,22 +217,25 @@ export const ChurchMembersManager: React.FC = () => {
         grado_instruccion: editGradoInstruccion,
         enfermedad: editEnfermedad.trim(),
         fecha_membresia: editFechaMembresia,
-        cargo_eclesiastico: editCargo as any,
         areas_ministeriales: editAreas as any,
       };
 
-      const updated = await api.updateBeneficiary(editingMember.id, updatedData, activeOng?.id);
+      const cambios = cambiosDeFicha(editingMember, updatedData);
+      const iglesia = iglesiaDe(activeOng);
+      const sinCambios = Object.keys(cambios).length === 0;
+      if (sinCambios) addNotification('No hay cambios que guardar', 'info');
+      if (!iglesia || !profile || sinCambios) {
+        setIsEditModalOpen(false);
+        setEditingMember(null);
+        return;
+      }
+      const updated = await directorioApi.editar(iglesia, profile, editingMember.id, cambios);
 
       addNotification(
         `Miembro ${updated.nombre} ${updated.apellido} actualizado correctamente`,
         'success',
       );
-      setMembers((prev) => {
-        const newList = prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
-        const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-        sessionStorage.setItem(cacheKey, JSON.stringify(newList));
-        return newList;
-      });
+      setMembers((prev) => prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)));
       setIsEditModalOpen(false);
       setEditingMember(null);
       if (selectedMember?.id === updated.id) {
@@ -231,7 +258,7 @@ export const ChurchMembersManager: React.FC = () => {
     }
 
     try {
-      await api.deleteBeneficiary(member.id, activeOng?.id);
+      await api.deleteBeneficiary(member.id, activeOng?.id, fuenteDePersonas(profile, true));
       addNotification(
         `Miembro ${member.nombre} ${member.apellido} eliminado correctamente`,
         'info',
@@ -241,50 +268,25 @@ export const ChurchMembersManager: React.FC = () => {
         setIsProfileModalOpen(false);
         setSelectedMember(null);
       }
-      const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-      const updatedList = members.filter((m) => m.id !== member.id);
-      sessionStorage.setItem(cacheKey, JSON.stringify(updatedList));
     } catch (err: any) {
       addNotification(err.message || 'Error al eliminar el miembro', 'warning');
     }
   };
 
   const loadMembers = async (isBackgroundRefresh = false) => {
-    const cacheKey = `cache_members_${activeOng?.id || 'default'}`;
-
-    let hasCache = false;
-    // 1. Mostrar cache instantáneamente (0ms) si existe
     if (!isBackgroundRefresh) {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setMembers(parsed);
-            setLoading(false);
-            hasCache = true;
-          }
-        } catch (err) {
-          console.warn('Error parsing cached members:', err);
-          sessionStorage.removeItem(cacheKey);
-        }
-      }
-    }
-
-    if (!hasCache && !isBackgroundRefresh) {
+      setMembers([]);
       setLoading(true);
     }
 
     try {
-      const data = await api.getBeneficiaries(activeOng?.id);
+      const iglesia = iglesiaDe(activeOng);
+      const data = iglesia && profile ? await directorioApi.fichas(iglesia, profile) : [];
       setMembers(data);
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify(data));
-      } catch (storageErr) {
-        console.warn('No se pudo guardar caché de miembros en sessionStorage:', storageErr);
-      }
+      return data;
     } catch (err) {
       console.error('Error al cargar miembros:', err);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -292,7 +294,7 @@ export const ChurchMembersManager: React.FC = () => {
 
   useEffect(() => {
     loadMembers();
-  }, [activeOng?.id]);
+  }, [lectura]);
 
   const toggleArea = (
     area: 'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN',
@@ -371,10 +373,15 @@ export const ChurchMembersManager: React.FC = () => {
       return;
     }
 
+    const rechazoCondicion = validarCondicion(newCondicion);
+    if (rechazoCondicion) {
+      setCondicionError(rechazoCondicion);
+      return;
+    }
+    setCondicionError(null);
+
     setSubmitting(true);
     try {
-      const statusFromBautismo: EclesiasticalStatus = newBautizado ? 'Bautizado' : 'Activo';
-
       const fullDireccion = formatFullAddress(
         newEstado,
         newMunicipio,
@@ -399,20 +406,23 @@ export const ChurchMembersManager: React.FC = () => {
           grado_instruccion: newGradoInstruccion,
           enfermedad: newEnfermedad.trim(),
           fecha_membresia: newFechaMembresia || new Date().toISOString().split('T')[0],
-          cargo_eclesiastico: newCargo,
           areas_ministeriales: newAreas,
           jornada_id: 'general-ekklesia',
-          tipo_donacion: [statusFromBautismo, 'Ekklesia', newCargo],
+          tipo_donacion: ['Ekklesia'],
+          condicion: newCondicion.condicion,
+          motivo_inactividad: newCondicion.motivo,
         },
         undefined,
         activeOng?.id,
       );
 
       addNotification(
-        `Miembro ${saved.nombre} ${saved.apellido} registrado exitosamente`,
+        soloAlcance
+          ? `${saved.nombre} ${saved.apellido} quedó en la Iglesia. Aparecerá en tu directorio cuando tenga un Cargo en tu Alcance.`
+          : `Miembro ${saved.nombre} ${saved.apellido} registrado exitosamente`,
         'success',
       );
-      setMembers((prev) => [saved, ...prev]);
+      if (!soloAlcance) setMembers((prev) => [saved, ...prev]);
       setScreenMode('directory');
 
       // Reset form fields
@@ -430,10 +440,10 @@ export const ChurchMembersManager: React.FC = () => {
       setNewFotoUrl('');
       setNewFotoCedulaUrl('');
       setNewBautizado(false);
+      setNewCondicion({ condicion: CONDICION_INICIAL, motivo: null });
       setNewGradoInstruccion('Universitario');
       setNewEnfermedad('');
       setNewFechaMembresia('');
-      setNewCargo('MIEMBRO GENERAL');
       setNewAreas([]);
       await loadMembers();
     } catch (err: any) {
@@ -441,19 +451,6 @@ export const ChurchMembersManager: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const getMemberStatus = (member: Beneficiary): EclesiasticalStatus => {
-    if (member.bautizado) return 'Bautizado';
-    if (member.cargo_eclesiastico && member.cargo_eclesiastico.includes('PASTOR')) return 'Líder';
-    if (member.cargo_eclesiastico && member.cargo_eclesiastico.includes('MINISTRO')) return 'Líder';
-    if (member.tipo_donacion && member.tipo_donacion.length > 0) {
-      const statusCandidate = member.tipo_donacion[0];
-      if (['Activo', 'Bautizado', 'En Visita', 'Líder', 'Inactivo'].includes(statusCandidate)) {
-        return statusCandidate as EclesiasticalStatus;
-      }
-    }
-    return 'Activo';
   };
 
   const filteredMembers = useMemo(() => {
@@ -467,20 +464,17 @@ export const ChurchMembersManager: React.FC = () => {
         (m.email && m.email.toLowerCase().includes(term)) ||
         (m.telefono && m.telefono.includes(term));
 
-      const matchesCargo = cargoFilter === 'todos' || m.cargo_eclesiastico === cargoFilter;
-
-      const isBautizado =
-        Boolean(m.bautizado) ||
-        (Array.isArray(m.tipo_donacion) && m.tipo_donacion.includes('Bautizado'));
+      const isBautizado = Boolean(m.bautizado);
+      const matchesCondicion = condicionFilter === 'todos' || condicionDe(m) === condicionFilter;
 
       const matchesBautizado =
         bautizadoFilter === 'todos' ||
         (bautizadoFilter === 'bautizado' && isBautizado) ||
         (bautizadoFilter === 'no_bautizado' && !isBautizado);
 
-      return matchesSearch && matchesCargo && matchesBautizado;
+      return matchesSearch && matchesBautizado && matchesCondicion;
     });
-  }, [members, searchTerm, cargoFilter, bautizadoFilter]);
+  }, [members, searchTerm, bautizadoFilter, condicionFilter]);
 
   // Paginación del lado del cliente
   const [currentPage, setCurrentPage] = useState(1);
@@ -488,7 +482,7 @@ export const ChurchMembersManager: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, cargoFilter, bautizadoFilter]);
+  }, [searchTerm, bautizadoFilter, condicionFilter]);
 
   const totalFiltered = filteredMembers.length;
   const totalPages = Math.ceil(totalFiltered / pageSize) || 1;
@@ -601,15 +595,7 @@ export const ChurchMembersManager: React.FC = () => {
   };
 
   const totalCount = members.length;
-  const bautizadosCount = members.filter(
-    (m) => m.bautizado || getMemberStatus(m) === 'Bautizado',
-  ).length;
-  const pastoresCount = members.filter(
-    (m) => m.cargo_eclesiastico === 'PASTOR / OBISPO O SIMILAR',
-  ).length;
-  const diaconosCount = members.filter(
-    (m) => m.cargo_eclesiastico === 'DIÁCONO / ANCIANO O SIMILAR',
-  ).length;
+  const bautizadosCount = members.filter((m) => Boolean(m.bautizado)).length;
 
   // --- PANTALLA 2: FORMULARIO DEDICADO DE REGISTRO DE MIEMBRO (NUEVA PANTALLA COMPLETA) ---
   if (screenMode === 'form') {
@@ -1058,7 +1044,7 @@ export const ChurchMembersManager: React.FC = () => {
             </div>
           </div>
 
-          {/* SECCIÓN 3: CARGO ECLESIÁSTICO, BAUTISMO Y SALUD */}
+          {/* SECCIÓN 3: CONDICIÓN, BAUTISMO Y SALUD */}
           <div
             style={{
               backgroundColor: '#FFFFFF',
@@ -1077,7 +1063,7 @@ export const ChurchMembersManager: React.FC = () => {
                 marginBottom: '1.2rem',
               }}
             >
-              🛡️ 3. Cargo Eclesiástico, Membresía & Salud
+              🛡️ 3. Membresía & Salud
             </h3>
 
             <div
@@ -1088,24 +1074,6 @@ export const ChurchMembersManager: React.FC = () => {
               }}
             >
               <div>
-                <label className="form-label">Cargo Eclesiástico</label>
-                <select
-                  className="app-input"
-                  value={newCargo}
-                  onChange={(e) => setNewCargo(e.target.value as any)}
-                >
-                  <option value="PASTOR / OBISPO O SIMILAR">👑 PASTOR / OBISPO O SIMILAR</option>
-                  <option value="DIÁCONO / ANCIANO O SIMILAR">
-                    🛡️ DIÁCONO / ANCIANO O SIMILAR
-                  </option>
-                  <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                    ⭐ MINISTRO / COORDINADOR / LÍDER O SIMILAR
-                  </option>
-                  <option value="MIEMBRO GENERAL">👤 MIEMBRO GENERAL</option>
-                </select>
-              </div>
-
-              <div>
                 <label className="form-label">¿Está Bautizado?</label>
                 <select
                   className="app-input"
@@ -1115,6 +1083,26 @@ export const ChurchMembersManager: React.FC = () => {
                   <option value="si">SÍ - Bautizado en Aguas</option>
                   <option value="no">NO Bautizado</option>
                 </select>
+              </div>
+
+              <div className="condicion-fila-completa">
+                {puedeGestionar ? (
+                  <CondicionFields
+                    idPrefix="nueva-persona"
+                    value={newCondicion}
+                    onChange={(value) => {
+                      setNewCondicion(value);
+                      setCondicionError(null);
+                    }}
+                    error={condicionError}
+                    disabled={submitting}
+                  />
+                ) : (
+                  <p className="condicion-note">
+                    Se registra como <CondicionBadge condicion="visitante" />. El Administrador o el
+                    Secretario pueden cambiar su Condición después.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1292,6 +1280,19 @@ export const ChurchMembersManager: React.FC = () => {
     );
   }
 
+  if (screenMode === 'pendientes' && puedeRevisar) {
+    return (
+      <PendienteDeRevisar
+        personas={members}
+        onVolver={() => {
+          setScreenMode('directory');
+          // Its Condiciones may have changed there.
+          void loadMembers(true);
+        }}
+      />
+    );
+  }
+
   // --- PANTALLA 1: DIRECTORIO DE MIEMBROS (LISTA Y KANBAN) ---
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -1310,10 +1311,20 @@ export const ChurchMembersManager: React.FC = () => {
             Miembros y Fieles
           </h2>
           <p style={{ opacity: 0.8, fontSize: '0.9rem', marginTop: '0.25rem', color: '#475569' }}>
-            Data congregacional completa, cargos eclesiásticos, ministerios y ficha 360°.
+            Data congregacional completa, Condición, Cargos, ministerios y ficha 360°.
           </p>
         </div>
 
+        {puedeRevisar && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setScreenMode('pendientes')}
+          >
+            Pendiente de revisar
+          </button>
+        )}
         <button
           onClick={() => setScreenMode('form')}
           style={{
@@ -1378,44 +1389,6 @@ export const ChurchMembersManager: React.FC = () => {
             {bautizadosCount}
           </div>
         </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '16px',
-            padding: '1.2rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-          }}
-        >
-          <span style={{ fontSize: '0.78rem', color: '#7E22CE', fontWeight: 800 }}>
-            PASTORES / OBISPOS
-          </span>
-          <div
-            style={{ fontSize: '1.8rem', fontWeight: 900, color: '#6B21A8', marginTop: '0.2rem' }}
-          >
-            {pastoresCount}
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '16px',
-            padding: '1.2rem',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-          }}
-        >
-          <span style={{ fontSize: '0.78rem', color: '#1D4ED8', fontWeight: 800 }}>
-            DIÁCONOS / ANCIANOS
-          </span>
-          <div
-            style={{ fontSize: '1.8rem', fontWeight: 900, color: '#1E3A8A', marginTop: '0.2rem' }}
-          >
-            {diaconosCount}
-          </div>
-        </div>
       </div>
 
       {/* Barra de Filtros, Búsqueda y Selector de Formato (Lista vs Kanban) */}
@@ -1453,21 +1426,6 @@ export const ChurchMembersManager: React.FC = () => {
           />
         </div>
 
-        <div style={{ flex: '0 1 190px' }}>
-          <select
-            className="app-input"
-            value={cargoFilter}
-            onChange={(e) => setCargoFilter(e.target.value)}
-            style={{ marginBottom: 0 }}
-          >
-            <option value="todos">Todos los Cargos</option>
-            <option value="PASTOR / OBISPO O SIMILAR">👑 Pastores / Obispos</option>
-            <option value="DIÁCONO / ANCIANO O SIMILAR">🏛️ Diáconos / Ancianos</option>
-            <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">⭐ Ministros / Líderes</option>
-            <option value="MIEMBRO GENERAL">👤 Miembros Generales</option>
-          </select>
-        </div>
-
         <div style={{ flex: '0 1 180px' }}>
           <select
             className="app-input"
@@ -1478,6 +1436,18 @@ export const ChurchMembersManager: React.FC = () => {
             <option value="todos">Todos (Bautismo)</option>
             <option value="bautizado">🌊 Bautizados: SÍ</option>
             <option value="no_bautizado">🟡 Bautizados: NO</option>
+          </select>
+        </div>
+
+        <div className="condicion-filtro">
+          <select
+            className="app-input"
+            aria-label="Filtrar por Condición"
+            value={condicionFilter}
+            onChange={(e) => setCondicionFilter(e.target.value as FiltroCondicion)}
+          >
+            <option value="todos">Todas las Condiciones</option>
+            <CondicionOptions />
           </select>
         </div>
 
@@ -1531,6 +1501,28 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
+      {/* Whoever leads a Unidad has a Cargo there: with an Alcance, they see at least themselves.
+          Only once the Cargos are read, so a failed connection is not taken for this. */}
+      {soloAlcance &&
+        !loading &&
+        members.length === 0 &&
+        cargosDelDirectorio?.estado === 'listo' && (
+          <p className="cargos-persona-aviso" role="status">
+            {SIN_ALCANCE}
+          </p>
+        )}
+      {cargosDelDirectorio?.estado === 'listo' && cargosDelDirectorio.soloAlcance && (
+        <p className="cargos-persona-nota cargos-persona-alcance">
+          De cada Persona ves sus Cargos en tu Alcance y los que tiene de liderazgo.
+        </p>
+      )}
+      {cargosDelDirectorio?.estado === 'error' && (
+        <p className="cargos-persona-aviso" role="status">
+          No pudimos leer los Cargos de las Personas. El directorio se muestra sin ellos; recarga la
+          página para intentarlo de nuevo.
+        </p>
+      )}
+
       {/* VISTA 1: LISTA TABULAR */}
       {viewMode === 'list' &&
         (loading && members.length === 0 ? (
@@ -1549,14 +1541,15 @@ export const ChurchMembersManager: React.FC = () => {
             members={members}
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
-            cargoFilter={cargoFilter}
-            onCargoFilterChange={setCargoFilter}
             bautizadoFilter={bautizadoFilter}
             onBautizadoFilterChange={setBautizadoFilter}
+            condicionFilter={condicionFilter}
+            onCondicionFilterChange={setCondicionFilter}
             pageSize={pageSize}
             onPageSizeChange={setPageSize}
             currentPage={currentPage}
             onPageChange={setCurrentPage}
+            cargos={cargosDelDirectorio}
             onViewProfile={(member) => {
               setSelectedMember(member);
               setIsProfileModalOpen(true);
@@ -1607,10 +1600,7 @@ export const ChurchMembersManager: React.FC = () => {
                 }}
               >
                 {currentMembersPage.map((member) => {
-                  const isBautizado =
-                    Boolean(member.bautizado) ||
-                    (Array.isArray(member.tipo_donacion) &&
-                      member.tipo_donacion.includes('Bautizado'));
+                  const isBautizado = Boolean(member.bautizado);
 
                   return (
                     <div
@@ -1702,7 +1692,7 @@ export const ChurchMembersManager: React.FC = () => {
                           </div>
                         </div>
 
-                        {/* Badges de Cargo y Bautismo */}
+                        {/* Badges de Condición y Bautismo */}
                         <div
                           style={{
                             display: 'flex',
@@ -1711,20 +1701,10 @@ export const ChurchMembersManager: React.FC = () => {
                             marginBottom: '1rem',
                           }}
                         >
-                          <span
-                            style={{
-                              padding: '0.25rem 0.65rem',
-                              borderRadius: '999px',
-                              fontSize: '0.72rem',
-                              fontWeight: 800,
-                              backgroundColor: '#EFF6FF',
-                              color: '#1E40AF',
-                              border: '1px solid #BFDBFE',
-                            }}
-                          >
-                            {member.cargo_eclesiastico || 'MIEMBRO GENERAL'}
-                          </span>
-
+                          <CondicionBadge
+                            condicion={member.condicion}
+                            motivo={member.motivo_inactividad}
+                          />
                           <span
                             style={{
                               padding: '0.25rem 0.65rem',
@@ -1739,6 +1719,16 @@ export const ChurchMembersManager: React.FC = () => {
                             {isBautizado ? '🌊 Bautizado: SÍ' : '🟡 Bautizado: NO'}
                           </span>
                         </div>
+
+                        {cargosDelDirectorio && (
+                          <div className="cargos-persona-tarjeta">
+                            <CargosDePersona
+                              cargos={cargosDelDirectorio}
+                              personaId={member.id}
+                              nombre={`${member.nombre} ${member.apellido}`}
+                            />
+                          </div>
+                        )}
 
                         {/* Datos de contacto */}
                         <div
@@ -1856,6 +1846,7 @@ export const ChurchMembersManager: React.FC = () => {
       {/* Modal Ficha 360° del Miembro */}
       <MemberProfileModal
         member={selectedMember}
+        cargos={cargosDelDirectorio}
         isOpen={isProfileModalOpen}
         onClose={() => {
           setIsProfileModalOpen(false);
@@ -1867,18 +1858,9 @@ export const ChurchMembersManager: React.FC = () => {
         }}
         onDelete={(m) => handleDeleteMember(m)}
         onUpdate={async () => {
-          await loadMembers(true);
-          if (selectedMember) {
-            try {
-              const freshList = await api.getBeneficiaries(activeOng?.id);
-              const updatedMember = freshList.find((m) => m.id === selectedMember.id);
-              if (updatedMember) {
-                setSelectedMember(updatedMember);
-              }
-            } catch (err) {
-              console.warn('Error refrescando miembro seleccionado:', err);
-            }
-          }
+          const freshList = await loadMembers(true);
+          const updatedMember = freshList?.find((m) => m.id === selectedMember?.id);
+          if (updatedMember) setSelectedMember(updatedMember);
         }}
       />
 
@@ -2033,8 +2015,11 @@ export const ChurchMembersManager: React.FC = () => {
                   <select
                     className="app-input"
                     value={editSexo}
-                    onChange={(e) => setEditSexo(e.target.value as any)}
+                    onChange={(e) => setEditSexo(e.target.value)}
                   >
+                    {!valoresDelFormulario(editingMember).sexo && (
+                      <option value="">No indicado</option>
+                    )}
                     <option value="Masculino">Masculino</option>
                     <option value="Femenino">Femenino</option>
                   </select>
@@ -2096,65 +2081,42 @@ export const ChurchMembersManager: React.FC = () => {
                     onChange={(e) => setEditEmail(e.target.value)}
                   />
                 </div>
-                <div>
+              </div>
+
+              {editingMember && leeDatosSensibles(editingMember) && (
+                <div
+                  style={{
+                    marginBottom: '1.2rem',
+                    paddingTop: '0.8rem',
+                    borderTop: '1px dashed #E2E8F0',
+                  }}
+                >
                   <label
                     style={{
                       fontSize: '0.85rem',
-                      fontWeight: 700,
-                      color: '#334155',
+                      fontWeight: 800,
+                      color: '#1B5CB6',
                       display: 'block',
-                      marginBottom: '0.3rem',
+                      marginBottom: '0.6rem',
                     }}
                   >
-                    Cargo Eclesiástico
+                    📍 Ubicación y Dirección de Habitación (Venezuela)
                   </label>
-                  <select
-                    className="app-input"
-                    value={editCargo}
-                    onChange={(e) => setEditCargo(e.target.value as any)}
-                  >
-                    <option value="PASTOR / OBISPO O SIMILAR">PASTOR / OBISPO O SIMILAR</option>
-                    <option value="DIÁCONO / ANCIANO O SIMILAR">DIÁCONO / ANCIANO O SIMILAR</option>
-                    <option value="MINISTRO / COORDINADOR / LÍDER O SIMILAR">
-                      MINISTRO / COORDINADOR / LÍDER O SIMILAR
-                    </option>
-                    <option value="MIEMBRO GENERAL">MIEMBRO GENERAL</option>
-                  </select>
+                  <LocationSelector
+                    estado={editEstado}
+                    municipio={editMunicipio}
+                    parroquia={editParroquia}
+                    direccionDetalle={editDireccionDetalle}
+                    onChangeEstado={setEditEstado}
+                    onChangeMunicipio={setEditMunicipio}
+                    onChangeParroquia={setEditParroquia}
+                    onChangeDireccionDetalle={setEditDireccionDetalle}
+                    required={false}
+                    labelDireccion="Dirección Detallada (Calle, Res., Casa/Apto, Punto de Referencia)"
+                    placeholderDireccion="Ej. Calle 5, Res. Las Palmeras, Apto 4-B, frente a la plaza"
+                  />
                 </div>
-              </div>
-
-              <div
-                style={{
-                  marginBottom: '1.2rem',
-                  paddingTop: '0.8rem',
-                  borderTop: '1px dashed #E2E8F0',
-                }}
-              >
-                <label
-                  style={{
-                    fontSize: '0.85rem',
-                    fontWeight: 800,
-                    color: '#1B5CB6',
-                    display: 'block',
-                    marginBottom: '0.6rem',
-                  }}
-                >
-                  📍 Ubicación y Dirección de Habitación (Venezuela)
-                </label>
-                <LocationSelector
-                  estado={editEstado}
-                  municipio={editMunicipio}
-                  parroquia={editParroquia}
-                  direccionDetalle={editDireccionDetalle}
-                  onChangeEstado={setEditEstado}
-                  onChangeMunicipio={setEditMunicipio}
-                  onChangeParroquia={setEditParroquia}
-                  onChangeDireccionDetalle={setEditDireccionDetalle}
-                  required={false}
-                  labelDireccion="Dirección Detallada (Calle, Res., Casa/Apto, Punto de Referencia)"
-                  placeholderDireccion="Ej. Calle 5, Res. Las Palmeras, Apto 4-B, frente a la plaza"
-                />
-              </div>
+              )}
 
               <div
                 style={{

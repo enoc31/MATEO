@@ -1,0 +1,76 @@
+/* The active Cargos of a Persona in the directory (#99): links to the Organigrama. */
+
+.cargos-persona {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cargos-persona-enlace {
+  /* A 44 px touch target; the desktop table keeps them denser (MembersDataTable.css). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.1rem 0;
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cargos-persona-enlace:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cargos-persona-nota {
+  margin: 0;
+  color: #475569; /* 4.5:1 also on a selected row */
+  font-size: 0.8rem;
+}
+
+/* Over the directory: what a Usuario who is not a Rol global reads. */
+.cargos-persona-alcance {
+  margin-bottom: 0.75rem;
+}
+
+/* The «Cargos» section of the ficha. */
+.cargos-persona-ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.cargos-persona-ficha h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--neutral-dark);
+}
+
+/* Under the badges of a card of the directory. */
+.cargos-persona-tarjeta {
+  margin: -0.5rem 0 1rem;
+}
+
+/* The directory could not read the Cargos: said once, over the list. */
+.cargos-persona-aviso {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #92400e; /* 4.5:1 on its background */
+  font-size: 0.9rem;
+}

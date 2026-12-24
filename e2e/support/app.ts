@@ -1,10 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Roles disponibles en los botones de "Acceso rápido" del login en Modo Simulación. */
-export type DemoRole = 'Admin ONG' | 'Coordinador' | 'Auditor' | 'SuperAdmin';
+export type DemoRole = 'Admin ONG' | 'Admin Iglesia' | 'Coordinador' | 'Auditor' | 'SuperAdmin';
 
 const DEMO_PROFILE_IDS: Record<DemoRole, string> = {
   'Admin ONG': 'user-administrador',
+  'Admin Iglesia': 'user-admin_iglesia',
   Coordinador: 'user-coordinador',
   Auditor: 'user-auditor',
   SuperAdmin: 'user-super_admin',

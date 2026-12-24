@@ -28,15 +28,58 @@ async function main() {
       await delay(1000);
     }
     if (!ready) throw new Error('Local PostgreSQL did not become ready');
-    for (const file of [
-      'tests/local-postgres/reconciliation-setup.sql',
-      'supabase/migrations/20261123010000_atomic_reconciliation.sql',
-      'tests/local-postgres/reconciliation-check.sql',
-    ]) {
-      const result = docker(
-        [
+    const suites = [
+      {
+        name: 'reconciliation',
+        db: 'postgres',
+        files: [
+          'tests/local-postgres/reconciliation-setup.sql',
+          'supabase/migrations/20261123010000_atomic_reconciliation.sql',
+          'tests/local-postgres/reconciliation-check.sql',
+        ],
+      },
+      {
+        name: 'ekklesia-expenses-accounting',
+        db: 'ekklesia_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/ekklesia-expenses-setup.sql',
+          'supabase/migrations/20261122000000_ekklesia_expenses_accounting.sql',
+          'tests/local-postgres/ekklesia-expenses-check.sql',
+        ],
+      },
+      {
+        name: 'ekklesia-expenses-v2-workflow',
+        db: 'ekklesia_v2_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/ekklesia-expenses-setup.sql',
+          'supabase/migrations/20261122000000_ekklesia_expenses_accounting.sql',
+          'supabase/migrations/20261122000100_ekklesia_allow_admin_roles.sql',
+          'supabase/migrations/20261122000200_ekklesia_super_admin_tenant_resolution.sql',
+          'supabase/migrations/20261122010000_ekklesia_expenses_v2_workflow.sql',
+          'supabase/migrations/20261209010000_has_role_politicas_ekklesia.sql',
+          'tests/local-postgres/ekklesia-expenses-v2-check.sql',
+        ],
+      },
+      {
+        name: 'usuario-roles-backfill',
+        db: 'usuario_roles_test',
+        createDb: true,
+        files: [
+          'tests/local-postgres/usuario-roles-setup.sql',
+          // Applied twice: the backfill must stay idempotent on re-runs.
+          'supabase/migrations/20261207000000_usuario_roles_expand.sql',
+          'supabase/migrations/20261207000000_usuario_roles_expand.sql',
+          'tests/local-postgres/usuario-roles-check.sql',
+        ],
+      },
+    ];
+
+    for (const suite of suites) {
+      if (suite.createDb) {
+        const created = docker([
           'exec',
-          '-i',
           name,
           'psql',
           '-X',
@@ -46,12 +89,35 @@ async function main() {
           'postgres',
           '-d',
           'postgres',
-        ],
-        { input: readFileSync(file, 'utf8') },
-      );
-      if (result.status !== 0) throw new Error(`${file}: ${result.stderr || result.stdout}`);
+          '-c',
+          `CREATE DATABASE ${suite.db};`,
+        ]);
+        if (created.status !== 0) {
+          throw new Error(`CREATE DATABASE ${suite.db}: ${created.stderr || created.stdout}`);
+        }
+      }
+
+      for (const file of suite.files) {
+        const result = docker(
+          [
+            'exec',
+            '-i',
+            name,
+            'psql',
+            '-X',
+            '-v',
+            'ON_ERROR_STOP=1',
+            '-U',
+            'postgres',
+            '-d',
+            suite.db,
+          ],
+          { input: readFileSync(file, 'utf8') },
+        );
+        if (result.status !== 0) throw new Error(`${file}: ${result.stderr || result.stdout}`);
+      }
+      console.log(`Local PostgreSQL ${suite.name} checks passed.`);
     }
-    console.log('Local PostgreSQL reconciliation checks passed.');
   } finally {
     docker(['stop', name]);
   }

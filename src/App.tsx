@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Hourglass, Megaphone, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RoleLabelsProvider } from './context/RoleLabelsContext';
 import { NotificationProvider } from './components/NotificationProvider';
 import { Login } from './features/auth/Login';
 import { ForgotPassword } from './features/auth/ForgotPassword';
@@ -9,12 +10,12 @@ import { UpdatePassword } from './features/auth/UpdatePassword';
 import { Layout } from './components/Layout';
 import { SaasLayout } from './components/SaasLayout';
 import { AppsDashboard } from './components/AppsDashboard';
-import { ModuleHub } from './components/ModuleHub';
 import { Suspense, lazy } from 'react';
 import { LandingPage } from './features/landing/LandingPage';
 import { supabase } from './supabaseClient';
 import { isSimulationMode } from './services/api';
 import { SkeletonPageLoader } from './components/SkeletonPageLoader';
+import { hasAnyRole, hasRole } from './utils/rolePermissions';
 
 // Lazy loaded features
 const Dashboard = lazy(() =>
@@ -83,6 +84,11 @@ const CustomCatalogManager = lazy(() =>
     default: module.CustomCatalogManager,
   })),
 );
+const AccountingHub = lazy(() =>
+  import('./features/accounting/AccountingHub').then((module) => ({
+    default: module.AccountingHub,
+  })),
+);
 const ProjectPartidasConfig = lazy(() =>
   import('./features/budgets/ProjectPartidasConfig').then((module) => ({
     default: module.ProjectPartidasConfig,
@@ -133,6 +139,46 @@ const ExpensesHub = lazy(() =>
     default: module.ExpensesHub,
   })),
 );
+const EkklesiaRegisterExpensePage = lazy(() =>
+  import('./features/expenses/EkklesiaRegisterExpensePage').then((module) => ({
+    default: module.EkklesiaRegisterExpensePage,
+  })),
+);
+const EkklesiaExpensesConfigPage = lazy(() =>
+  import('./features/expenses/EkklesiaExpensesConfigPage').then((module) => ({
+    default: module.EkklesiaExpensesConfigPage,
+  })),
+);
+const IngresosGastosDashboardPage = lazy(() =>
+  import('./features/expenses/IngresosGastosDashboardPage').then((module) => ({
+    default: module.IngresosGastosDashboardPage,
+  })),
+);
+const TesoreriaDashboardPage = lazy(() =>
+  import('./features/treasury/TesoreriaDashboardPage').then((module) => ({
+    default: module.TesoreriaDashboardPage,
+  })),
+);
+const PagosPendientesPage = lazy(() =>
+  import('./features/treasury/PagosPendientesPage').then((module) => ({
+    default: module.PagosPendientesPage,
+  })),
+);
+const AnticiposPage = lazy(() =>
+  import('./features/treasury/AnticiposPage').then((module) => ({
+    default: module.AnticiposPage,
+  })),
+);
+const EkklesiaBudgetsPage = lazy(() =>
+  import('./features/budgets/EkklesiaBudgetsPage').then((module) => ({
+    default: module.EkklesiaBudgetsPage,
+  })),
+);
+const CuentasPagoPage = lazy(() =>
+  import('./features/treasury/CuentasPagoPage').then((module) => ({
+    default: module.CuentasPagoPage,
+  })),
+);
 const PublicContributionForm = lazy(() =>
   import('./features/finance/PublicContributionForm').then((module) => ({
     default: module.PublicContributionForm,
@@ -154,7 +200,7 @@ const SaasUsers = lazy(() =>
 );
 
 const MainAppContent: React.FC = () => {
-  const { profile, user, loading, logout, refreshProfile } = useAuth();
+  const { profile, activeOng, user, loading, logout, refreshProfile } = useAuth();
 
   if (loading) {
     return (
@@ -206,16 +252,12 @@ const MainAppContent: React.FC = () => {
   if (!profile) return null; // Satisfy TypeScript since PrivateRoute already guards this
 
   // Redirect Super Admins accessing regular App workspace to the SaaS dashboard
-  if (profile.rol === 'super_admin') {
+  if (hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin/dashboard" replace />;
   }
 
   // Si está logueado pero no ha sido aprobado por un administrador
-  if (
-    profile.aprobado === false &&
-    profile.rol !== 'administrador' &&
-    profile.rol !== 'admin_iglesia'
-  ) {
+  if (profile.aprobado === false) {
     return <PendingApproval logout={logout} refreshProfile={refreshProfile} userId={user?.id} />;
   }
 
@@ -227,10 +269,36 @@ const MainAppContent: React.FC = () => {
     element: React.ReactNode;
     allowedRoles: string[];
   }) => {
-    if (allowedRoles.includes(profile.rol)) {
+    if (hasAnyRole(profile, allowedRoles)) {
       return <>{element}</>;
     }
     return <AccessDenied />;
+  };
+
+  const OngOnlyRoute = ({ element }: { element: React.ReactNode }) => {
+    if (activeOng?.tipo_organizacion === 'ekklesia') {
+      return (
+        <div
+          className="card text-center"
+          style={{ textAlign: 'center', padding: '3rem', marginTop: '2rem' }}
+        >
+          <ShieldAlert size={48} color="#d97706" strokeWidth={1.5} />
+          <h3 style={{ color: 'var(--primary)', marginTop: '1rem', fontWeight: 700 }}>
+            Módulo no disponible para Mateo Ekklesia
+          </h3>
+          <p style={{ opacity: 0.85, fontSize: '0.92rem', marginTop: '0.5rem' }}>
+            Esta sección pertenece al flujo legado de ONG y está deshabilitada para organizaciones
+            tipo Ekklesia.
+          </p>
+          <div style={{ marginTop: '1.25rem' }}>
+            <Link to="/app/ingresos-gastos" className="btn btn-primary">
+              Ir a Ingresos y Gastos
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    return <>{element}</>;
   };
 
   const renderContentWithSuspense = () => (
@@ -243,18 +311,22 @@ const MainAppContent: React.FC = () => {
         <Route
           path="dashboard"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'auditor',
-                'director',
-                'donante',
-              ]}
-              element={<Dashboard />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'auditor',
+                    'director',
+                    'donante',
+                  ]}
+                  element={<Dashboard />}
+                />
+              }
             />
           }
         />
@@ -270,49 +342,61 @@ const MainAppContent: React.FC = () => {
         <Route
           path="audit"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'auditor_iglesia',
-                'auditor',
-              ]}
-              element={<Audit />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'auditor_iglesia',
+                    'auditor',
+                  ]}
+                  element={<Audit />}
+                />
+              }
             />
           }
         />
         <Route
           path="budgets"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'auditor',
-                'director',
-              ]}
-              element={<BudgetsAndReports />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'auditor',
+                    'director',
+                  ]}
+                  element={<BudgetsAndReports />}
+                />
+              }
             />
           }
         />
         <Route
           path="field-entry"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'lider_ministerio',
-                'coordinador',
-                'director',
-              ]}
-              element={<MobileEntry />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'lider_ministerio',
+                    'coordinador',
+                    'director',
+                  ]}
+                  element={<MobileEntry />}
+                />
+              }
             />
           }
         />
@@ -325,6 +409,7 @@ const MainAppContent: React.FC = () => {
                 'admin_iglesia',
                 'tesorero',
                 'pastor',
+                'lider_ministerio',
                 'secretario',
                 'director',
                 'auxiliar_campo',
@@ -338,26 +423,40 @@ const MainAppContent: React.FC = () => {
         <Route
           path="jornadas"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador']}
-              element={<JornadasManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'pastor',
+                    'director',
+                    'coordinador',
+                  ]}
+                  element={<JornadasManager />}
+                />
+              }
             />
           }
         />
         <Route
           path="requisitions"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'lider_ministerio',
-                'coordinador',
-                'director',
-              ]}
-              element={<RequisitionsManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'lider_ministerio',
+                    'coordinador',
+                    'director',
+                  ]}
+                  element={<RequisitionsManager />}
+                />
+              }
             />
           }
         />
@@ -373,17 +472,21 @@ const MainAppContent: React.FC = () => {
         <Route
           path="incomes"
           element={
-            <ProtectedRoute
-              allowedRoles={[
-                'administrador',
-                'admin_iglesia',
-                'tesorero',
-                'pastor',
-                'auditor_iglesia',
-                'director',
-                'auditor',
-              ]}
-              element={<IncomesManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    'administrador',
+                    'admin_iglesia',
+                    'tesorero',
+                    'pastor',
+                    'auditor_iglesia',
+                    'director',
+                    'auditor',
+                  ]}
+                  element={<IncomesManager />}
+                />
+              }
             />
           }
         />
@@ -399,9 +502,13 @@ const MainAppContent: React.FC = () => {
         <Route
           path="catalog"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'director']}
-              element={<CustomCatalogManager />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={['administrador', 'admin_iglesia', 'director']}
+                  element={<CustomCatalogManager />}
+                />
+              }
             />
           }
         />
@@ -417,9 +524,13 @@ const MainAppContent: React.FC = () => {
         <Route
           path="create-project"
           element={
-            <ProtectedRoute
-              allowedRoles={['administrador', 'admin_iglesia', 'director']}
-              element={<CreateProjectPage />}
+            <OngOnlyRoute
+              element={
+                <ProtectedRoute
+                  allowedRoles={['administrador', 'admin_iglesia', 'director']}
+                  element={<CreateProjectPage />}
+                />
+              }
             />
           }
         />
@@ -484,6 +595,103 @@ const MainAppContent: React.FC = () => {
           }
         />
         <Route
+          path="ingresos-gastos"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'lider_ministerio',
+                'director',
+                'auditor',
+              ]}
+              element={<IngresosGastosDashboardPage />}
+            />
+          }
+        />
+        <Route
+          path="registrar-gasto"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio']}
+              element={<EkklesiaRegisterExpensePage />}
+            />
+          }
+        />
+        <Route
+          path="configuracion-gastos"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero']}
+              element={<EkklesiaExpensesConfigPage />}
+            />
+          }
+        />
+        <Route
+          path="presupuestos"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'auditor',
+                'lider_ministerio',
+              ]}
+              element={<EkklesiaBudgetsPage />}
+            />
+          }
+        />
+        <Route
+          path="tesoreria"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                'administrador',
+                'admin_iglesia',
+                'tesorero',
+                'pastor',
+                'auditor_iglesia',
+                'auditor',
+                'director',
+              ]}
+              element={<TesoreriaDashboardPage />}
+            />
+          }
+        />
+        <Route
+          path="pagos-pendientes"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<PagosPendientesPage />}
+            />
+          }
+        />
+        <Route
+          path="anticipos"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<AnticiposPage />}
+            />
+          }
+        />
+        <Route
+          path="cuentas-pago"
+          element={
+            <ProtectedRoute
+              allowedRoles={['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia']}
+              element={<CuentasPagoPage />}
+            />
+          }
+        />
+        <Route
           path="accounting"
           element={
             <ProtectedRoute
@@ -491,37 +699,11 @@ const MainAppContent: React.FC = () => {
                 'administrador',
                 'admin_iglesia',
                 'tesorero',
+                'pastor',
                 'auditor_iglesia',
                 'auditor',
               ]}
-              element={
-                <ModuleHub
-                  title="Contabilidad"
-                  description="Conciliación bancaria y estados financieros de la iglesia."
-                  statusNote="Módulo en consolidación: hoy reúne las pantallas existentes."
-                  userRole={profile.rol}
-                  links={[
-                    {
-                      to: '/app/reconciliation',
-                      label: 'Conciliación Bancaria',
-                      description: 'Conciliar movimientos con el estado de cuenta.',
-                      roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
-                    },
-                    {
-                      to: '/app/audit',
-                      label: 'Estados Financieros (EEFF)',
-                      description: 'Informes y estados financieros.',
-                      roles: [
-                        'administrador',
-                        'admin_iglesia',
-                        'tesorero',
-                        'auditor_iglesia',
-                        'auditor',
-                      ],
-                    },
-                  ]}
-                />
-              }
+              element={<AccountingHub />}
             />
           }
         />
@@ -546,17 +728,21 @@ const MainAppContent: React.FC = () => {
           }
         />
         <Route path="importar-extracto" element={<ImportBankStatement />} />
-        <Route path="audit-detail" element={<AuditDetail />} />
+        <Route path="audit-detail" element={<OngOnlyRoute element={<AuditDetail />} />} />
         <Route
           path="budget-wizard"
           element={
-            <BudgetWizard
-              isOpen={true}
-              onClose={() => window.history.back()}
-              onSuccess={() => {
-                alert('Presupuesto guardado exitosamente.');
-                window.history.back();
-              }}
+            <OngOnlyRoute
+              element={
+                <BudgetWizard
+                  isOpen={true}
+                  onClose={() => window.history.back()}
+                  onSuccess={() => {
+                    alert('Presupuesto guardado exitosamente.');
+                    window.history.back();
+                  }}
+                />
+              }
             />
           }
         />
@@ -922,7 +1108,7 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;
@@ -937,7 +1123,7 @@ const SaasPrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children })
   if (isPasswordRecovery) {
     return <Navigate to="/update-password" replace />;
   }
-  if (!profile || profile.rol !== 'super_admin') {
+  if (!profile || !hasRole(profile, 'super_admin')) {
     return <Navigate to="/saas-admin" replace />;
   }
   return <>{children}</>;
@@ -950,7 +1136,7 @@ const SaasPublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return <Navigate to="/update-password" replace />;
   }
   if (profile) {
-    if (profile.rol === 'super_admin') {
+    if (hasRole(profile, 'super_admin')) {
       return <Navigate to="/saas-admin/dashboard" replace />;
     }
     return <Navigate to="/app" replace />;
@@ -980,136 +1166,140 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <GlobalRecoveryInterceptor />
-        <NotificationProvider>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <PublicRoute>
-                  <LandingPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/login"
-              element={
-                <PublicRoute>
-                  <Login />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <PublicRoute>
-                  <ForgotPassword />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/registro-ong"
-              element={
-                <PublicRoute>
+        <RoleLabelsProvider>
+          <NotificationProvider>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <PublicRoute>
+                    <LandingPage />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/login"
+                element={
+                  <PublicRoute>
+                    <Login />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <PublicRoute>
+                    <ForgotPassword />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/registro-ong"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Registro...
+                        </div>
+                      }
+                    >
+                      <CreateOngWizard />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
+              <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
+              <Route
+                path="/aceptar-invitacion"
+                element={
+                  <PublicRoute>
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '3rem' }}>
+                          Cargando Invitación...
+                        </div>
+                      }
+                    >
+                      <AcceptInvitation />
+                    </Suspense>
+                  </PublicRoute>
+                }
+              />
+              <Route path="/update-password" element={<UpdatePassword />} />
+              <Route
+                path="/aportar/:ongId"
+                element={
                   <Suspense
                     fallback={
                       <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Registro...
+                        Cargando Portal de Aportes...
                       </div>
                     }
                   >
-                    <CreateOngWizard />
+                    <PublicContributionForm />
                   </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/register" element={<Navigate to="/registro-ong" replace />} />
-            <Route path="/wizard" element={<Navigate to="/registro-ong" replace />} />
-            <Route
-              path="/aceptar-invitacion"
-              element={
-                <PublicRoute>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '3rem' }}>
-                        Cargando Invitación...
-                      </div>
-                    }
-                  >
-                    <AcceptInvitation />
-                  </Suspense>
-                </PublicRoute>
-              }
-            />
-            <Route path="/update-password" element={<UpdatePassword />} />
-            <Route
-              path="/aportar/:ongId"
-              element={
-                <Suspense
-                  fallback={
-                    <div style={{ textAlign: 'center', padding: '3rem' }}>
-                      Cargando Portal de Aportes...
+                }
+              />
+              <Route
+                path="/registro"
+                element={
+                  <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
+                    <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+                      <img
+                        src="/mateo_logo.png"
+                        alt="Logo MATEO"
+                        style={{
+                          height: '50px',
+                          width: '50px',
+                          objectFit: 'contain',
+                          borderRadius: '10px',
+                        }}
+                      />
                     </div>
-                  }
-                >
-                  <PublicContributionForm />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/registro"
-              element={
-                <div style={{ backgroundColor: '#f4f5f7', minHeight: '100vh', padding: '1rem' }}>
-                  <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
-                    <img
-                      src="/mateo_logo.png"
-                      alt="Logo MATEO"
-                      style={{
-                        height: '50px',
-                        width: '50px',
-                        objectFit: 'contain',
-                        borderRadius: '10px',
-                      }}
-                    />
+                    <Suspense
+                      fallback={
+                        <div style={{ textAlign: 'center', padding: '2rem' }}>
+                          Cargando Módulo...
+                        </div>
+                      }
+                    >
+                      <BeneficiaryRegistry />
+                    </Suspense>
                   </div>
-                  <Suspense
-                    fallback={
-                      <div style={{ textAlign: 'center', padding: '2rem' }}>Cargando Módulo...</div>
-                    }
-                  >
-                    <BeneficiaryRegistry />
-                  </Suspense>
-                </div>
-              }
-            />
-            {/* SaaS Admin Portal */}
-            <Route
-              path="/saas-admin"
-              element={
-                <SaasPublicRoute>
-                  <SaasLogin />
-                </SaasPublicRoute>
-              }
-            />
-            <Route
-              path="/saas-admin/*"
-              element={
-                <SaasPrivateRoute>
-                  <SaasMainAppContent />
-                </SaasPrivateRoute>
-              }
-            />
-            {/* Rutas Privadas */}
-            <Route
-              path="/app/*"
-              element={
-                <PrivateRoute>
-                  <MainAppContent />
-                </PrivateRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </NotificationProvider>
+                }
+              />
+              {/* SaaS Admin Portal */}
+              <Route
+                path="/saas-admin"
+                element={
+                  <SaasPublicRoute>
+                    <SaasLogin />
+                  </SaasPublicRoute>
+                }
+              />
+              <Route
+                path="/saas-admin/*"
+                element={
+                  <SaasPrivateRoute>
+                    <SaasMainAppContent />
+                  </SaasPrivateRoute>
+                }
+              />
+              {/* Rutas Privadas */}
+              <Route
+                path="/app/*"
+                element={
+                  <PrivateRoute>
+                    <MainAppContent />
+                  </PrivateRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </NotificationProvider>
+        </RoleLabelsProvider>
       </AuthProvider>
     </BrowserRouter>
   );

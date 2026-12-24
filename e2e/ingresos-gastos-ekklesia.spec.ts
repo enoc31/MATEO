@@ -81,8 +81,8 @@ test.describe('Ingresos y Gastos (Ekklesia) & Portal Público de Aportes', () =>
     await loginAs(page, 'Coordinador');
     await page.goto('/app/expenses');
 
-    await expect(page.getByRole('heading', { name: /^Gastos$/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /Listado de Gastos/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Gastos y Órdenes de Pago/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Gastos y OP/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Por Verificar/i })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /Cuentas & Enlace/i })).toHaveCount(0);
   });

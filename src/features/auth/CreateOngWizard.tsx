@@ -66,6 +66,7 @@ export const CreateOngWizardForm: React.FC<{
   // Estados de interfaz
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avisoFallido, setAvisoFallido] = useState(false);
   const [createdOngData, setCreatedOngData] = useState<{
     id: string;
     nombre: string;
@@ -167,6 +168,7 @@ export const CreateOngWizardForm: React.FC<{
       }
     } catch (err) {
       console.warn('Error al subir logo:', err);
+      setError('No se pudo subir el logo. Puedes continuar y agregarlo luego en tu organización.');
     } finally {
       setUploadingLogo(false);
     }
@@ -226,36 +228,19 @@ export const CreateOngWizardForm: React.FC<{
 
       // 2. Registrar la cuenta del Administrador en Supabase Auth
       if (!isSimulationMode) {
-        const { data: authData, error: authErr } = await supabase.auth.signUp({
+        const { error: authErr } = await supabase.auth.signUp({
           email: emailAdmin.trim(),
           password,
           options: {
             data: {
               nombre_completo: nombreAdmin.trim(),
               cargo: cargo.trim(),
-              rol: 'administrador',
-              aprobado: true, // El primer creador de la ONG es aprobado automáticamente como su Admin
-              ong_id: newOng.id,
             },
           },
         });
         if (authErr) throw authErr;
 
-        // Asegurar la inserción/actualización directa con rol administrador y aprobado=true
-        if (authData?.user) {
-          const { error: profileUpsertErr } = await supabase.from('usuarios_perfiles').upsert({
-            id: authData.user.id,
-            email: emailAdmin.trim(),
-            nombre_completo: nombreAdmin.trim(),
-            rol: 'administrador',
-            aprobado: true,
-            ong_id: newOng.id,
-          });
-          if (profileUpsertErr) {
-            console.warn('Aviso al sincronizar perfil de administrador:', profileUpsertErr.message);
-          }
-        }
-
+        // La cuenta espera aprobación: la plataforma le da su Iglesia y su rol.
         // 3. Notificar al Super Admin vía Edge Function
         supabase.functions
           .invoke('notify-registration', {
@@ -273,7 +258,11 @@ export const CreateOngWizardForm: React.FC<{
               esNuevoTenant: true,
             },
           })
-          .catch((err) => console.error('Error enviando notificación al Super Admin:', err));
+          .then(({ error: avisoErr }) => {
+            if (!avisoErr) return;
+            console.error('Error enviando notificación al Super Admin:', avisoErr);
+            setAvisoFallido(true);
+          });
       }
 
       // Guardar información para la pantalla de confirmación
@@ -907,10 +896,20 @@ export const CreateOngWizardForm: React.FC<{
                 <p className="cow-email-verify-text">
                   Hemos enviado un enlace de confirmación a{' '}
                   <span className="cow-email-highlight">{emailAdmin}</span>. Por favor, revisa tu
-                  bandeja de entrada y haz clic en el enlace para habilitar tu cuenta e ingresar al
-                  sistema.
+                  bandeja de entrada y haz clic en el enlace. Podrás ingresar cuando el equipo de
+                  MATEO apruebe tu cuenta.
                 </p>
               </div>
+
+              {avisoFallido && (
+                <div className="cow-email-verify-card" role="alert">
+                  <p className="cow-email-verify-title">Avisa al equipo de MATEO</p>
+                  <p className="cow-email-verify-text">
+                    Tu iglesia quedó registrada, pero no pudimos avisar al equipo que aprueba las
+                    cuentas. Escríbeles para que activen la tuya.
+                  </p>
+                </div>
+              )}
 
               <button
                 type="button"

@@ -1,8 +1,14 @@
+import type { FuenteDeIngresos, FuenteDePersonas } from './fuentes';
 import { supabase } from '../supabaseClient';
 import { supabaseConfig } from '../supabaseConfig';
 import type { UserRole } from '../context/AuthContext';
+import type { Condicion, MotivoInactividad } from './condicion';
+import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
+import { rolesDelPerfil } from '../utils/rolePermissions';
+import { rolesDeFila } from './rolUnicoTransitorio';
 export type { UserRole };
 import { uploadToGCS } from './storage';
+import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
 import { postAuthenticated } from './bffClient';
 
 // Interfaces del Dominio
@@ -72,7 +78,20 @@ export interface BankTransaction {
     rowNumber?: number;
     fileName?: string;
     moneda?: 'USD' | 'VES';
+    bankProfile?: string;
+    fingerprint?: string;
   } | null;
+}
+
+export interface ReconcileBatchPair {
+  kind: 'expense' | 'donation';
+  recordId: string;
+  transactionId: string;
+}
+
+export interface ReconcileBatchResult {
+  reconciled: ReconcileBatchPair[];
+  failed: Array<ReconcileBatchPair & { error: string }>;
 }
 
 export interface TasaBCV {
@@ -145,14 +164,14 @@ export interface Beneficiary {
   enfermedad?: string;
   fecha_membresia?: string;
   huella_url?: string | null;
-  cargo_eclesiastico?:
-    | 'PASTOR / OBISPO O SIMILAR'
-    | 'DIÁCONO / ANCIANO O SIMILAR'
-    | 'MINISTRO / COORDINADOR / LÍDER O SIMILAR'
-    | 'MIEMBRO GENERAL';
   areas_ministeriales?: (
     'PROCLAMACIÓN' | 'ENSEÑANZA' | 'SERVICIO' | 'COMPAÑERISMO' | 'ADORACIÓN'
   )[];
+  /** Condición de membresía of an Iglesia's Persona (#95); changed only through condicionApi. */
+  condicion?: Condicion;
+  motivo_inactividad?: MotivoInactividad | null;
+  /** False when the reader gets her file without direccion nor enfermedad. */
+  lee_datos_sensibles?: boolean;
 }
 
 export interface ExpenseReceipt {
@@ -195,14 +214,20 @@ export interface UserWithOng {
   id: string;
   email: string;
   nombre_completo: string;
-  rol: UserRole;
+  /** Every Rol de sistema of the Usuario. */
+  roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
   created_at: string;
+  /** The Persona of the Iglesia this Usuario is linked with (#101), if any. */
+  persona_id?: string | null;
   ongs?: {
     nombre: string;
   } | null;
 }
+
+/** A usuarios_perfiles row as an update returns it, before its roles are read. */
+export type PerfilGuardado = Omit<UserWithOng, 'roles'>;
 
 export interface CreateOngParams {
   nombre: string;
@@ -226,6 +251,9 @@ export interface UpdateOngParams {
   telefono?: string | null;
   direccion?: string | null;
   sitio_web?: string | null;
+  /** The Convención the Iglesia answers to (#92); both null when there is none. */
+  convencion_nombre?: string | null;
+  convencion_contacto?: string | null;
 }
 
 export interface Ong {
@@ -242,6 +270,8 @@ export interface Ong {
   tipo_organizacion?: 'ong' | 'ekklesia';
   trial_ends_at?: string | null;
   created_at?: string;
+  convencion_nombre?: string | null;
+  convencion_contacto?: string | null;
 }
 
 export interface Invitation {
@@ -255,9 +285,50 @@ export interface Invitation {
   created_at: string;
   expires_at: string;
   ong_nombre?: string;
+  /** «Dar acceso» (#101): the Persona the invited Usuario is linked with on accepting. */
+  persona_id?: string | null;
 }
 
 export const isSimulationMode = supabaseConfig.isSimulationMode;
+
+/** The organizations of a fresh simulation: the historical ONG and the Iglesia. */
+function simulatedOngsSeed(): Ong[] {
+  const created_at = new Date().toISOString();
+  return [
+    {
+      id: SIMULATED_ONG.id,
+      nombre: 'Convención Nacional Bautista de Venezuela',
+      logo_url: SIMULATED_ONG.logo_url,
+      created_at,
+    },
+    {
+      id: SIMULATED_IGLESIA.id,
+      nombre: SIMULATED_IGLESIA.nombre,
+      logo_url: SIMULATED_IGLESIA.logo_url,
+      tipo_organizacion: 'ekklesia',
+      created_at,
+      pais: 'Venezuela',
+      direccion:
+        'Av. Principal de Ejemplo, Parroquia Candelaria, Municipio Libertador, Estado Distrito Capital, Venezuela',
+      convencion_nombre: SIMULATED_CONVENCION.nombre,
+      convencion_contacto: SIMULATED_CONVENCION.contacto,
+    },
+  ];
+}
+
+/** The message an Edge Function put in its error response, if it sent one. */
+async function functionErrorMessage(error: unknown): Promise<string | null> {
+  const context = (error as { context?: unknown }).context;
+  if (!(context instanceof Response)) return null;
+  try {
+    const body: unknown = await context.clone().json();
+    const message = (body as { error?: unknown } | null)?.error;
+    return typeof message === 'string' && message ? message : null;
+  } catch (parseError) {
+    console.warn('The Edge Function error response was not JSON:', parseError);
+    return null;
+  }
+}
 
 // =========================================================================
 // MOCK DATA PARA MODO SIMULACIÓN (INSPIRADO EN CNBV)
@@ -814,7 +885,20 @@ const initLocalStorage = () => {
   localStorage.setItem('cnbv_tasas_bcv', JSON.stringify(tasas));
 
   if (!localStorage.getItem('cnbv_beneficiaries')) {
-    localStorage.setItem('cnbv_beneficiaries', JSON.stringify(INITIAL_BENEFICIARIES));
+    localStorage.setItem(
+      'cnbv_beneficiaries',
+      JSON.stringify([...INITIAL_BENEFICIARIES, ...personasDemoIglesia()]),
+    );
+  }
+  // Usuarios of the demo Iglesia (#101), added beside whoever has signed in.
+  const storedProfiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+    string,
+    UserWithOng
+  >;
+  const demoUsers = usuariosDemoIglesia().filter((u) => !storedProfiles[u.id]);
+  if (demoUsers.length > 0) {
+    for (const u of demoUsers) storedProfiles[u.id] = u;
+    localStorage.setItem('cnbv_profiles', JSON.stringify(storedProfiles));
   }
 };
 
@@ -878,6 +962,24 @@ const ensureCategoriesAndPartidas = async () => {
 // =========================================================================
 // SERVICIOS / MÉTODOS DE LA API (SUPABASE O LOCALSTORAGE)
 // =========================================================================
+export const PERSONA_NO_EDITADA =
+  'No se guardaron los cambios: ya no puedes editar a esta Persona. Recarga el directorio.';
+
+/** The base would skip some Persona of the jornada, so nothing was deleted; the message is for the Usuario. */
+export class JornadaNoEliminada extends Error {
+  constructor(conPersonas: boolean) {
+    super(
+      conPersonas
+        ? 'No se eliminó la actividad: no puedes eliminar a todas sus Personas. Elimínala sin borrar a sus participantes o pide ayuda a Administración.'
+        : 'No se eliminó la actividad: tiene Personas registradas fuera de tu Alcance. Pide a Administración que la elimine.',
+    );
+    this.name = 'JornadaNoEliminada';
+  }
+}
+
+export const PERSONA_NO_ELIMINADA =
+  'No se pudo eliminar a esta Persona. Si tiene Cargos o cambios de Condición, solo el Administrador o el Secretario la eliminan.';
+
 export const api = {
   // --- DONANTES ---
   getDonantes: async (): Promise<Donante[]> => {
@@ -1462,7 +1564,46 @@ export const api = {
     }
   },
 
-  reconcileCashDonation: async (donationId: string): Promise<Donation> => {
+  reconcileBatch: async (pairs: ReconcileBatchPair[]): Promise<ReconcileBatchResult> => {
+    if (pairs.length === 0) {
+      return { reconciled: [], failed: [] };
+    }
+    if (!isSimulationMode && import.meta.env.VITE_APP_FRAMEWORK === 'next') {
+      return postAuthenticated<ReconcileBatchResult>(
+        '/api/reconciliation/batch',
+        { pairs },
+        'No se pudieron conciliar los movimientos seleccionados.',
+      );
+    }
+
+    const reconciled: ReconcileBatchPair[] = [];
+    const failed: Array<ReconcileBatchPair & { error: string }> = [];
+
+    for (const pair of pairs) {
+      try {
+        if (pair.kind === 'expense') {
+          await api.reconcileExpense(pair.recordId, pair.transactionId);
+        } else {
+          await api.reconcileDonation(pair.recordId, pair.transactionId);
+        }
+        reconciled.push(pair);
+      } catch (err) {
+        failed.push({
+          ...pair,
+          error: err instanceof Error ? err.message : 'No se pudo conciliar el registro.',
+        });
+      }
+    }
+
+    return { reconciled, failed };
+  },
+
+  /** In an Iglesia the movement has the description of the contribution. */
+  reconcileCashDonation: async (donationId: string, enIglesia = false): Promise<Donation> => {
+    const concepto = (d: Donation) =>
+      `[CAJA EFECTIVO] Recepción de Aporte - ${
+        enIglesia && d.reporte_origen_id ? d.descripcion : d.donante
+      }`;
     if (!isSimulationMode) {
       // 1. Obtener los detalles de la donación
       const { data: donation, error: getError } = await supabase
@@ -1480,7 +1621,7 @@ export const api = {
           {
             fecha: donation.fecha,
             referencia: 'CAJA-' + donationId.split('-')[0].toUpperCase(),
-            descripcion: `[CAJA EFECTIVO] Recepción de Aporte - ${donation.donante}`,
+            descripcion: concepto(donation),
             monto: donation.monto_original || donation.monto,
             estado: 'conciliado',
             csv_metadata: { moneda: donation.moneda, tipo: 'efectivo_caja' },
@@ -1516,7 +1657,7 @@ export const api = {
         id: virtualTxId,
         fecha: donation.fecha,
         referencia: 'CAJA-' + donationId.split('-')[0].toUpperCase(),
-        descripcion: `[CAJA EFECTIVO] Recepción de Aporte - ${donation.donante}`,
+        descripcion: concepto(donation),
         monto: donation.monto_original || donation.monto,
         estado: 'conciliado',
         csv_metadata: { moneda: donation.moneda, tipo: 'efectivo_caja' },
@@ -1533,10 +1674,11 @@ export const api = {
   },
 
   // --- DONACIONES ---
-  getDonations: async (): Promise<Donation[]> => {
+  /** The latest incomes, from the relation that fuenteDeIngresos() gives. */
+  getDonations: async (fuente: FuenteDeIngresos = 'donaciones'): Promise<Donation[]> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
-        .from('donaciones')
+        .from(fuente)
         .select('*')
         .order('fecha', { ascending: false })
         .limit(300);
@@ -1894,7 +2036,7 @@ export const api = {
     if (!isSimulationMode) {
       let query = supabase
         .from('usuarios_perfiles')
-        .select('*, ongs(id, nombre, logo_url)')
+        .select('*, ongs(id, nombre, logo_url), usuario_roles(rol)')
         .order('nombre_completo');
 
       if (ongId) {
@@ -1903,19 +2045,26 @@ export const api = {
 
       const { data, error } = await query;
       if (error) throw error;
-      return data as UserWithOng[];
+      const rows = (data ?? []) as Array<
+        PerfilGuardado & { usuario_roles?: Array<{ rol: UserRole }> | null; rol?: UserRole }
+      >;
+      return rows.map(({ usuario_roles, rol, ...user }) => ({
+        ...user,
+        roles: rolesDeFila(usuario_roles, rol),
+      }));
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        PerfilGuardado & { roles?: UserRole[]; rol?: UserRole }
       >;
       const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
       return Object.values(profiles)
         .filter((p) => !ongId || p.ong_id === ongId)
-        .map((p) => {
+        .map(({ rol, roles, ...p }) => {
           const ong = ongs.find((o) => o.id === p.ong_id);
           return {
             ...p,
+            roles: rolesDelPerfil({ rol, roles }),
             ongs: ong
               ? { nombre: ong.nombre }
               : { nombre: 'Convención Nacional Bautista de Venezuela' },
@@ -1924,10 +2073,11 @@ export const api = {
     }
   },
 
+  /** Edits the profile. The roles and the tenant change through rolesUsuarioApi. */
   updateUserProfile: async (
     userId: string,
-    updates: { rol?: UserRole; aprobado?: boolean; ong_id?: string },
-  ): Promise<UserWithOng> => {
+    updates: { aprobado?: boolean },
+  ): Promise<PerfilGuardado> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
         .from('usuarios_perfiles')
@@ -1948,13 +2098,13 @@ export const api = {
         );
       }
 
-      const updatedUser = data[0] as UserWithOng;
+      const updatedUser = data[0] as PerfilGuardado;
 
       // Si se aprobó el usuario, enviar correo de notificación usando la Edge Function
       if (updates.aprobado === true && updatedUser) {
         supabase.functions
           .invoke('notify-approval', {
-            body: { email: updatedUser.email, nombre: updatedUser.nombre_completo },
+            body: { usuarioId: updatedUser.id },
           })
           .then(({ error: fnErr }) => {
             if (fnErr) console.error('Error invoking notify-approval Edge Function:', fnErr);
@@ -1966,12 +2116,13 @@ export const api = {
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
         string,
-        UserWithOng
+        PerfilGuardado & { roles?: UserRole[] }
       >;
-      if (!profiles[userId]) throw new Error('User profile not found in simulation');
+      const anterior = profiles[userId];
+      if (!anterior) throw new Error('User profile not found in simulation');
 
       const updated = {
-        ...profiles[userId],
+        ...anterior,
         ...updates,
         updated_at: new Date().toISOString(),
       };
@@ -2108,17 +2259,25 @@ export const api = {
     }
   },
 
-  deleteJornada: async (id: string, deleteBeneficiaries: boolean): Promise<void> => {
+  deleteJornada: async (
+    id: string,
+    deleteBeneficiaries: boolean,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<void> => {
     if (!isSimulationMode) {
+      // RLS would skip those Personas without an error, and leave them behind.
+      const { data: sinAcceso, error: aError } = await supabase.rpc(
+        'jornada_con_personas_sin_acceso',
+        { p_jornada_id: id, p_eliminarlas: deleteBeneficiaries },
+      );
+      if (aError) throw aError;
+      if (sinAcceso) throw new JornadaNoEliminada(deleteBeneficiaries);
       if (deleteBeneficiaries) {
-        const { error: bError } = await supabase
-          .from('beneficiarios')
-          .delete()
-          .eq('jornada_id', id);
+        const { error: bError } = await supabase.from(fuente).delete().eq('jornada_id', id);
         if (bError) throw bError;
       } else {
         const { error: uError } = await supabase
-          .from('beneficiarios')
+          .from(fuente)
           .update({ jornada_id: null })
           .eq('jornada_id', id);
         if (uError) throw uError;
@@ -2143,14 +2302,19 @@ export const api = {
     }
   },
 
-  getBeneficiaries: async (ongId?: string): Promise<Beneficiary[]> => {
+  getBeneficiaries: async (
+    ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<Beneficiary[]> => {
     let rawList: Beneficiary[];
     if (!isSimulationMode) {
-      const SELECT_COLUMNS =
-        'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, cargo_eclesiastico, areas_ministeriales';
+      const SELECT_COLUMNS: string =
+        fuente === 'fichas_limitadas'
+          ? '*'
+          : 'id, jornada_id, nombre, apellido, cedula, sexo, fecha_nacimiento, tipo_donacion, ip_captura, ong_id, created_at, direccion, telefono, email, redes_sociales, foto_url, bautizado, grado_instruccion, enfermedad, fecha_membresia, areas_ministeriales, condicion, motivo_inactividad';
 
       let query = supabase
-        .from('beneficiarios')
+        .from(fuente)
         .select(SELECT_COLUMNS)
         .order('created_at', { ascending: false });
 
@@ -2163,7 +2327,7 @@ export const api = {
       if (error && error.code !== '42P01') {
         console.warn('Error getBeneficiaries con select optimizado, intentando fallback:', error);
         let fallbackQuery = supabase
-          .from('beneficiarios')
+          .from(fuente)
           .select('*')
           .order('created_at', { ascending: false });
         if (ongId) {
@@ -2176,7 +2340,7 @@ export const api = {
           console.warn('Error getBeneficiaries fallback:', fallbackRes.error);
         }
       }
-      rawList = (resultData as Beneficiary[]) || [];
+      rawList = (resultData as unknown as Beneficiary[] | null) || [];
     } else {
       const all = JSON.parse(localStorage.getItem('cnbv_beneficiaries') || '[]');
       rawList = ongId ? all.filter((b: any) => b.ong_id === ongId) : all;
@@ -2282,7 +2446,6 @@ export const api = {
         grado_instruccion: beneficiary.grado_instruccion,
         enfermedad: beneficiary.enfermedad,
         fecha_membresia: beneficiary.fecha_membresia,
-        cargo_eclesiastico: beneficiary.cargo_eclesiastico,
         areas_ministeriales: beneficiary.areas_ministeriales,
       });
 
@@ -2313,8 +2476,14 @@ export const api = {
         grado_instruccion: beneficiary.grado_instruccion,
         enfermedad: beneficiary.enfermedad,
         fecha_membresia: beneficiary.fecha_membresia,
-        cargo_eclesiastico: beneficiary.cargo_eclesiastico,
         areas_ministeriales: beneficiary.areas_ministeriales,
+        // Only an Administrador or a Secretario may give other than Visitante (RLS trigger).
+        ...(beneficiary.condicion
+          ? {
+              condicion: beneficiary.condicion,
+              motivo_inactividad: beneficiary.motivo_inactividad ?? null,
+            }
+          : {}),
       };
 
       let { error } = await supabase.from('beneficiarios').insert([fullDbPayload]);
@@ -2353,14 +2522,15 @@ export const api = {
     id: string,
     updates: Partial<Beneficiary>,
     ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
   ): Promise<Beneficiary> => {
     if (!isSimulationMode) {
       // 1. Obtener registro previo para actualizar la etiqueta META en tipo_donacion si existe
-      const { data: currentRecord } = await supabase
-        .from('beneficiarios')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
+      // En fichas_limitadas la actualiza la base.
+      const { data: currentRecord } =
+        fuente === 'beneficiarios'
+          ? await supabase.from(fuente).select('*').eq('id', id).maybeSingle()
+          : { data: null };
 
       const finalUpdates: Record<string, any> = { ...updates };
 
@@ -2385,12 +2555,14 @@ export const api = {
         }
       }
 
-      let query = supabase.from('beneficiarios').update(finalUpdates).eq('id', id);
+      let query = supabase.from(fuente).update(finalUpdates).eq('id', id);
       if (ongId) {
         query = query.eq('ong_id', ongId);
       }
-      const { data, error } = await query.select('*').single();
+      // RLS skips a Persona the Usuario may not edit, without an error.
+      const { data, error } = await query.select('*').maybeSingle();
       if (error) throw error;
+      if (!data) throw new Error(PERSONA_NO_EDITADA);
 
       let result = data as Beneficiary;
       if (result.tipo_donacion && Array.isArray(result.tipo_donacion)) {
@@ -2421,14 +2593,20 @@ export const api = {
     }
   },
 
-  deleteBeneficiary: async (id: string, ongId?: string): Promise<void> => {
+  deleteBeneficiary: async (
+    id: string,
+    ongId?: string,
+    fuente: FuenteDePersonas = 'beneficiarios',
+  ): Promise<void> => {
     if (!isSimulationMode) {
-      let query = supabase.from('beneficiarios').delete().eq('id', id);
+      let query = supabase.from(fuente).delete().eq('id', id);
       if (ongId) {
         query = query.eq('ong_id', ongId);
       }
-      const { error } = await query;
+      // RLS skips the rows the Usuario may not delete, without an error.
+      const { data, error } = await query.select('id');
       if (error) throw error;
+      if (!data?.length) throw new Error(PERSONA_NO_ELIMINADA);
     } else {
       const all = JSON.parse(localStorage.getItem('cnbv_beneficiaries') || '[]');
       const filtered = all.filter((b: any) => b.id !== id);
@@ -2448,19 +2626,13 @@ export const api = {
       if (error) throw error;
       return data as Ong[];
     } else {
-      let ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
-      if (ongs.length === 0) {
-        ongs = [
-          {
-            id: '11111111-1111-1111-1111-111111111111',
-            nombre: 'Convención Nacional Bautista de Venezuela',
-            logo_url: 'https://cnbv.org/wp-content/uploads/2020/09/logo-cnbv.jpg',
-            created_at: new Date().toISOString(),
-          },
-        ];
-        localStorage.setItem('cnbv_ongs', JSON.stringify(ongs));
-      }
-      return ongs;
+      const ongs = JSON.parse(localStorage.getItem('cnbv_ongs') || '[]') as Ong[];
+      // Saved lists from older versions lack the Iglesia: add whatever is missing.
+      const faltantes = simulatedOngsSeed().filter((s) => !ongs.some((o) => o.id === s.id));
+      if (faltantes.length === 0) return ongs;
+      const completas = [...ongs, ...faltantes];
+      localStorage.setItem('cnbv_ongs', JSON.stringify(completas));
+      return completas;
     }
   },
 
@@ -2469,7 +2641,7 @@ export const api = {
       const { data, error } = await supabase
         .from('ongs')
         .select(
-          'id, nombre, logo_url, tipo_organizacion, plan, estado, created_at, trial_ends_at, rif_identificacion, pais, telefono, direccion, sitio_web',
+          'id, nombre, logo_url, tipo_organizacion, plan, estado, created_at, trial_ends_at, rif_identificacion, pais, telefono, direccion, sitio_web, convencion_nombre, convencion_contacto',
         )
         .eq('id', id)
         .maybeSingle();
@@ -3102,8 +3274,10 @@ export const requisitionsApi = {
     rol: UserRole;
     ong_id: string;
     invitado_por?: string;
+    persona_id?: string;
   }): Promise<Invitation> => {
-    const token = `inv-${Math.random().toString(36).substring(2, 10)}${Math.random().toString(36).substring(2, 10)}`;
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const token = `inv-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     const payload = {
@@ -3114,6 +3288,7 @@ export const requisitionsApi = {
       estado: 'pendiente' as const,
       invitado_por: params.invitado_por || null,
       expires_at: expiresAt,
+      ...(params.persona_id ? { persona_id: params.persona_id } : {}),
     };
 
     if (!isSimulationMode) {
@@ -3170,16 +3345,11 @@ export const requisitionsApi = {
   getInvitationByToken: async (token: string): Promise<Invitation> => {
     if (!isSimulationMode) {
       const { data, error } = await supabase
-        .from('invitaciones')
-        .select('*, ongs(nombre)')
-        .eq('token', token.trim())
-        .single();
-      if (error) throw error;
-      const inv = data as any;
-      return {
-        ...inv,
-        ong_nombre: inv.ongs?.nombre || 'Organización',
-      } as Invitation;
+        .rpc('invitacion_por_token', { p_token: token.trim() })
+        .maybeSingle<Invitation>();
+      if (error) throw new Error('No se pudo consultar la invitación.', { cause: error });
+      if (!data) throw new Error('La invitación no existe, ya fue utilizada o ha expirado.');
+      return { ...data, ong_nombre: data.ong_nombre || 'Organización' };
     } else {
       const list = JSON.parse(localStorage.getItem('cnbv_invitations') || '[]') as Invitation[];
       const found = list.find((i) => i.token === token.trim() && i.estado === 'pendiente');
@@ -3213,7 +3383,13 @@ export const requisitionsApi = {
         },
       );
 
-      if (fnError) throw new Error(fnError.message || 'Error al activar la cuenta.');
+      if (fnError) {
+        throw new Error(
+          (await functionErrorMessage(fnError)) ??
+            'No se pudo activar la cuenta. Inténtalo de nuevo.',
+          { cause: fnError },
+        );
+      }
       if (fnData?.error) throw new Error(fnData.error);
 
       // Sign the user in automatically after account activation
@@ -3232,15 +3408,23 @@ export const requisitionsApi = {
       }
 
       const userId = `user-inv-${Date.now()}`;
-      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}');
+      const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
+        string,
+        UserWithOng
+      >;
+      // «Dar acceso» (#101): link with the Persona, as the database does, if it is still free.
+      const personaId = inv.persona_id ?? null;
+      const personaTomada =
+        personaId !== null && Object.values(profiles).some((p) => p.persona_id === personaId);
       profiles[userId] = {
         id: userId,
         email: inv.email,
         nombre_completo: params.nombreCompleto.trim(),
-        rol: inv.rol,
+        roles: [inv.rol],
         aprobado: true,
         ong_id: inv.ong_id,
         created_at: new Date().toISOString(),
+        persona_id: personaTomada ? null : personaId,
       };
       localStorage.setItem('cnbv_profiles', JSON.stringify(profiles));
     }

@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const SENDER_EMAIL = Deno.env.get('SENDER_EMAIL') || 'onboarding@resend.dev';
@@ -10,6 +10,67 @@ const corsHeaders = {
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type, traceparent, tracestate, baggage, x-supabase-api-version',
 };
+
+// The roles an Administrador gives, by type of tenant: the same lists as
+// EKKLESIA_ROLE_OPTIONS and ONG_ROLE_OPTIONS in src/utils/rolePermissions.ts.
+const ROLES_DE_IGLESIA = [
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'lider_ministerio',
+  'auditor_iglesia',
+  'secretario',
+];
+const ROLES_DE_ONG = [
+  'coordinador',
+  'director',
+  'auditor',
+  'auxiliar_campo',
+  'donante',
+  'administrador',
+];
+const ROLES_CONOCIDOS = [...ROLES_DE_IGLESIA, ...ROLES_DE_ONG, 'super_admin'];
+/** The platform panel also gives these, in any organization (es_rol_de_organizacion in the base). */
+const ROLES_DE_PLATAFORMA = ['administrador', 'super_admin'];
+const ADMIN_ROLES = ['administrador', 'admin_iglesia', 'super_admin'];
+
+class ForbiddenError extends Error {}
+
+/** The Roles de sistema of a Usuario in their current tenant (usuario_roles). */
+async function rolesDe(
+  supabase: SupabaseClient,
+  usuarioId: string,
+  ongId: string | null,
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('usuario_roles')
+    .select('rol, ong_id')
+    .eq('usuario_id', usuarioId);
+  if (error) throw new Error('Forbidden: could not verify administrator roles');
+  return (data ?? []).filter((fila) => fila.ong_id === ongId).map((fila) => fila.rol);
+}
+
+/** Leaves the Usuario with exactly this role, in this tenant. */
+async function darRol(
+  supabase: SupabaseClient,
+  usuarioId: string,
+  rol: string,
+  ongId: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('fijar_acceso_usuario', {
+    p_usuario_id: usuarioId,
+    p_roles: [rol],
+    p_ong_id: ongId,
+  });
+  if (!error) return;
+  // PGRST202: the base does not have the command yet (#89). There the single role still gives it.
+  if (error.code !== 'PGRST202') throw error;
+  const { error: legacyError } = await supabase
+    .from('usuarios_perfiles')
+    .update({ rol, ong_id: ongId })
+    .eq('id', usuarioId);
+  if (legacyError) throw legacyError;
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -43,19 +104,17 @@ serve(async (req) => {
     // Get the calling administrator's profile to know their ONG
     const { data: adminProfile, error: profileError } = await supabase
       .from('usuarios_perfiles')
-      .select('rol, ong_id, nombre_completo')
+      .select('ong_id, nombre_completo, aprobado')
       .eq('id', user.id)
       .single();
 
-    if (profileError || !adminProfile) {
+    if (profileError || !adminProfile?.aprobado) {
       throw new Error('Forbidden: could not verify administrator profile');
     }
 
-    if (
-      adminProfile.rol !== 'administrador' &&
-      adminProfile.rol !== 'admin_iglesia' &&
-      adminProfile.rol !== 'super_admin'
-    ) {
+    const callerRoles = await rolesDe(supabase, user.id, adminProfile.ong_id);
+    const isSuperAdmin = callerRoles.includes('super_admin');
+    if (!callerRoles.some((r) => ADMIN_ROLES.includes(r))) {
       throw new Error('Forbidden: Only administrators can create users');
     }
 
@@ -65,34 +124,43 @@ serve(async (req) => {
       throw new Error('Missing required fields: email, password, nombre_completo, rol');
     }
 
+    if (!ROLES_CONOCIDOS.includes(rol)) {
+      throw new Error('Invalid role');
+    }
+
     // The ong_id to assign: super_admin can specify, admin uses their own ONG
-    const targetOngId =
-      adminProfile.rol === 'super_admin' ? ong_id || adminProfile.ong_id : adminProfile.ong_id;
+    const targetOngId = isSuperAdmin ? ong_id || adminProfile.ong_id : adminProfile.ong_id;
 
     if (!targetOngId) {
       throw new Error('Cannot determine target ONG for user creation');
     }
 
-    // Get ONG name for the welcome email
-    const { data: ongData } = await supabase
+    // Get the ONG's type, to validate the role, and its name for the welcome email
+    const { data: ongData, error: ongError } = await supabase
       .from('ongs')
-      .select('nombre')
+      .select('nombre, tipo_organizacion')
       .eq('id', targetOngId)
       .single();
     const ongNombre = ongData?.nombre || 'la Organización';
 
-    // 1. Create Auth User — aprobado: false (PENDIENTE DE ACTIVACIÓN)
-    // El usuario pasa a ACTIVO automáticamente en su primer inicio de sesión.
+    // The role belongs to the organization's type
+    if (ongError || !ongData) {
+      throw new Error('Could not verify the organization');
+    }
+    const rolesPermitidos = [
+      ...(ongData.tipo_organizacion === 'ekklesia' ? ROLES_DE_IGLESIA : ROLES_DE_ONG),
+      ...(isSuperAdmin ? ROLES_DE_PLATAFORMA : []),
+    ];
+    if (!rolesPermitidos.includes(rol)) {
+      throw new ForbiddenError('Forbidden: role not allowed for this organization');
+    }
+
+    // 1. Create Auth User
     const { data: authData, error: createError } = await supabase.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: {
-        nombre_completo,
-        rol,
-        ong_id: targetOngId,
-        aprobado: false,
-      },
+      user_metadata: { nombre_completo },
     });
 
     if (createError) throw createError;
@@ -100,19 +168,29 @@ serve(async (req) => {
     // 2. Wait briefly to allow the DB trigger to run
     await new Promise((resolve) => setTimeout(resolve, 800));
 
-    // 3. Upsert the profile as PENDIENTE DE ACTIVACIÓN (aprobado: false)
+    // 3. Put the profile in the organization, still without access
     const { error: upsertError } = await supabase.from('usuarios_perfiles').upsert({
       id: authData.user.id,
       email,
       nombre_completo,
-      rol,
       aprobado: false,
       ong_id: targetOngId,
     });
 
     if (upsertError) throw upsertError;
 
-    // 4. Send welcome email with credentials via Resend (if configured)
+    // 4. Replace the initial role with the chosen one
+    await darRol(supabase, authData.user.id, rol, targetOngId);
+
+    // 5. An Administrador created the account: that is its approval. It goes last,
+    // so an account left without the chosen role has no access.
+    const { error: approvalError } = await supabase
+      .from('usuarios_perfiles')
+      .update({ aprobado: true })
+      .eq('id', authData.user.id);
+    if (approvalError) throw approvalError;
+
+    // 6. Send welcome email with credentials via Resend (if configured)
     let emailResult: { sent: boolean; warning?: string } = { sent: false };
 
     if (RESEND_API_KEY) {
@@ -138,7 +216,7 @@ serve(async (req) => {
                 <strong>${adminProfile.nombre_completo || 'Un Administrador'}</strong> ha creado tu cuenta en el sistema de auditoría y donaciones <strong>MATEO</strong> para la organización <strong>${ongNombre}</strong>.
               </p>
               <p style="font-size: 14px; color: #334155; margin-bottom: 16px;">
-                Tu cuenta está lista. Para activarla, inicia sesión con las siguientes credenciales:
+                Tu cuenta está lista. Inicia sesión con las siguientes credenciales:
               </p>
               <div style="background-color: #f8fafc; padding: 18px; border-radius: 8px; margin-bottom: 24px; border: 1px solid #e2e8f0; line-height: 2;">
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Organización:</strong> <span style="color: #0f172a;">${ongNombre}</span></p>
@@ -146,15 +224,12 @@ serve(async (req) => {
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Correo de acceso:</strong> <span style="color: #0f172a;">${email}</span></p>
                 <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Contraseña temporal:</strong> <span style="color: #800020; font-weight: 700; font-family: monospace;">${password}</span></p>
               </div>
-              <p style="font-size: 13px; color: #64748b; margin-bottom: 20px;">
-                ⚠️ Tu cuenta aparece como <strong>Pendiente de Activación</strong> hasta que inicies sesión por primera vez. Una vez que ingreses, quedará activada automáticamente.
-              </p>
               <p style="font-size: 13px; color: #ef4444; margin-bottom: 20px;">
                 🔒 Por seguridad, cambia tu contraseña después de iniciar sesión.
               </p>
               <div style="text-align: center; margin: 30px 0;">
                 <a href="${loginUrl}" style="background-color: #800020; color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px; display: inline-block;">
-                  Activar mi Cuenta — Iniciar Sesión
+                  Iniciar Sesión
                 </a>
               </div>
               <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
@@ -197,7 +272,7 @@ serve(async (req) => {
     const msg = error instanceof Error ? error.message : String(error);
     return new Response(JSON.stringify({ error: msg }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
+      status: error instanceof ForbiddenError ? 403 : 400,
     });
   }
 });

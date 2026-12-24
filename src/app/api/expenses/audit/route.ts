@@ -15,6 +15,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticatedTenant(request, allowedRoles);
   if ('response' in auth) return auth.response;
+  if (auth.tipoOrganizacion === 'ekklesia') {
+    return Response.json(
+      { error: 'Módulo legado de ONG deshabilitado para Mateo Ekklesia.' },
+      { status: 403 },
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();

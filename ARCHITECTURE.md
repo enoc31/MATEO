@@ -21,7 +21,7 @@ flowchart LR
   Next --> Slack[Signed Slack webhook handler]
 ```
 
-The GCS upload path uses the `gcs-signed-url` Edge Function and a short-lived Google access token. Other integrations and Supabase functions remain in place. Public registration metadata is generated server-side; `/api/registro` is rewritten to `/registro`. Slack requests to the Next.js handler require a valid signature and timestamp.
+Files go to GCS through the `gcs-signed-url` Edge Function: with an upload role they are stored under `uploads/<organization>/`, and the public forms use `uploads/publico/`. Other integrations and Supabase functions remain in place. Public registration metadata is generated server-side; `/api/registro` is rewritten to `/registro`. Slack requests to the Next.js handler require a valid signature and timestamp.
 
 ## Financial request and tenant boundaries
 
@@ -41,7 +41,7 @@ sequenceDiagram
   BFF-->>Browser: JSON response
 ```
 
-`src/server/authenticatedTenant.ts` validates the bearer token, loads the user profile and checks role and approval. The BFF uses the anonymous key with the user's token, not a service-role key. Current handlers cover internal income (`/api/incomes/internal`), expense registration (`/api/expenses`), expense audit (`/api/expenses/audit`) and reconciliation (`/api/reconciliation`). Their validation and role rules differ by operation; RLS remains the database enforcement layer.
+`src/server/authenticatedTenant.ts` validates the bearer token, loads the user profile and checks role and approval. It reads the user's set of Roles de sistema from `usuario_roles` and authorizes an operation when any of those roles allows it (ADR 0005). The BFF uses the anonymous key with the user's token, not a service-role key. Current handlers cover internal income (`/api/incomes/internal`), expense registration (`/api/expenses`), expense audit (`/api/expenses/audit`) and reconciliation (`/api/reconciliation`). Their validation and role rules differ by operation; RLS remains the database enforcement layer.
 
 Reconciliation calls `reconcile_financial_record`, a security-invoker PostgreSQL function that locks the pending bank transaction and updates both records in one transaction. The tenant-reference migration checks the relevant references on writes. Neither migration should be assumed applied to a remote database; audit existing references before deployment. The UI and database policies currently disagree on some expense-audit roles and require a business decision.
 
@@ -53,7 +53,7 @@ Without configured Supabase values, the app runs in simulation using browser loc
 
 - `src/app/`: routes, layouts and route handlers.
 - `src/features/` and `src/components/`: feature screens and shared UI; some compatibility wrappers still use React Router.
-- `src/context/`: authentication and notification state.
+- `src/context/`: authentication, notification and role-label state (the active Iglesia's own names for its Roles de sistema).
 - `src/services/`: existing client services, BFF client and command validation.
 - `src/server/`: server-side authentication and tenant resolution.
 - `supabase/migrations/`, `supabase/functions/`: database changes and Edge Functions.

@@ -19,12 +19,6 @@ DECLARE
         'López', 'Gómez', 'Flores', 'Morales', 'Romero', 'Mendoza', 'Castillo', 
         'Silva', 'Vargas', 'Rojas', 'Medina', 'Moreno', 'Gutiérrez', 'Navarro', 'Torres'
     ];
-    v_cargos TEXT[] := ARRAY[
-        'PASTOR / OBISPO O SIMILAR',
-        'DIÁCONO / ANCIANO O SIMILAR',
-        'MINISTRO / COORDINADOR / LÍDER O SIMILAR',
-        'MIEMBRO GENERAL', 'MIEMBRO GENERAL', 'MIEMBRO GENERAL', 'MIEMBRO GENERAL'
-    ];
     v_instruccion TEXT[] := ARRAY['Bachillerato', 'Técnico', 'Universitario', 'Posgrado'];
     v_enfermedades TEXT[] := ARRAY['Ninguna', 'Ninguna', 'Ninguna', 'Hipertensión leve', 'Alergia a AINEs', 'Ninguna'];
     v_direcciones TEXT[] := ARRAY['Av. Universidad', 'Urb. Santa Fe', 'Calle Las Flores', 'Av. Bolívar', 'Urb. El Bosque', 'Av. Francisco de Miranda'];
@@ -35,7 +29,6 @@ DECLARE
     v_sexo TEXT;
     v_fnac DATE;
     v_fmemb DATE;
-    v_cargo TEXT;
     v_bautizado BOOLEAN;
     v_phone TEXT;
     v_email TEXT;
@@ -109,7 +102,6 @@ BEGIN
 
         v_fnac := DATE '1965-01-01' + (floor(random() * 14000)::int * INTERVAL '1 day');
         v_fmemb := DATE '2018-01-01' + (floor(random() * 2500)::int * INTERVAL '1 day');
-        v_cargo := v_cargos[1 + floor(random() * array_length(v_cargos, 1))::int];
         v_bautizado := (random() > 0.25); -- 75% Bautizados
 
         v_phone := '04' || (ARRAY['14', '24', '12', '16'])[1 + floor(random() * 4)::int] || '-' || (1000000 + floor(random() * 9000000))::text;
@@ -125,14 +117,11 @@ BEGIN
             'grado_instruccion', v_instruccion[1 + floor(random() * array_length(v_instruccion, 1))::int],
             'enfermedad', v_enfermedades[1 + floor(random() * array_length(v_enfermedades, 1))::int],
             'fecha_membresia', v_fmemb,
-            'cargo_eclesiastico', v_cargo,
             'areas_ministeriales', ARRAY['PROCLAMACIÓN', 'ADORACIÓN', 'SERVICIO']
         );
 
         v_tipo_donacion := ARRAY[
-            CASE WHEN v_bautizado THEN 'Bautizado' ELSE 'Activo' END,
             'Ekklesia',
-            v_cargo,
             'META:' || v_meta::text
         ];
 
@@ -160,7 +149,6 @@ BEGIN
                 grado_instruccion,
                 enfermedad,
                 fecha_membresia,
-                cargo_eclesiastico,
                 areas_ministeriales
             ) VALUES (
                 v_ben_id_str,
@@ -182,7 +170,6 @@ BEGIN
                 v_meta->>'grado_instruccion',
                 v_meta->>'enfermedad',
                 v_fmemb,
-                v_cargo,
                 ARRAY['PROCLAMACIÓN', 'ADORACIÓN', 'SERVICIO']
             );
         EXCEPTION WHEN undefined_column THEN

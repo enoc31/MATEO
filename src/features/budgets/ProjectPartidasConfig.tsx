@@ -16,6 +16,7 @@ import { api } from '../../services/api';
 import type { ExpenseCategory, PartidaGasto, Project } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../components/NotificationProvider';
+import { hasAnyRole, hasRole } from '../../utils/rolePermissions';
 
 export const ProjectPartidasConfig: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -38,11 +39,8 @@ export const ProjectPartidasConfigContent: React.FC<{
   const [saving, setSaving] = useState(false);
 
   /** Solo administradores y directores pueden editar; auditores solo leen */
-  const canEdit =
-    profile?.rol === 'administrador' ||
-    profile?.rol === 'director' ||
-    profile?.rol === 'super_admin';
-  const isReadOnly = profile?.rol === 'auditor';
+  const canEdit = hasAnyRole(profile, ['administrador', 'director', 'super_admin']);
+  const isReadOnly = hasRole(profile, 'auditor') && !canEdit;
 
   // ── Fetch Catalog & Project-Partida Relations ──────────────────────────────
 

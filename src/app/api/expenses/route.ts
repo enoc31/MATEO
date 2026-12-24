@@ -16,6 +16,12 @@ const allowedRoles = new Set([
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticatedTenant(request, allowedRoles);
   if ('response' in auth) return auth.response;
+  if (auth.tipoOrganizacion === 'ekklesia') {
+    return Response.json(
+      { error: 'Módulo legado de ONG deshabilitado para Mateo Ekklesia.' },
+      { status: 403 },
+    );
+  }
   const { supabase, ongId, userId } = auth;
   let input: unknown;
   let row: ReturnType<typeof parseExpense>;

@@ -43,7 +43,7 @@ const AGENTS_REGISTRY = [
     description:
       'Gestor automatizado de notificaciones y comunicaciones por correo a miembros, pastores y administradores.',
     keyFunctions: [
-      'Automatización y orquestación de Supabase Edge Functions (`notify-registration`, `notify-approval`, `notify-invitation`).',
+      'Automatización y orquestación de Supabase Edge Functions (`notify-registration`, `notify-approval`, `notify-invitation`, `notify-expense-signature`).',
       'Despacho automático de notificaciones de bienvenida y registro cuando se postula un nuevo miembro.',
       'Envío de alertas en tiempo real sobre la aprobación de solicitudes benéficas y confirmación de donaciones.',
       'Generación y distribución de enlaces seguros de invitación para pastores, líderes y auditores.',
@@ -90,6 +90,20 @@ const AGENTS_REGISTRY = [
       'Sincronización de Design Tokens (colores, tipografías, radios, sombras) entre Figma y el sistema de marca MATEO en `src/index.css`.',
       'Auditoría y rediseño de flujos críticos (donaciones públicas, conciliación BCV, auditoría, estados vacíos/carga/error) bajo criterios WCAG 2.1 AA/AAA y diseño mobile-first.',
       'Implementación de componentes UI reutilizables en `src/components/` y vistas en `src/features/` cumpliendo `ARCHITECTURE.md` y `AGENTS.md`.',
+    ],
+  },
+  {
+    name: 'Expenses & Double-Entry Accounting Agent (`expenses-accounting-agent`)',
+    emoji: '📒',
+    role: 'Especialista en Módulo de Gastos, Contabilidad de Partida Doble y Control Presupuestario',
+    description:
+      'Ingeniero full-stack y especialista contable encargado de desarrollar el módulo de gastos con imputación contable automática por partida doble (Debe = Haber) y afectación atómica del presupuesto por proyecto y partida.',
+    keyFunctions: [
+      'Definido en `.agents/agents/expenses-accounting-agent/` (`agent.json` y `SYSTEM_PROMPT.md`).',
+      'Desarrollo del módulo de gastos en `src/features/expenses/`, BFF en `src/app/api/expenses/` y servicios/validadores en `src/services/`.',
+      'Imputación contable automática bajo partida doble (`SUM(debe) = SUM(haber)`), mapeo de partidas a cuentas contables, asientos inmutables y reversiones por contra-asiento.',
+      'Rebaja y control presupuestario atómico sobre `presupuestos` (`monto_comprometido`, `monto_ejecutado`, `saldo_disponible`) con bloqueo `FOR UPDATE` y control de sobregiro.',
+      'Diseño de migraciones PostgreSQL con RPCs atómicas `SECURITY INVOKER`, aislamiento multi-tenant (RLS por `ong_id`) y suite de pruebas en Vitest y PostgreSQL local.',
     ],
   },
 ];

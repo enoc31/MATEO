@@ -16,7 +16,14 @@ import {
   CalendarRange,
   Calculator,
   Landmark,
+  Settings,
+  Banknote,
+  Network,
 } from 'lucide-react';
+import { IGLESIA_SYSTEM_ROLES, hasAnyRole } from '../utils/rolePermissions';
+
+export type OrganizationType = 'ong' | 'ekklesia';
+export type NavigationSectionGroup = 'principal' | 'operacion' | 'gestion';
 
 export interface MenuItemConfig {
   id: string;
@@ -26,6 +33,38 @@ export interface MenuItemConfig {
   roles: string[];
   /** Módulo planteado pero aún no disponible: se muestra atenuado y sin navegación. */
   disabled?: boolean;
+}
+
+export interface NavigationSubmoduleConfig {
+  id: string;
+  label: string;
+  to: string;
+  iconName?: string;
+  roles: string[];
+  /** Segmentos de ruta (/app/<segmento>) que activan este submódulo. */
+  matchPaths: string[];
+  disabled?: boolean;
+}
+
+export interface NavigationModuleConfig {
+  id: string;
+  label: string;
+  iconName: string;
+  color: string;
+  section: NavigationSectionGroup;
+  /** Ruta directa cuando el módulo no tiene submódulos o como respaldo. */
+  to?: string;
+  roles: string[];
+  matchPaths?: string[];
+  disabled?: boolean;
+  submodules: NavigationSubmoduleConfig[];
+}
+
+export interface ResolvedNavigationModule extends NavigationModuleConfig {
+  /** Ruta efectiva al hacer clic en el módulo en la barra lateral (primer submódulo habilitado). */
+  defaultTo: string | null;
+  /** True si el módulo está deshabilitado explícitamente o no tiene submódulos habilitados. */
+  isDisabled: boolean;
 }
 
 const getOngMenuItems = (): MenuItemConfig[] => [
@@ -131,22 +170,6 @@ const getOngMenuItems = (): MenuItemConfig[] => [
  */
 const getEkklesiaMenuItems = (): MenuItemConfig[] => [
   {
-    id: 'dashboard',
-    label: 'Tablero General',
-    iconName: 'LayoutDashboard',
-    color: '#714B67',
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-      'donante',
-    ],
-  },
-  {
     id: 'organization',
     label: 'Perfil de la Iglesia',
     iconName: 'Building',
@@ -176,6 +199,7 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
       'admin_iglesia',
       'tesorero',
       'pastor',
+      'lider_ministerio',
       'secretario',
       'coordinador',
       'director',
@@ -183,12 +207,11 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
     ],
   },
   {
-    id: 'jornadas',
+    id: 'estructura',
     label: 'Estructura y Ministerios',
-    iconName: 'CalendarDays',
-    color: '#F59E0B',
-    roles: ['administrador', 'admin_iglesia', 'pastor', 'director', 'coordinador'],
-    disabled: true,
+    iconName: 'Network',
+    color: '#6366F1',
+    roles: [...IGLESIA_SYSTEM_ROLES],
   },
   {
     id: 'finance',
@@ -221,22 +244,6 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
       'director',
       'auditor',
     ],
-  },
-  {
-    id: 'budgets',
-    label: 'Presupuesto',
-    iconName: 'PieChart',
-    color: '#EF4444',
-    roles: [
-      'administrador',
-      'admin_iglesia',
-      'tesorero',
-      'pastor',
-      'auditor_iglesia',
-      'auditor',
-      'director',
-    ],
-    disabled: true,
   },
   {
     id: 'accounting',
@@ -293,9 +300,595 @@ const getEkklesiaMenuItems = (): MenuItemConfig[] => [
   },
 ];
 
-export const getMenuItems = (tipoOrganizacion?: 'ong' | 'ekklesia'): MenuItemConfig[] =>
+export const getMenuItems = (tipoOrganizacion?: OrganizationType): MenuItemConfig[] =>
   tipoOrganizacion === 'ekklesia' ? getEkklesiaMenuItems() : getOngMenuItems();
 export const menuItems: MenuItemConfig[] = getMenuItems('ong');
+
+const ALL_EKKLESIA_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'pastor',
+  'lider_ministerio',
+  'auditor_iglesia',
+  'secretario',
+  'director',
+  'coordinador',
+  'auditor',
+  'donante',
+  'auxiliar_campo',
+];
+
+const ALL_ONG_ROLES = [
+  'administrador',
+  'director',
+  'coordinador',
+  'auditor',
+  'donante',
+  'auxiliar_campo',
+];
+
+const getEkklesiaNavigationModules = (): NavigationModuleConfig[] => [
+  {
+    id: 'tesoreria',
+    label: 'Tesorería',
+    iconName: 'Landmark',
+    color: '#0D9488',
+    section: 'operacion',
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'auditor',
+      'director',
+    ],
+    submodules: [
+      {
+        id: 'tesoreria-tablero',
+        label: 'Tablero',
+        to: '/app/tesoreria',
+        iconName: 'LayoutDashboard',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'auditor',
+          'director',
+        ],
+        matchPaths: ['tesoreria'],
+      },
+      {
+        id: 'pagos-pendientes',
+        label: 'Pagos pendientes',
+        to: '/app/pagos-pendientes',
+        iconName: 'ClipboardList',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+        matchPaths: ['pagos-pendientes'],
+      },
+      {
+        id: 'anticipos',
+        label: 'Anticipos',
+        to: '/app/anticipos',
+        iconName: 'Wallet',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+        matchPaths: ['anticipos'],
+      },
+      {
+        id: 'cuentas-pago',
+        label: 'Cuentas de pago',
+        to: '/app/cuentas-pago',
+        iconName: 'Landmark',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+        matchPaths: ['cuentas-pago'],
+      },
+      {
+        id: 'bancos',
+        label: 'Bancos',
+        to: '/app/reconciliation',
+        iconName: 'Scale',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia'],
+        matchPaths: ['reconciliation', 'importar-extracto'],
+      },
+      {
+        id: 'efectivo',
+        label: 'Efectivo',
+        to: '/app/arqueo-efectivo',
+        iconName: 'Banknote',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'director'],
+        matchPaths: ['arqueo-efectivo'],
+      },
+    ],
+  },
+  {
+    id: 'ingresos-gastos',
+    label: 'Ingresos y Gastos',
+    iconName: 'Wallet',
+    color: '#10B981',
+    section: 'operacion',
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'lider_ministerio',
+      'coordinador',
+      'director',
+      'auditor',
+    ],
+    submodules: [
+      {
+        id: 'ingresos-gastos-tablero',
+        label: 'Tablero',
+        to: '/app/ingresos-gastos',
+        iconName: 'LayoutDashboard',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'director',
+          'auditor',
+        ],
+        matchPaths: ['ingresos-gastos'],
+      },
+      {
+        id: 'finance',
+        label: 'Ingresos',
+        to: '/app/finance',
+        iconName: 'Wallet',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'director',
+          'auditor',
+        ],
+        matchPaths: ['finance', 'registrar-aporte', 'nuevo-ingreso', 'incomes'],
+      },
+      {
+        id: 'expenses',
+        label: 'Gastos',
+        to: '/app/expenses',
+        iconName: 'ClipboardList',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'lider_ministerio',
+          'coordinador',
+          'director',
+          'auditor',
+        ],
+        matchPaths: ['expenses'],
+      },
+      {
+        id: 'registrar-gasto',
+        label: 'Registrar gasto',
+        to: '/app/registrar-gasto',
+        iconName: 'ClipboardList',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'lider_ministerio'],
+        matchPaths: ['registrar-gasto'],
+      },
+      {
+        id: 'configuracion-gastos',
+        label: 'Configuración de gastos',
+        to: '/app/configuracion-gastos',
+        iconName: 'Settings',
+        roles: ['administrador', 'admin_iglesia', 'tesorero'],
+        matchPaths: ['configuracion-gastos'],
+      },
+    ],
+  },
+  {
+    id: 'presupuestos',
+    label: 'Presupuestos',
+    iconName: 'PieChart',
+    color: '#4F46E5',
+    section: 'operacion',
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'tesorero',
+      'pastor',
+      'auditor_iglesia',
+      'auditor',
+      'lider_ministerio',
+    ],
+    submodules: [
+      {
+        id: 'presupuestos-main',
+        label: 'Presupuestos y Partidas',
+        to: '/app/presupuestos',
+        iconName: 'PieChart',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'auditor_iglesia',
+          'auditor',
+          'lider_ministerio',
+        ],
+        matchPaths: ['presupuestos'],
+      },
+    ],
+  },
+  {
+    id: 'accounting',
+    label: 'Contabilidad',
+    iconName: 'Calculator',
+    color: '#06B6D4',
+    section: 'operacion',
+    roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia', 'auditor'],
+    submodules: [
+      {
+        id: 'accounting-hub',
+        label: 'Panel Contable',
+        to: '/app/accounting',
+        iconName: 'Calculator',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'auditor_iglesia', 'auditor'],
+        matchPaths: ['accounting'],
+      },
+    ],
+  },
+  {
+    id: 'comunidad',
+    label: 'Comunidad',
+    iconName: 'UserCheck',
+    color: '#EC4899',
+    section: 'gestion',
+    roles: [...IGLESIA_SYSTEM_ROLES, 'coordinador', 'director', 'auxiliar_campo'],
+    submodules: [
+      {
+        id: 'miembros',
+        label: 'Miembros y Comunidad',
+        to: '/app/miembros',
+        iconName: 'UserCheck',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'tesorero',
+          'pastor',
+          'lider_ministerio',
+          'secretario',
+          'coordinador',
+          'director',
+          'auxiliar_campo',
+        ],
+        matchPaths: ['miembros'],
+      },
+      {
+        id: 'estructura',
+        label: 'Estructura y Ministerios',
+        to: '/app/estructura',
+        iconName: 'Network',
+        roles: [...IGLESIA_SYSTEM_ROLES],
+        matchPaths: ['estructura'],
+      },
+      {
+        id: 'calendar',
+        label: 'Calendario',
+        to: '/app/calendar',
+        iconName: 'CalendarRange',
+        roles: [
+          'administrador',
+          'admin_iglesia',
+          'pastor',
+          'lider_ministerio',
+          'secretario',
+          'director',
+          'coordinador',
+          'auxiliar_campo',
+        ],
+        matchPaths: ['calendar'],
+        disabled: true,
+      },
+    ],
+  },
+  {
+    id: 'inventory',
+    label: 'Inventario',
+    iconName: 'Package',
+    color: '#8B5CF6',
+    section: 'gestion',
+    to: '/app/inventory',
+    matchPaths: ['inventory'],
+    roles: [
+      'administrador',
+      'admin_iglesia',
+      'pastor',
+      'lider_ministerio',
+      'director',
+      'coordinador',
+    ],
+    disabled: true,
+    submodules: [],
+  },
+  {
+    id: 'configuracion',
+    label: 'Configuración',
+    iconName: 'Settings',
+    color: '#2563EB',
+    section: 'gestion',
+    roles: ALL_EKKLESIA_ROLES,
+    submodules: [
+      {
+        id: 'organization',
+        label: 'Perfil de la Iglesia',
+        to: '/app/organization',
+        iconName: 'Building',
+        roles: ALL_EKKLESIA_ROLES,
+        matchPaths: ['organization'],
+      },
+      {
+        id: 'tasas',
+        label: 'Monedas y Tasas',
+        to: '/app/tasas',
+        iconName: 'ArrowRightLeft',
+        roles: ['administrador', 'admin_iglesia', 'tesorero', 'director'],
+        matchPaths: ['tasas'],
+      },
+      {
+        id: 'users',
+        label: 'Gestión de Usuarios',
+        to: '/app/users',
+        iconName: 'Users',
+        roles: ['administrador', 'admin_iglesia'],
+        matchPaths: ['users'],
+      },
+    ],
+  },
+];
+
+const getOngNavigationModules = (): NavigationModuleConfig[] => [
+  {
+    id: 'dashboard',
+    label: 'Tablero',
+    iconName: 'LayoutDashboard',
+    color: '#714B67',
+    section: 'principal',
+    to: '/app/dashboard',
+    matchPaths: ['dashboard'],
+    roles: ['administrador', 'auditor', 'director', 'donante'],
+    submodules: [],
+  },
+  {
+    id: 'tesoreria',
+    label: 'Tesorería',
+    iconName: 'Landmark',
+    color: '#14B8A6',
+    section: 'operacion',
+    roles: ['administrador', 'director'],
+    submodules: [
+      {
+        id: 'reconciliation',
+        label: 'Conciliación Bancaria',
+        to: '/app/reconciliation',
+        iconName: 'Scale',
+        roles: ['administrador'],
+        matchPaths: ['reconciliation', 'importar-extracto'],
+      },
+      {
+        id: 'arqueo-efectivo',
+        label: 'Arqueo de Efectivo',
+        to: '/app/arqueo-efectivo',
+        iconName: 'Banknote',
+        roles: ['administrador', 'director'],
+        matchPaths: ['arqueo-efectivo'],
+      },
+    ],
+  },
+  {
+    id: 'ingresos-gastos',
+    label: 'Ingresos y Gastos',
+    iconName: 'Wallet',
+    color: '#10B981',
+    section: 'operacion',
+    roles: ['administrador', 'director', 'coordinador', 'auditor'],
+    submodules: [
+      {
+        id: 'incomes',
+        label: 'Donaciones e Ingresos',
+        to: '/app/incomes',
+        iconName: 'Wallet',
+        roles: ['administrador', 'director', 'auditor'],
+        matchPaths: ['incomes', 'nuevo-ingreso', 'registrar-aporte', 'finance'],
+      },
+      {
+        id: 'requisitions',
+        label: 'Solicitudes de Gasto',
+        to: '/app/requisitions',
+        iconName: 'ClipboardList',
+        roles: ['administrador', 'coordinador', 'director'],
+        matchPaths: ['requisitions', 'expenses'],
+      },
+      {
+        id: 'field-entry',
+        label: 'Comprobantes y Gastos',
+        to: '/app/field-entry',
+        iconName: 'Camera',
+        roles: ['administrador', 'coordinador', 'director'],
+        matchPaths: ['field-entry'],
+      },
+    ],
+  },
+  {
+    id: 'accounting',
+    label: 'Contabilidad',
+    iconName: 'Calculator',
+    color: '#06B6D4',
+    section: 'operacion',
+    roles: ['administrador', 'auditor'],
+    submodules: [
+      {
+        id: 'audit',
+        label: 'Auditoría de Fondos',
+        to: '/app/audit',
+        iconName: 'Search',
+        roles: ['administrador', 'auditor'],
+        matchPaths: ['audit', 'audit-detail', 'accounting'],
+      },
+    ],
+  },
+  {
+    id: 'budgets',
+    label: 'Presupuesto',
+    iconName: 'PieChart',
+    color: '#EF4444',
+    section: 'operacion',
+    roles: ['administrador', 'auditor', 'director'],
+    submodules: [
+      {
+        id: 'budgets-main',
+        label: 'Presupuestos y Proyectos',
+        to: '/app/budgets',
+        iconName: 'PieChart',
+        roles: ['administrador', 'auditor', 'director'],
+        matchPaths: ['budgets', 'create-project', 'budget-wizard', 'project-partidas'],
+      },
+      {
+        id: 'catalog',
+        label: 'Catálogo de Partidas',
+        to: '/app/catalog',
+        iconName: 'Tag',
+        roles: ['administrador', 'director'],
+        matchPaths: ['catalog'],
+      },
+    ],
+  },
+  {
+    id: 'comunidad',
+    label: 'Comunidad',
+    iconName: 'UserCheck',
+    color: '#EC4899',
+    section: 'gestion',
+    roles: ['administrador', 'coordinador', 'director', 'auxiliar_campo'],
+    submodules: [
+      {
+        id: 'miembros',
+        label: 'Beneficiarios',
+        to: '/app/miembros',
+        iconName: 'UserCheck',
+        roles: ['administrador', 'coordinador', 'director', 'auxiliar_campo'],
+        matchPaths: ['miembros'],
+      },
+      {
+        id: 'jornadas',
+        label: 'Jornadas de Campo',
+        to: '/app/jornadas',
+        iconName: 'CalendarDays',
+        roles: ['administrador', 'director', 'coordinador'],
+        matchPaths: ['jornadas'],
+      },
+    ],
+  },
+  {
+    id: 'configuracion',
+    label: 'Configuración',
+    iconName: 'Settings',
+    color: '#2563EB',
+    section: 'gestion',
+    roles: ALL_ONG_ROLES,
+    submodules: [
+      {
+        id: 'organization',
+        label: 'Perfil de la Organización',
+        to: '/app/organization',
+        iconName: 'Building',
+        roles: ALL_ONG_ROLES,
+        matchPaths: ['organization'],
+      },
+      {
+        id: 'tasas',
+        label: 'Tasas BCV',
+        to: '/app/tasas',
+        iconName: 'ArrowRightLeft',
+        roles: ['administrador', 'director'],
+        matchPaths: ['tasas'],
+      },
+      {
+        id: 'users',
+        label: 'Gestión de Usuarios',
+        to: '/app/users',
+        iconName: 'Users',
+        roles: ['administrador'],
+        matchPaths: ['users'],
+      },
+    ],
+  },
+];
+
+export const getNavigationModules = (
+  tipoOrganizacion?: OrganizationType,
+): NavigationModuleConfig[] =>
+  tipoOrganizacion === 'ekklesia' ? getEkklesiaNavigationModules() : getOngNavigationModules();
+
+/**
+ * Filtra los módulos y submódulos visibles para los Roles de sistema del Usuario
+ * (basta con que uno de ellos tenga acceso) y calcula la ruta por defecto (primer
+ * submódulo habilitado) para abrir al pulsar el módulo en el sidebar.
+ */
+export const getVisibleNavigationModules = (
+  tipoOrganizacion: OrganizationType | undefined,
+  userRoles: readonly string[],
+): ResolvedNavigationModule[] => {
+  const result: ResolvedNavigationModule[] = [];
+  const holder = { roles: userRoles };
+
+  for (const mod of getNavigationModules(tipoOrganizacion)) {
+    if (!hasAnyRole(holder, mod.roles)) continue;
+
+    if (mod.submodules.length === 0) {
+      const isDisabled = Boolean(mod.disabled);
+      result.push({
+        ...mod,
+        defaultTo: isDisabled ? null : (mod.to ?? `/app/${mod.id}`),
+        isDisabled,
+      });
+      continue;
+    }
+
+    const visibleSubmodules = mod.submodules.filter((sub) => hasAnyRole(holder, sub.roles));
+    if (visibleSubmodules.length === 0) continue;
+
+    const firstEnabled = visibleSubmodules.find((sub) => !sub.disabled);
+    const isDisabled = Boolean(mod.disabled) || !firstEnabled;
+
+    result.push({
+      ...mod,
+      submodules: visibleSubmodules,
+      defaultTo: isDisabled ? null : (firstEnabled?.to ?? null),
+      isDisabled,
+    });
+  }
+
+  return result;
+};
+
+export const isSubmoduleActive = (
+  submodule: NavigationSubmoduleConfig,
+  currentPath: string,
+): boolean => submodule.matchPaths.includes(currentPath);
+
+export const resolveActiveModule = (
+  modules: ResolvedNavigationModule[],
+  currentPath: string,
+): ResolvedNavigationModule | undefined =>
+  modules.find(
+    (mod) =>
+      mod.matchPaths?.includes(currentPath) ||
+      mod.submodules.some((sub) => sub.matchPaths.includes(currentPath)),
+  );
 
 export const getMenuIcon = (name: string, size = 20) => {
   const props = { size, strokeWidth: 1.5 };
@@ -334,6 +927,12 @@ export const getMenuIcon = (name: string, size = 20) => {
       return <Calculator {...props} />;
     case 'Landmark':
       return <Landmark {...props} />;
+    case 'Settings':
+      return <Settings {...props} />;
+    case 'Banknote':
+      return <Banknote {...props} />;
+    case 'Network':
+      return <Network {...props} />;
     default:
       return null;
   }

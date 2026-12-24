@@ -17,6 +17,7 @@ import { formatUsd } from '../../utils/formatters';
 import {
   buildAccountBreakdown,
   buildCategoryBreakdown,
+  buildDailyTrend,
   buildMonthlyTrend,
   sumTrendTotal,
 } from '../../utils/financeTrends';
@@ -26,11 +27,12 @@ export interface FinanceTrendChartsProps {
   cuentas?: CuentaReceptora[];
 }
 
-type RangeMonths = 6 | 12;
+type TrendRange = '30d' | '6m' | '12m';
 
-const RANGE_OPTIONS: { value: RangeMonths; label: string }[] = [
-  { value: 6, label: '6 meses' },
-  { value: 12, label: '12 meses' },
+const RANGE_OPTIONS: ReadonlyArray<{ value: TrendRange; label: string; testId: string }> = [
+  { value: '30d', label: '30 Días', testId: 'trend-range-30d' },
+  { value: '6m', label: '6 meses', testId: 'trend-range-6' },
+  { value: '12m', label: '12 meses', testId: 'trend-range-12' },
 ];
 
 const CATEGORY_COLORS = [
@@ -101,11 +103,14 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
   donations,
   cuentas = [],
 }) => {
-  const [rangeMonths, setRangeMonths] = useState<RangeMonths>(6);
+  const [trendRange, setTrendRange] = useState<TrendRange>('6m');
 
-  const monthlyData = useMemo(
-    () => buildMonthlyTrend(donations, { months: rangeMonths }),
-    [donations, rangeMonths],
+  const trendData = useMemo(
+    () =>
+      trendRange === '30d'
+        ? buildDailyTrend(donations, { days: 30 })
+        : buildMonthlyTrend(donations, { months: trendRange === '12m' ? 12 : 6 }),
+    [donations, trendRange],
   );
 
   const categoryData = useMemo(() => buildCategoryBreakdown(donations), [donations]);
@@ -122,7 +127,7 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
   );
 
   const hasDonations = donations.length > 0;
-  const periodTotal = sumTrendTotal(monthlyData);
+  const periodTotal = sumTrendTotal(trendData);
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }} data-testid="finance-trend-charts">
@@ -152,14 +157,14 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
             style={{ display: 'flex', gap: '0.35rem' }}
           >
             {RANGE_OPTIONS.map((option) => {
-              const active = option.value === rangeMonths;
+              const active = option.value === trendRange;
               return (
                 <button
                   key={option.value}
                   type="button"
-                  onClick={() => setRangeMonths(option.value)}
+                  onClick={() => setTrendRange(option.value)}
                   aria-pressed={active}
-                  data-testid={`trend-range-${option.value}`}
+                  data-testid={option.testId}
                   style={{
                     padding: '0.25rem 0.6rem',
                     borderRadius: '999px',
@@ -182,7 +187,7 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
             <div style={emptyStyle}>Aún no hay aportes registrados para graficar.</div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <AreaChart data={trendData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="financeTrendFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
@@ -190,7 +195,7 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="label" {...AXIS_STYLE} />
+                <XAxis dataKey="label" {...AXIS_STYLE} minTickGap={trendRange === '30d' ? 20 : 5} />
                 <YAxis
                   {...AXIS_STYLE}
                   width={52}
@@ -202,7 +207,9 @@ export const FinanceTrendCharts: React.FC<FinanceTrendChartsProps> = ({
                     money(value as number),
                     name === 'totalUsd' ? 'Aportes' : name,
                   ]}
-                  labelFormatter={(label) => `Mes: ${label}`}
+                  labelFormatter={(label) =>
+                    trendRange === '30d' ? `Día: ${label}` : `Mes: ${label}`
+                  }
                 />
                 <Area
                   type="monotone"
