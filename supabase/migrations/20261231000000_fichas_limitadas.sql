@@ -19,6 +19,9 @@
 SET lock_timeout = '5s';
 SET statement_timeout = '30s';
 
+-- Ensure huella_url exists on older remote schemas before leer_fichas_limitadas() selects it.
+ALTER TABLE public.beneficiarios ADD COLUMN IF NOT EXISTS huella_url TEXT;
+
 -- As in 20261229000000, without tesorero, auditor_iglesia and auditor. The
 -- policies of beneficiarios ask it. The same list as FICHA_COMPLETA_ROLES in
 -- the app.
