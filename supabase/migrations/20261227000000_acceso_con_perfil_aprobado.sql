@@ -50,6 +50,8 @@ $$;
 -- Nothing in the base calls it any more (#89), but until it is dropped it
 -- follows the same rule. Empty, not NULL: «NULL NOT IN (...)» is not true, and
 -- an IF would go on.
+-- squawk-ignore ban-drop-function
+DROP FUNCTION IF EXISTS public.get_user_role();
 CREATE OR REPLACE FUNCTION public.get_user_role()
 RETURNS TEXT
 LANGUAGE sql
