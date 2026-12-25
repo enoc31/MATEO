@@ -28,27 +28,43 @@ SET statement_timeout = '30s';
 -- -----------------------------------------------------------------------------
 -- categorias_gasto
 -- -----------------------------------------------------------------------------
-ALTER POLICY "Actualización de categorias propias" ON public.categorias_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  )
-  WITH CHECK (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'categorias_gasto' AND policyname = 'Actualización de categorias propias') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Actualización de categorias propias" ON public.categorias_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+        WITH CHECK (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
 
-ALTER POLICY "Eliminación de categorias propias" ON public.categorias_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'categorias_gasto' AND policyname = 'Eliminación de categorias propias') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Eliminación de categorias propias" ON public.categorias_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
 
-ALTER POLICY "Inserción de categorias propias" ON public.categorias_gasto
-  WITH CHECK (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'categorias_gasto' AND policyname = 'Inserción de categorias propias') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Inserción de categorias propias" ON public.categorias_gasto
+        WITH CHECK (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
+END
+$$;
 
 -- -----------------------------------------------------------------------------
 -- categorias_ingreso
@@ -103,21 +119,33 @@ ALTER POLICY "categorias_ingreso_public_read" ON public.categorias_ingreso
 -- -----------------------------------------------------------------------------
 -- comprobantes_gasto
 -- -----------------------------------------------------------------------------
-ALTER POLICY "Administradores pueden eliminar comprobantes de su ONG" ON public.comprobantes_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'comprobantes_gasto' AND policyname = 'Administradores pueden eliminar comprobantes de su ONG') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Administradores pueden eliminar comprobantes de su ONG" ON public.comprobantes_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
 
-ALTER POLICY "Auditores y Admins modifican comprobantes de su ONG" ON public.comprobantes_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
-  )
-  WITH CHECK (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
-  );
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'comprobantes_gasto' AND policyname = 'Auditores y Admins modifican comprobantes de su ONG') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Auditores y Admins modifican comprobantes de su ONG" ON public.comprobantes_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
+        )
+        WITH CHECK (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
+        )
+    $sql$;
+  END IF;
+END
+$$;
 
 ALTER POLICY "Coordinadores pueden insertar comprobantes" ON public.comprobantes_gasto
   WITH CHECK (
@@ -189,11 +217,19 @@ ALTER POLICY "Actualizacion de donaciones por ong" ON public.donaciones
     ])
   );
 
-ALTER POLICY "Eliminacion de donaciones por ong" ON public.donaciones
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'donaciones' AND policyname = 'Eliminacion de donaciones por ong') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Eliminacion de donaciones por ong" ON public.donaciones
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'auditor', 'director'])
+        )
+    $sql$;
+  END IF;
+END
+$$;
 
 ALTER POLICY "Insercion de donaciones por ong" ON public.donaciones
   WITH CHECK (
@@ -265,27 +301,43 @@ ALTER POLICY "ongs_admin_update" ON public.ongs
 -- -----------------------------------------------------------------------------
 -- partidas_gasto
 -- -----------------------------------------------------------------------------
-ALTER POLICY "Actualizacion de partidas por ong" ON public.partidas_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  )
-  WITH CHECK (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partidas_gasto' AND policyname = 'Actualizacion de partidas por ong') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Actualizacion de partidas por ong" ON public.partidas_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+        WITH CHECK (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
 
-ALTER POLICY "Eliminacion de partidas por ong" ON public.partidas_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partidas_gasto' AND policyname = 'Eliminacion de partidas por ong') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Eliminacion de partidas por ong" ON public.partidas_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
 
-ALTER POLICY "Escritura de partidas por ong" ON public.partidas_gasto
-  WITH CHECK (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partidas_gasto' AND policyname = 'Escritura de partidas por ong') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Escritura de partidas por ong" ON public.partidas_gasto
+        WITH CHECK (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
+END
+$$;
 
 -- -----------------------------------------------------------------------------
 -- reportes_aportes
@@ -321,11 +373,19 @@ ALTER POLICY "reportes_aportes_finance_update" ON public.reportes_aportes
 -- -----------------------------------------------------------------------------
 -- solicitudes_gasto
 -- -----------------------------------------------------------------------------
-ALTER POLICY "Administradores pueden eliminar solicitudes de su ONG" ON public.solicitudes_gasto
-  USING (
-    ong_id = public.get_user_ong_id()
-    AND public.has_any_role(ARRAY['administrador', 'director'])
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'solicitudes_gasto' AND policyname = 'Administradores pueden eliminar solicitudes de su ONG') THEN
+    EXECUTE $sql$
+      ALTER POLICY "Administradores pueden eliminar solicitudes de su ONG" ON public.solicitudes_gasto
+        USING (
+          ong_id = public.get_user_ong_id()
+          AND public.has_any_role(ARRAY['administrador', 'director'])
+        )
+    $sql$;
+  END IF;
+END
+$$;
 
 ALTER POLICY "Coordinadores pueden crear solicitudes" ON public.solicitudes_gasto
   WITH CHECK (
