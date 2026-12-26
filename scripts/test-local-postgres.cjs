@@ -97,7 +97,11 @@ async function main() {
           'database/patch_sync_profile_to_auth_trigger.sql',
           {
             file: `supabase/migrations/${RETIRAR_ROL_UNICO}`,
-            falla: 'function sync_user_profile_to_auth_metadata(); index perfiles_por_rol',
+            falla:
+              'no conoce: function perfil_entero(); function rol_entre_comentarios(); ' +
+              'function sync_user_profile_to_auth_metadata(); index perfiles_por_rol; ' +
+              'trigger tr_sync_user_profile_to_auth_metadata on table usuarios_perfiles; ' +
+              'trigger ver_fila on table usuarios_perfiles',
           },
           'tests/local-postgres/retirar-rol-unico-sin-lectores.sql',
           `supabase/migrations/${RETIRAR_ROL_UNICO}`,

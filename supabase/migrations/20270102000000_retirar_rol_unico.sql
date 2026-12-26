@@ -164,7 +164,11 @@ CREATE CONSTRAINT TRIGGER trg_usuario_roles_conservan_uno
 -- -----------------------------------------------------------------------------
 -- DROP COLUMN takes indexes and constraints with it without a word, and
 -- PostgreSQL does not know what the body of a function reads: a trigger with
--- NEW.rol would only fail on the next edit of a profile. So look for both.
+-- NEW.rol would only fail on the next edit of a profile. So look for both, and
+-- accept no trigger on these tables but the known ones, whatever it reads.
+--
+-- What it cannot see: SQL that a function builds as text, and a whole row
+-- passed on under the name of its table, as in to_jsonb(p).
 DO $$
 DECLARE
   v_objetos TEXT;
@@ -192,14 +196,42 @@ BEGIN
         WHERE d.classid = 'pg_constraint'::regclass AND k.oid = d.objid AND k.contype = 'n'
       )
   ),
+  disparadores AS (
+    SELECT pg_describe_object('pg_trigger'::regclass, t.oid, 0) AS objeto
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_proc p ON p.oid = t.tgfoid
+    WHERE t.tgrelid IN ('public.usuarios_perfiles'::regclass, 'public.usuario_roles'::regclass)
+      AND NOT t.tgisinternal
+      AND (c.relname::text, t.tgname::text, p.pronamespace::regnamespace || '.' || p.proname) NOT IN (
+        ('usuarios_perfiles', 'trg_guard_usuarios_perfiles_update', 'public.guard_usuarios_perfiles_update'),
+        ('usuarios_perfiles', 'trg_soltar_persona', 'public.usuarios_perfiles_soltar_persona'),
+        ('usuarios_perfiles', 'trg_usuario_roles_mover_tenant', 'public.usuario_roles_mover_tenant'),
+        ('usuarios_perfiles', 'trg_validar_persona', 'public.usuarios_perfiles_validar_persona'),
+        ('usuario_roles', 'trg_usuario_roles_conservan_uno', 'public.usuario_roles_conservan_uno')
+      )
+  ),
   funciones AS (
     SELECT
       p.oid,
-      p.prosrc AS cuerpo,
-      -- Without comments nor texts, which may say «rol» in a message.
-      regexp_replace(p.prosrc, '--[^\n]*|/\*.*?\*/|''(?:[^'']|'''')*''', ' ', 'g') AS codigo
+      c.cuerpo,
+      -- Without texts, which may say «rol» in a message, nor quoted names, and
+      -- with single spaces.
+      regexp_replace(
+        replace(regexp_replace(c.cuerpo, '''(?:[^'']|'''')*''', ' ', 'g'), '"', ''),
+        '\s+', ' ', 'g'
+      ) AS codigo
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
+    -- Without comments. A text is kept as it is: it may contain «--».
+    CROSS JOIN LATERAL (
+      SELECT regexp_replace(
+        p.prosrc,
+        '(''(?:[^'']|'''')*'')|--[^\n]*|/\*(?:[^*]|\*+[^*/])*\*+/',
+        '\1 ',
+        'g'
+      ) AS cuerpo
+    ) AS c
     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
       AND p.oid <> 'public.get_user_role()'::regprocedure
   ),
@@ -229,13 +261,27 @@ BEGIN
           AND sentencia !~* '\musuario_roles\M'
           AND sentencia ~* '(?<![.\w])rol\M'
       )
+      -- The whole row, whose «rol» may be read later: SELECT *, p.*
+      OR EXISTS (
+        SELECT 1
+        FROM regexp_split_to_table(f.codigo, ';') AS sentencia
+        WHERE sentencia ~* '\musuarios_perfiles\M'
+          AND sentencia ~* '(\m(select|distinct|returning)|,)\s*\*|\w\.\*'
+      )
+      -- A variable with the shape of the row.
+      OR f.codigo ~* '\musuarios_perfiles\s*%\s*rowtype'
+      OR f.codigo ~* '(?<!\m(from|join|into|update|only|using))\s(public\.)?usuarios_perfiles\s*(;|:=|\mdefault\M)'
   )
   SELECT string_agg(o.objeto, '; ' ORDER BY o.objeto)
   INTO v_objetos
-  FROM (SELECT objeto FROM dependientes UNION SELECT objeto FROM lectoras) AS o;
+  FROM (
+    SELECT objeto FROM dependientes
+    UNION SELECT objeto FROM disparadores
+    UNION SELECT objeto FROM lectoras
+  ) AS o;
 
   IF v_objetos IS NOT NULL THEN
-    RAISE EXCEPTION 'No se retira el rol único: todavía lo usan objetos que esta migración no conoce: %', v_objetos
+    RAISE EXCEPTION 'No se retira el rol único: lo usan, o podrían usarlo, objetos que esta migración no conoce: %', v_objetos
       USING HINT = 'Pásalos a usuario_roles, o bórralos si ya no hacen falta, antes de repetir la migración.';
   END IF;
 END;
