@@ -158,6 +158,10 @@ describe('Finance Figma Data Tables', () => {
         onFeedback={vi.fn()}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: /Ver comprobante/ }));
+    expect(within(screen.getByRole('dialog')).getByText(/€ 100,00/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+
     fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }));
     const dialogo = within(screen.getByRole('dialog'));
     expect(dialogo.getByText(/100,00/)).toBeInTheDocument();

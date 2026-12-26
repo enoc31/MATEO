@@ -18,7 +18,7 @@ import {
 import type { BankTransaction, Donation } from '../../services/api';
 import { financeApi, findDuplicateReferences, type ReporteAporte } from '../../services/financeApi';
 import { formatAmount, formatDateForFrontEnd, formatUsd, formatVes } from '../../utils/formatters';
-import { formatCurrencyByCode } from '../../utils/currencyDenominations';
+import { formatCurrencyByCode, formatRateByCode } from '../../utils/currencyDenominations';
 import { formatCategoriaAporte } from '../../utils/rolePermissions';
 import '../../components/DataTable.css';
 
@@ -51,9 +51,9 @@ const montoRecibido = (rep: ReporteAporte) => {
 
 const tasaAplicada = (rep: ReporteAporte) => {
   if (rep.interno?.divisa) {
-    return `${formatAmount(rep.interno.tasa_divisa ?? 0, 4)} ${rep.interno.divisa === 'EUR' ? '$/€' : 'COP/$'}`;
+    return formatRateByCode(rep.interno.tasa_divisa ?? 0, rep.interno.divisa);
   }
-  return rep.tasa_bcv ? `${formatAmount(rep.tasa_bcv, 4)} Bs/$` : 'N/A';
+  return rep.tasa_bcv ? formatRateByCode(rep.tasa_bcv, rep.moneda) : 'N/A';
 };
 
 interface VerificationQueueTabProps {
@@ -875,9 +875,7 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                 </h3>
                 <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   {previewReport.miembro_nombre || previewReport.nombre_aportante || 'Aportante'} ·{' '}
-                  {previewReport.moneda === 'VES'
-                    ? formatVes(previewReport.monto_original)
-                    : formatUsd(previewReport.monto_original)}
+                  {montoRecibido(previewReport)}
                   {!previewReport.comprobante_url && ' · (Imagen de prueba)'}
                 </div>
               </div>

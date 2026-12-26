@@ -31,11 +31,8 @@ import { InternalControlModal } from '../../components/InternalControlModal';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import './Reconciliation.css';
 
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
-
-const formatVesCurrency = (amount: number) =>
-  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'VES' }).format(amount);
+const formatCurrency = (amount: number, currency: Donation['moneda'] = 'USD') =>
+  new Intl.NumberFormat('es-VE', { style: 'currency', currency }).format(amount);
 
 export interface ReconciliationItem {
   id: string;
@@ -233,10 +230,8 @@ export const Reconciliation: React.FC = () => {
     allTransactions,
   ]);
 
-  const formatTxAmount = (tx: BankTransaction) => {
-    const isVES = tx.csv_metadata?.moneda === 'VES';
-    return isVES ? formatVesCurrency(tx.monto) : formatCurrency(tx.monto);
-  };
+  const formatTxAmount = (tx: BankTransaction) =>
+    formatCurrency(tx.monto, tx.csv_metadata?.moneda ?? 'USD');
 
   const getTxUsdSubtitle = (tx: BankTransaction) => {
     if (tx.csv_metadata?.moneda !== 'VES') return null;

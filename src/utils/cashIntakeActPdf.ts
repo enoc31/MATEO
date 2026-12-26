@@ -3,10 +3,11 @@ import autoTable from 'jspdf-autotable';
 import {
   CURRENCY_CONES,
   formatCurrencyByCode,
+  formatRateByCode,
   type CashCurrencyCode,
   type ConeCountSummary,
 } from './currencyDenominations';
-import { formatAmount, formatDateForFrontEnd, formatUsd } from './formatters';
+import { formatDateForFrontEnd, formatUsd } from './formatters';
 import { formatCategoriaAporte, type IncomeCategoryOption } from './rolePermissions';
 
 export interface CashActDonationItem {
@@ -358,9 +359,7 @@ export function generateCashIntakeActPdf({
       item.moneda === 'USD'
         ? '1,0000 (Base USD)'
         : item.tasa_bcv
-          ? `${formatAmount(item.tasa_bcv, 4)} ${
-              item.moneda === 'EUR' ? '$/€' : item.moneda === 'COP' ? 'COP/$' : 'Bs/$'
-            }`
+          ? formatRateByCode(item.tasa_bcv, item.moneda)
           : 'N/A';
 
     const key = `${categoriaLabel}::${item.moneda}::${rateLabel}`;
