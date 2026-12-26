@@ -18,6 +18,7 @@ import { financeApi } from '../../services/financeApi';
 import { leeAportesSinCedula } from '../../services/fuentes';
 import { iglesiaDe } from '../../services/organizacion';
 import { useNotifications } from '../../components/NotificationProvider';
+import { formatCurrencyByCode } from '../../utils/currencyDenominations';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
 import { CargosDePersona } from './CargosDePersona';
@@ -107,8 +108,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
   // Calculate financial metrics for this member
   const totalUSD = memberDonations
-    .filter((d) => d.moneda === 'USD')
-    .reduce((sum, d) => sum + (Number(d.monto) || 0), 0);
+    .filter((d) => d.moneda !== 'VES')
+    .reduce((sum, d) => sum + (Number(d.monto_usd || d.monto) || 0), 0);
 
   const totalVES = memberDonations
     .filter((d) => d.moneda === 'VES')
@@ -1222,8 +1223,10 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                               color: '#10B981',
                             }}
                           >
-                            {d.moneda === 'VES' ? 'Bs. ' : '$ '}
-                            {Number(d.monto).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            {formatCurrencyByCode(
+                              Number(d.monto_original || d.monto),
+                              d.moneda || 'USD',
+                            )}
                           </td>
                         </tr>
                       ))}
