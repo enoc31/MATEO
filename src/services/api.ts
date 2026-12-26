@@ -5,7 +5,6 @@ import type { UserRole } from '../context/AuthContext';
 import type { Condicion, MotivoInactividad } from './condicion';
 import { personasDemoIglesia, usuariosDemoIglesia } from './personasDemo';
 import { rolesDelPerfil } from '../utils/rolePermissions';
-import { rolesDeFila } from './rolUnicoTransitorio';
 export type { UserRole };
 import { uploadToGCS } from './storage';
 import { SIMULATED_CONVENCION, SIMULATED_IGLESIA, SIMULATED_ONG } from './simulatedTenants';
@@ -2046,11 +2045,11 @@ export const api = {
       const { data, error } = await query;
       if (error) throw error;
       const rows = (data ?? []) as Array<
-        PerfilGuardado & { usuario_roles?: Array<{ rol: UserRole }> | null; rol?: UserRole }
+        PerfilGuardado & { usuario_roles?: Array<{ rol: UserRole }> | null }
       >;
-      return rows.map(({ usuario_roles, rol, ...user }) => ({
+      return rows.map(({ usuario_roles, ...user }) => ({
         ...user,
-        roles: rolesDeFila(usuario_roles, rol),
+        roles: (usuario_roles ?? []).map((fila) => fila.rol),
       }));
     } else {
       const profiles = JSON.parse(localStorage.getItem('cnbv_profiles') || '{}') as Record<
@@ -2093,9 +2092,7 @@ export const api = {
       }
 
       if (!data || data.length === 0) {
-        throw new Error(
-          'No se pudo actualizar el perfil en la base de datos debido a las políticas RLS. Por favor ejecuta el script de migración fix_user_update_rls.sql en el SQL Editor de Supabase.',
-        );
+        throw new Error('No se guardó el cambio: no tienes permiso para editar a este Usuario.');
       }
 
       const updatedUser = data[0] as PerfilGuardado;

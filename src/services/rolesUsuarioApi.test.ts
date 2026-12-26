@@ -2,15 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const config = vi.hoisted(() => ({ isSimulationMode: true }));
 const rpc = vi.hoisted(() => vi.fn());
-const update = vi.hoisted(() => vi.fn());
 
 vi.mock('../supabaseConfig', () => ({ supabaseConfig: config }));
 vi.mock('../supabaseClient', () => ({
   supabase: {
     rpc,
-    from: () => ({
-      update: (cambios: unknown) => ({ eq: () => ({ select: () => update(cambios) }) }),
-    }),
   },
 }));
 
@@ -140,37 +136,6 @@ describe('Changing the roles with Supabase', () => {
   beforeEach(() => {
     config.isSimulationMode = false;
     rpc.mockReset();
-    update.mockReset();
-  });
-
-  describe('while the base lacks the new commands', () => {
-    const PLATAFORMA = { roles: ['super_admin'] };
-    beforeEach(() => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
-      update.mockResolvedValue({ data: [{ id: 'u-1' }], error: null });
-    });
-
-    it('writes the single role, with the tenant when it changes', async () => {
-      await rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', { roles: ['administrador'] });
-      expect(update).toHaveBeenLastCalledWith({ rol: 'auditor' });
-      await rolesUsuarioApi.fijarAcceso('u-1', ['director'], 'ong-2', PLATAFORMA);
-      expect(update).toHaveBeenLastCalledWith({ rol: 'director', ong_id: 'ong-2' });
-    });
-
-    it('never drops roles it cannot write', async () => {
-      await expect(
-        rolesUsuarioApi.fijarAcceso('u-1', ['pastor', 'tesorero'], 'ong-2', PLATAFORMA),
-      ).rejects.toThrow('No se pudieron guardar los roles');
-      expect(update).not.toHaveBeenCalled();
-    });
-
-    it('does not report as saved a write that RLS ignored', async () => {
-      update.mockResolvedValue({ data: [], error: null });
-      await expect(
-        rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', { roles: ['administrador'] }),
-      ).rejects.toThrow('No se pudieron guardar los roles');
-    });
   });
 
   it('sends the whole set at once and resolves with what the base kept', async () => {
@@ -182,6 +147,24 @@ describe('Changing the roles with Supabase', () => {
     expect(rpc).toHaveBeenCalledWith('cambiar_roles_usuario', {
       p_usuario_id: 'u-1',
       p_roles: ['tesorero', 'pastor'],
+    });
+  });
+
+  it('changes the role in an ONG, and the access from the platform, with their commands', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+
+    await rolesUsuarioApi.cambiarEnOng('u-1', 'auditor', { roles: ['administrador'] });
+    expect(rpc).toHaveBeenLastCalledWith('cambiar_rol_usuario_ong', {
+      p_usuario_id: 'u-1',
+      p_rol: 'auditor',
+    });
+    await rolesUsuarioApi.fijarAcceso('u-1', ['pastor', 'tesorero'], 'ong-2', {
+      roles: ['super_admin'],
+    });
+    expect(rpc).toHaveBeenLastCalledWith('fijar_acceso_usuario', {
+      p_usuario_id: 'u-1',
+      p_roles: ['pastor', 'tesorero'],
+      p_ong_id: 'ong-2',
     });
   });
 
