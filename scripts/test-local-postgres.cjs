@@ -85,12 +85,12 @@ async function main() {
           'tests/local-postgres/cargo-eclesiastico-after-95.sql',
           // First, with a cargo that would be lost: it must abort and change nothing.
           {
-            file: 'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
+            file: 'supabase/migrations/20270101000000_retirar_cargo_eclesiastico.sql',
             falla: 'No se retira cargo_eclesiastico: 1 cargos',
           },
           'tests/local-postgres/cargo-eclesiastico-aborted-check.sql',
-          'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
-          'supabase/migrations/20261226000000_retirar_cargo_eclesiastico.sql',
+          'supabase/migrations/20270101000000_retirar_cargo_eclesiastico.sql',
+          'supabase/migrations/20270101000000_retirar_cargo_eclesiastico.sql',
           'tests/local-postgres/cargo-eclesiastico-check.sql',
         ],
       },
