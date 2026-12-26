@@ -15,11 +15,15 @@ INSERT INTO auth.users (id, email) VALUES
   ('d2000000-0000-0000-0000-000000000c01', 'suscripcion-super@example.test');
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000c01', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000c01', aprobado = true
 WHERE id = 'a2000000-0000-0000-0000-000000000c01';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000c01';
 UPDATE public.usuarios_perfiles
-SET rol = 'super_admin', aprobado = true
+SET aprobado = true
 WHERE id = 'd2000000-0000-0000-0000-000000000c01';
+UPDATE public.usuario_roles SET rol = 'super_admin'
+WHERE usuario_id = 'd2000000-0000-0000-0000-000000000c01';
 
 -- ── The Administrador of the Iglesia ────────────────────────────────────
 SELECT set_config('request.jwt.claim.sub', 'a2000000-0000-0000-0000-000000000c01', true);

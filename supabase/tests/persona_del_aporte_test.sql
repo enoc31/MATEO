@@ -13,15 +13,24 @@ INSERT INTO auth.users (id, email) VALUES
   ('a2000000-0000-0000-0000-000000000230', 'aportes-a-tesorero@example.test'),
   ('a3000000-0000-0000-0000-000000000230', 'aportes-a-secretario@example.test'),
   ('b2000000-0000-0000-0000-000000000230', 'aportes-b-tesorero@example.test');
-UPDATE public.usuarios_perfiles SET aprobado = true, rol = 'tesorero',
+UPDATE public.usuarios_perfiles
+SET aprobado = true,
   ong_id = 'a1000000-0000-0000-0000-000000000230'
 WHERE id = 'a2000000-0000-0000-0000-000000000230';
-UPDATE public.usuarios_perfiles SET aprobado = true, rol = 'secretario',
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000230';
+UPDATE public.usuarios_perfiles
+SET aprobado = true,
   ong_id = 'a1000000-0000-0000-0000-000000000230'
 WHERE id = 'a3000000-0000-0000-0000-000000000230';
-UPDATE public.usuarios_perfiles SET aprobado = true, rol = 'tesorero',
+UPDATE public.usuario_roles SET rol = 'secretario'
+WHERE usuario_id = 'a3000000-0000-0000-0000-000000000230';
+UPDATE public.usuarios_perfiles
+SET aprobado = true,
   ong_id = 'b1000000-0000-0000-0000-000000000230'
 WHERE id = 'b2000000-0000-0000-0000-000000000230';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000230';
 
 INSERT INTO public.beneficiarios (id, ong_id, nombre, apellido, cedula) VALUES
   ('persona-a-230', 'a1000000-0000-0000-0000-000000000230', 'Ana', 'Rojas', 'V-12.345.678'),

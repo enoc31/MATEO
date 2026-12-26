@@ -1,9 +1,8 @@
--- A profile edit from the app never moves a Usuario to another Iglesia or ONG,
--- and never grants or removes the platform super admin role. Only the super
--- admin, trusted SECURITY DEFINER code and the service role may do that.
+-- A profile edit from the app never moves a Usuario to another Iglesia or ONG.
+-- Only the super admin, trusted SECURITY DEFINER code and the service role may.
 BEGIN;
 
-SELECT plan(11);
+SELECT plan(6);
 
 INSERT INTO public.ongs (id, nombre) VALUES
   ('a1000000-0000-0000-0000-0000000000f1', 'Iglesia A guard'),
@@ -17,17 +16,23 @@ INSERT INTO auth.users (id, email) VALUES
   ('d2000000-0000-0000-0000-0000000000f1', 'guard-super@example.test');
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-0000000000f1', rol = 'tesorero', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-0000000000f1', aprobado = true
 WHERE id = 'a2000000-0000-0000-0000-0000000000f1';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a2000000-0000-0000-0000-0000000000f1';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-0000000000f1', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-0000000000f1', aprobado = true
 WHERE id = 'a3000000-0000-0000-0000-0000000000f1';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'a3000000-0000-0000-0000-0000000000f1';
 UPDATE public.usuarios_perfiles
 SET ong_id = 'a1000000-0000-0000-0000-0000000000f1', aprobado = true
 WHERE id = 'a4000000-0000-0000-0000-0000000000f1';
 UPDATE public.usuarios_perfiles
-SET ong_id = NULL, rol = 'super_admin', aprobado = true
+SET ong_id = NULL, aprobado = true
 WHERE id = 'd2000000-0000-0000-0000-0000000000f1';
+UPDATE public.usuario_roles SET rol = 'super_admin'
+WHERE usuario_id = 'd2000000-0000-0000-0000-0000000000f1';
 
 SET LOCAL ROLE authenticated;
 
@@ -66,37 +71,6 @@ SELECT throws_ok(
   'An Administrador cannot move their own profile to another Iglesia'
 );
 
-SELECT throws_ok(
-  $$UPDATE public.usuarios_perfiles SET rol = 'super_admin'
-    WHERE id = 'a4000000-0000-0000-0000-0000000000f1'$$,
-  '42501',
-  NULL,
-  'An Administrador cannot make a Usuario of their Iglesia super admin'
-);
-
-SELECT throws_ok(
-  $$UPDATE public.usuarios_perfiles SET rol = 'super_admin' WHERE id = auth.uid()$$,
-  '42501',
-  NULL,
-  'An Administrador cannot make themselves super admin'
-);
-
-SELECT results_eq(
-  $$WITH changed AS (
-      UPDATE public.usuarios_perfiles SET rol = 'tesorero', aprobado = true
-      WHERE id = 'a4000000-0000-0000-0000-0000000000f1' RETURNING 1
-    ) SELECT COUNT(*)::int FROM changed$$,
-  $$VALUES (1)$$,
-  'An Administrador still changes the role of a Usuario of their Iglesia'
-);
-
-SELECT results_eq(
-  $$SELECT rol::text FROM public.usuario_roles
-    WHERE usuario_id = 'a4000000-0000-0000-0000-0000000000f1'$$,
-  $$VALUES ('tesorero')$$,
-  'The role table follows the new role'
-);
-
 -- -----------------------------------------------------------------------------
 -- The super admin (SaaS panel)
 -- -----------------------------------------------------------------------------
@@ -105,20 +79,11 @@ SELECT set_config('request.jwt.claim.sub', 'd2000000-0000-0000-0000-0000000000f1
 SELECT results_eq(
   $$WITH changed AS (
       UPDATE public.usuarios_perfiles
-      SET ong_id = 'b1000000-0000-0000-0000-0000000000f1', rol = 'admin_iglesia'
+      SET ong_id = 'b1000000-0000-0000-0000-0000000000f1'
       WHERE id = 'a4000000-0000-0000-0000-0000000000f1' RETURNING 1
     ) SELECT COUNT(*)::int FROM changed$$,
   $$VALUES (1)$$,
-  'The super admin moves a Usuario to another Iglesia with a new role'
-);
-
-SELECT results_eq(
-  $$WITH changed AS (
-      UPDATE public.usuarios_perfiles SET rol = 'super_admin'
-      WHERE id = 'a3000000-0000-0000-0000-0000000000f1' RETURNING 1
-    ) SELECT COUNT(*)::int FROM changed$$,
-  $$VALUES (1)$$,
-  'The super admin grants the super admin role'
+  'The super admin moves a Usuario to another Iglesia'
 );
 
 -- -----------------------------------------------------------------------------

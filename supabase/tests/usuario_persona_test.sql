@@ -26,9 +26,7 @@ INSERT INTO auth.users (id, email) VALUES
   ('b2000000-0000-0000-0000-000000000101', 'vinculo-b-admin@example.test'),
   ('b3000000-0000-0000-0000-000000000101', 'vinculo-b-3@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('a2000000-0000-0000-0000-000000000101'::uuid, 'a1000000-0000-0000-0000-000000000101'::uuid, 'admin_iglesia'),
   ('a3000000-0000-0000-0000-000000000101', 'a1000000-0000-0000-0000-000000000101', 'secretario'),
   ('a4000000-0000-0000-0000-000000000101', 'a1000000-0000-0000-0000-000000000101', 'pastor'),
@@ -36,8 +34,12 @@ FROM (VALUES
   ('a7000000-0000-0000-0000-000000000101', 'a1000000-0000-0000-0000-000000000101', 'tesorero'),
   ('b2000000-0000-0000-0000-000000000101', 'b1000000-0000-0000-0000-000000000101', 'admin_iglesia'),
   ('b3000000-0000-0000-0000-000000000101', 'b1000000-0000-0000-0000-000000000101', 'tesorero')
-) AS v (id, ong_id, rol)
-WHERE p.id = v.id;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 -- ── The database itself ──────────────────────────────────────────────────
 SELECT throws_ok(
@@ -204,8 +206,10 @@ INSERT INTO auth.users (id, email) VALUES
   ('a8000000-0000-0000-0000-000000000101', 'carla@example.test'),
   ('a9000000-0000-0000-0000-000000000101', 'otra@example.test');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000101', rol = 'pastor', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000101', aprobado = true
 WHERE id IN ('a8000000-0000-0000-0000-000000000101', 'a9000000-0000-0000-0000-000000000101');
+UPDATE public.usuario_roles SET rol = 'pastor'
+WHERE usuario_id IN ('a8000000-0000-0000-0000-000000000101', 'a9000000-0000-0000-0000-000000000101');
 
 SET LOCAL ROLE service_role;
 

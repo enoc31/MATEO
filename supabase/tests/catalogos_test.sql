@@ -84,16 +84,18 @@ INSERT INTO auth.users (id, email) VALUES
   ('e3000000-0000-0000-0000-000000000100', 'catalogos-tesorero@example.test'),
   ('e4000000-0000-0000-0000-000000000100', 'catalogos-otra-admin@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong::uuid, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('e1000000-0000-0000-0000-000000000100'::uuid, 'secretario', 'c1000000-0000-0000-0000-000000000100'),
   ('e2000000-0000-0000-0000-000000000100', 'pastor', 'c1000000-0000-0000-0000-000000000100'),
   ('e3000000-0000-0000-0000-000000000100', 'tesorero', 'c1000000-0000-0000-0000-000000000100'),
   ('e4000000-0000-0000-0000-000000000100', 'admin_iglesia', 'c2000000-0000-0000-0000-000000000100'),
   ('e5000000-0000-0000-0000-000000000100', 'admin_iglesia', 'c1000000-0000-0000-0000-000000000100')
-) AS v (id, rol, ong)
-WHERE p.id = v.id;
+) AS v (id, rol, ong);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong::uuid, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 -- ── The Pastor and the Tesorero change no catalog ────────────────────────
 SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-0000-0000-000000000100', true);
