@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { cargosApi, type CargoDePersona } from '../../services/cargos';
-import { useCargosDelDirectorio } from './useCargosDelDirectorio';
+import { lideresDelDirectorio, useCargosDelDirectorio } from './useCargosDelDirectorio';
 
 vi.mock('../../supabaseClient', () => ({ supabase: {} }));
 vi.mock('../../supabaseConfig', () => ({
@@ -10,7 +10,13 @@ vi.mock('../../supabaseConfig', () => ({
 
 const IGLESIA = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
 const PASTOR = { id: 'u-juan', roles: ['pastor'] };
-const LIDER: CargoDePersona = { id: 'a-1', cargo: 'Líder', unidad: 'Jóvenes', unidadId: 'u-jov' };
+const LIDER: CargoDePersona = {
+  id: 'a-1',
+  cargo: 'Líder',
+  liderazgo: true,
+  unidad: 'Jóvenes',
+  unidadId: 'u-jov',
+};
 // The directory as the screen keeps it: the same array until it reloads.
 const DIRECTORIO: unknown[] = [];
 
@@ -53,5 +59,40 @@ describe('The Cargos of the directory (#99)', () => {
     const { result } = renderHook(() => useCargosDelDirectorio(IGLESIA, PASTOR, DIRECTORIO));
 
     await waitFor(() => expect(result.current).toEqual({ estado: 'error' }));
+  });
+});
+
+describe('Who leads in the directory (#157)', () => {
+  const cargo = (id: string, nombre: string, liderazgo: boolean): CargoDePersona => ({
+    id,
+    cargo: nombre,
+    liderazgo,
+    unidad: 'Jóvenes',
+    unidadId: 'u-jov',
+  });
+  const LEIDOS = {
+    estado: 'listo' as const,
+    soloAlcance: true,
+    porPersona: new Map([
+      ['p-dos-cargos', [cargo('a-1', 'Pastor', true), cargo('a-2', 'Líder', true)]],
+      // Each Iglesia marks its own: the name says nothing.
+      ['p-anciano', [cargo('a-3', 'Miembro', false), cargo('a-4', 'Anciano', true)]],
+      ['p-lider-sin-marca', [cargo('a-5', 'Líder', false)]],
+      ['p-fuera-del-alcance', [cargo('a-6', 'Pastor', true)]],
+    ]),
+  };
+  const PERSONAS = ['p-dos-cargos', 'p-anciano', 'p-lider-sin-marca', 'p-sin-cargos'];
+
+  it('counts once each Persona of the directory whose catalog marks one of her Cargos', () => {
+    const lideres = lideresDelDirectorio(
+      LEIDOS,
+      PERSONAS.map((id) => ({ id })),
+    );
+
+    expect(lideres).toEqual({ estado: 'listo', ids: new Set(['p-dos-cargos', 'p-anciano']) });
+  });
+
+  it.each(['cargando', 'error'] as const)('does not say that nobody leads while: %s', (estado) => {
+    expect(lideresDelDirectorio({ estado }, [{ id: 'p-dos-cargos' }])).toEqual({ estado });
   });
 });

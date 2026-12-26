@@ -92,6 +92,8 @@ export interface PersonaBuscada {
 export interface CargoDePersona {
   id: string;
   cargo: string;
+  /** What the catalog of the Iglesia says of that Cargo, never its name (#157). */
+  liderazgo: boolean;
   unidad: string;
   /** The directory links to the Organigrama opened on it. */
   unidadId: string;
@@ -572,17 +574,18 @@ interface FilaCargoDePersona {
   id: string;
   persona_id: string;
   unidad_id: string;
-  cargo: { nombre: string } | null;
+  cargo: { nombre: string; es_liderazgo: boolean } | null;
   unidad: { nombre: string } | null;
 }
 
 // The foreign keys carry the Iglesia too, so PostgREST is told which one names each.
 const CARGO_DE_PERSONA_COLUMNAS =
-  'id, persona_id, unidad_id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)';
+  'id, persona_id, unidad_id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre, es_liderazgo), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)';
 
 const deFilaCargoDePersona = (f: FilaCargoDePersona): CargoDePersona => ({
   id: f.id,
   cargo: f.cargo?.nombre ?? CARGO_SIN_NOMBRE,
+  liderazgo: f.cargo?.es_liderazgo ?? false,
   unidad: f.unidad?.nombre ?? UNIDAD_SIN_NOMBRE,
   unidadId: f.unidad_id,
 });
@@ -604,15 +607,19 @@ async function activosDemo(
   const leidas = lector
     ? legibles(activas, catalogo, await cargarAlcance(iglesia, org, lector))
     : activas;
-  return leidas.map((a) => ({
-    personaId: a.personaId,
-    cargo: {
-      id: a.id,
-      cargo: catalogo.find((c) => c.id === a.cargoId)?.nombre ?? CARGO_SIN_NOMBRE,
-      unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
-      unidadId: a.unidadId,
-    },
-  }));
+  return leidas.map((a) => {
+    const cargo = catalogo.find((c) => c.id === a.cargoId);
+    return {
+      personaId: a.personaId,
+      cargo: {
+        id: a.id,
+        cargo: cargo?.nombre ?? CARGO_SIN_NOMBRE,
+        liderazgo: cargo?.liderazgo ?? false,
+        unidad: org.unidad(a.unidadId)?.nombre ?? UNIDAD_SIN_NOMBRE,
+        unidadId: a.unidadId,
+      },
+    };
+  });
 }
 
 interface FilaHistorial extends FilaAsignacion {

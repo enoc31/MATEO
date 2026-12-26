@@ -56,6 +56,7 @@ function abrirFicha(soloAlcance: boolean) {
               {
                 id: 'a-1',
                 cargo: 'Líder',
+                liderazgo: true,
                 unidad: 'Ministerio de Alabanza',
                 unidadId: 'u-alabanza',
               },

@@ -14,6 +14,25 @@ export type CargosDelDirectorio =
     }
   | { estado: 'error' };
 
+/** Who leads among the Personas of the directory, or why it cannot be said. */
+export type LideresDelDirectorio =
+  Exclude<CargosDelDirectorio, { estado: 'listo' }> | { estado: 'listo'; ids: ReadonlySet<string> };
+
+/**
+ * The Personas of the directory with an active Cargo de liderazgo (#157), each
+ * one once. A Usuario may read who leads outside their Alcance: only the
+ * Personas their directory shows count.
+ */
+export function lideresDelDirectorio(
+  cargos: CargosDelDirectorio,
+  personas: readonly { id: string }[],
+): LideresDelDirectorio {
+  if (cargos.estado !== 'listo') return cargos;
+  const lidera = ({ id }: { id: string }) =>
+    Boolean(cargos.porPersona.get(id)?.some((c) => c.liderazgo));
+  return { estado: 'listo', ids: new Set(personas.filter(lidera).map((p) => p.id)) };
+}
+
 type Leidos = Exclude<CargosDelDirectorio, { estado: 'cargando' }>;
 
 /**

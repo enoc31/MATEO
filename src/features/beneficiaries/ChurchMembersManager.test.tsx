@@ -126,16 +126,22 @@ describe('ChurchMembersManager', () => {
 
   it('shows each Persona’s Cargos, read only, linked to the Organigrama on their Unidad', async () => {
     signIn(['pastor']);
-    const activos = vi
-      .spyOn(cargosApi, 'activosPorPersona')
-      .mockResolvedValue(
-        new Map([
+    const activos = vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(
+      new Map([
+        [
+          'mem-1',
           [
-            'mem-1',
-            [{ id: 'a-1', cargo: 'Pastor', unidad: 'Iglesia Central', unidadId: 'u-raiz' }],
+            {
+              id: 'a-1',
+              cargo: 'Pastor',
+              liderazgo: true,
+              unidad: 'Iglesia Central',
+              unidadId: 'u-raiz',
+            },
           ],
-        ]),
-      );
+        ],
+      ]),
+    );
     render(<ChurchMembersManager />);
 
     const lista = await screen.findByRole('list', { name: 'Cargos de Ricardo Flores' });
