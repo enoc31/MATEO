@@ -23,7 +23,11 @@ import { useAuth } from '../../context/AuthContext';
 import { MemberProfileModal } from './MemberProfileModal';
 import { MembersDataTable } from './MembersDataTable';
 import { CargosDePersona } from './CargosDePersona';
-import { useCargosDelDirectorio } from './useCargosDelDirectorio';
+import {
+  lideresDelDirectorio,
+  useCargosDelDirectorio,
+  type LideresDelDirectorio,
+} from './useCargosDelDirectorio';
 import { SIN_ALCANCE } from '../../services/alcance';
 import { directorioApi, leeDatosSensibles, leeTodasLasPersonas } from '../../services/directorio';
 import { fuenteDePersonas } from '../../services/fuentes';
@@ -64,6 +68,14 @@ export const ChurchMembersManager: React.FC = () => {
   // The Cargos of each Persona (#99), read again whenever the directory is.
   const cargosDelDirectorio = useCargosDelDirectorio(iglesiaDe(activeOng), profile, members);
   const [loading, setLoading] = useState(true);
+  // The directory itself could not be read: nobody on screen does not mean that nobody leads.
+  const [sinDirectorio, setSinDirectorio] = useState(false);
+  const lideres = useMemo((): LideresDelDirectorio | null => {
+    if (!cargosDelDirectorio) return null;
+    if (loading) return { estado: 'cargando' };
+    if (sinDirectorio) return { estado: 'error' };
+    return lideresDelDirectorio(cargosDelDirectorio, members);
+  }, [cargosDelDirectorio, loading, sinDirectorio, members]);
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('list');
   const [screenMode, setScreenMode] = useState<'directory' | 'form' | 'pendientes'>('directory');
 
@@ -277,15 +289,22 @@ export const ChurchMembersManager: React.FC = () => {
     if (!isBackgroundRefresh) {
       setMembers([]);
       setLoading(true);
+      setSinDirectorio(false);
     }
 
     try {
       const iglesia = iglesiaDe(activeOng);
-      const data = iglesia && profile ? await directorioApi.fichas(iglesia, profile) : [];
+      const data =
+        iglesia && profile
+          ? await directorioApi.fichas(iglesia, profile, { lanzarSiFalla: true })
+          : [];
       setMembers(data);
+      setSinDirectorio(false);
       return data;
     } catch (err) {
       console.error('Error al cargar miembros:', err);
+      // A refresh that fails leaves on screen what was read before.
+      if (!isBackgroundRefresh) setSinDirectorio(true);
       return null;
     } finally {
       setLoading(false);
@@ -1369,7 +1388,7 @@ export const ChurchMembersManager: React.FC = () => {
           <div
             style={{ fontSize: '1.8rem', fontWeight: 900, color: '#1B5CB6', marginTop: '0.2rem' }}
           >
-            {totalCount}
+            {sinDirectorio ? '—' : totalCount}
           </div>
         </div>
 
@@ -1386,9 +1405,43 @@ export const ChurchMembersManager: React.FC = () => {
           <div
             style={{ fontSize: '1.8rem', fontWeight: 900, color: '#166534', marginTop: '0.2rem' }}
           >
-            {bautizadosCount}
+            {sinDirectorio ? '—' : bautizadosCount}
           </div>
         </div>
+
+        {lideres && (
+          <div
+            role="group"
+            aria-label="Con Cargo de liderazgo"
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              borderRadius: '16px',
+              padding: '1.2rem',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+            }}
+          >
+            <span style={{ fontSize: '0.78rem', color: '#7E22CE', fontWeight: 800 }}>
+              CON CARGO DE LIDERAZGO
+            </span>
+            {lideres.estado === 'listo' ? (
+              <div
+                style={{
+                  fontSize: '1.8rem',
+                  fontWeight: 900,
+                  color: '#6B21A8',
+                  marginTop: '0.2rem',
+                }}
+              >
+                {lideres.ids.size}
+              </div>
+            ) : (
+              <p className="cargos-persona-nota" style={{ marginTop: '0.6rem' }}>
+                {lideres.estado === 'cargando' ? 'Cargando…' : 'No disponible'}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Barra de Filtros, Búsqueda y Selector de Formato (Lista vs Kanban) */}
@@ -1501,10 +1554,16 @@ export const ChurchMembersManager: React.FC = () => {
         </div>
       </div>
 
+      {sinDirectorio && (
+        <p className="cargos-persona-aviso" role="status">
+          No pudimos leer las Personas del directorio. Recarga la página para intentarlo de nuevo.
+        </p>
+      )}
       {/* Whoever leads a Unidad has a Cargo there: with an Alcance, they see at least themselves.
           Only once the Cargos are read, so a failed connection is not taken for this. */}
       {soloAlcance &&
         !loading &&
+        !sinDirectorio &&
         members.length === 0 &&
         cargosDelDirectorio?.estado === 'listo' && (
           <p className="cargos-persona-aviso" role="status">
@@ -1550,6 +1609,7 @@ export const ChurchMembersManager: React.FC = () => {
             currentPage={currentPage}
             onPageChange={setCurrentPage}
             cargos={cargosDelDirectorio}
+            lideres={lideres}
             onViewProfile={(member) => {
               setSelectedMember(member);
               setIsProfileModalOpen(true);

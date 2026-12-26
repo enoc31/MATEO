@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ChurchMembersManager } from './ChurchMembersManager';
 import { api, type Beneficiary } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
@@ -158,6 +158,54 @@ describe('ChurchMembersManager', () => {
       { id: IGLESIA_ID, nombre: 'Primera Iglesia Bautista de Los Teques' },
       expect.objectContaining({ roles: ['pastor'] }),
     );
+  });
+
+  it('lists and counts in «Líderes» only the Personas of the directory who lead', async () => {
+    signIn(['pastor']);
+    const lider = (id: string) => ({
+      id,
+      cargo: 'Coordinador',
+      liderazgo: true,
+      unidad: 'Coro',
+      unidadId: 'u-coro',
+    });
+    vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(
+      new Map([
+        ['mem-1', [lider('a-1'), lider('a-2')]],
+        ['mem-2', [{ ...lider('a-3'), liderazgo: false }]],
+        // A Pastor reads who leads outside their Alcance, but not her file.
+        ['fuera-del-alcance', [lider('a-4')]],
+      ]),
+    );
+    render(<ChurchMembersManager />);
+    await screen.findByRole('list', { name: 'Cargos de Ricardo Flores' });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Líderes' }));
+
+    expect(screen.getAllByRole('button', { name: 'Ver más' })).toHaveLength(1);
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).getByText('1'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the Cargos', () => vi.spyOn(cargosApi, 'activosPorPersona')],
+    ['the directory', () => vi.spyOn(directorioApi, 'fichas')],
+  ])('does not say that nobody leads when %s cannot be read', async (_, lectura) => {
+    signIn(['pastor']);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    lectura().mockRejectedValue(new Error('sin red'));
+    render(<ChurchMembersManager />);
+
+    const contador = await screen.findByRole('group', { name: 'Con Cargo de liderazgo' });
+    await waitFor(() => expect(contador).toHaveTextContent('No disponible'));
+    expect(contador).not.toHaveTextContent('0');
+    fireEvent.click(screen.getByRole('tab', { name: 'Líderes' }));
+    expect(screen.getByText(/No pudimos leer quién tiene/)).toBeInTheDocument();
+    expect(screen.queryByText('No se encontraron miembros')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Todavía no tienes Alcance/)).not.toBeInTheDocument();
   });
 
   it('says once when the Cargos cannot be read, and still shows the directory', async () => {

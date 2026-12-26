@@ -17,10 +17,10 @@ import { leeDatosSensibles } from '../../services/directorio';
 import { CargosDePersona } from './CargosDePersona';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionOptions } from './CondicionFields';
-import type { CargosDelDirectorio } from './useCargosDelDirectorio';
+import type { CargosDelDirectorio, LideresDelDirectorio } from './useCargosDelDirectorio';
 import './MembersDataTable.css';
 
-export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar';
+export type MemberTableTab = 'todos' | 'bautizados' | 'por_bautizar' | 'lideres';
 
 export interface MembersDataTableProps {
   members: Beneficiary[];
@@ -39,6 +39,8 @@ export interface MembersDataTableProps {
   onNewMember?: () => void;
   /** The active Cargos of each Persona (#99); none outside an Iglesia. */
   cargos?: CargosDelDirectorio | null;
+  /** Who has an active Cargo de liderazgo (#157); without it there is no «Líderes» tab. */
+  lideres?: LideresDelDirectorio | null;
 }
 
 function formatShortDate(dateValue?: string): string {
@@ -68,6 +70,7 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
   onEditMember,
   onNewMember,
   cargos = null,
+  lideres = null,
 }) => {
   const [activeTab, setActiveTab] = useState<MemberTableTab>('todos');
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
@@ -82,6 +85,9 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       if (activeTab === 'bautizados' && !isBautizado) return false;
       if (activeTab === 'por_bautizar' && isBautizado) return false;
+      if (activeTab === 'lideres' && lideres?.estado === 'listo' && !lideres.ids.has(member.id)) {
+        return false;
+      }
 
       if (bautizadoFilter === 'bautizado' && !isBautizado) return false;
       if (bautizadoFilter === 'no_bautizado' && isBautizado) return false;
@@ -101,7 +107,11 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
 
       return true;
     });
-  }, [members, activeTab, searchTerm, bautizadoFilter, condicionFilter]);
+  }, [members, activeTab, lideres, searchTerm, bautizadoFilter, condicionFilter]);
+
+  // «Líderes» lists nobody, not everybody, until it is known who leads.
+  const lideresSinLeer =
+    activeTab === 'lideres' && lideres && lideres.estado !== 'listo' ? lideres.estado : null;
 
   const totalFiltered = tabFilteredMembers.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
@@ -197,6 +207,17 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
           >
             Por Bautizar
           </button>
+          {lideres && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'lideres'}
+              className={`mdt-tab ${activeTab === 'lideres' ? 'mdt-tab--active' : ''}`}
+              onClick={() => handleTabSelect('lideres')}
+            >
+              Líderes
+            </button>
+          )}
         </div>
 
         <div className="mdt-summary font-numeric">
@@ -276,7 +297,13 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
           </div>
         )}
 
-        {pageMembers.length === 0 ? (
+        {lideresSinLeer ? (
+          <p className="mdt-aviso" role="status">
+            {lideresSinLeer === 'cargando'
+              ? 'Buscando quién tiene un Cargo de liderazgo…'
+              : 'No pudimos leer quién tiene un Cargo de liderazgo. Recarga la página para intentarlo de nuevo.'}
+          </p>
+        ) : pageMembers.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '3rem', color: '#64748B' }}>
             <Users size={44} style={{ margin: '0 auto 0.75rem auto', opacity: 0.35 }} />
             <p style={{ fontWeight: 700, margin: 0 }}>No se encontraron miembros</p>
@@ -499,50 +526,52 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
         )}
 
         {/* Footer de paginación */}
-        <div className="mdt-footer font-numeric">
-          <div className="mdt-rows-per-page">
-            <span>Filas por página:</span>
-            <select
-              aria-label="Filas por página"
-              className="mdt-rows-select"
-              value={pageSize}
-              onChange={(e) => {
-                onPageSizeChange(Number(e.target.value));
-                onPageChange(1);
-              }}
-            >
-              <option value={10}>10</option>
-              <option value={12}>12</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-            </select>
-          </div>
+        {!lideresSinLeer && (
+          <div className="mdt-footer font-numeric">
+            <div className="mdt-rows-per-page">
+              <span>Filas por página:</span>
+              <select
+                aria-label="Filas por página"
+                className="mdt-rows-select"
+                value={pageSize}
+                onChange={(e) => {
+                  onPageSizeChange(Number(e.target.value));
+                  onPageChange(1);
+                }}
+              >
+                <option value={10}>10</option>
+                <option value={12}>12</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
 
-          <span>
-            {rangeStart}-{rangeEnd} de {totalFiltered}
-          </span>
+            <span>
+              {rangeStart}-{rangeEnd} de {totalFiltered}
+            </span>
 
-          <div className="mdt-page-nav">
-            <button
-              type="button"
-              className="mdt-page-btn"
-              aria-label="Página anterior"
-              disabled={safePage <= 1}
-              onClick={() => onPageChange(Math.max(1, safePage - 1))}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type="button"
-              className="mdt-page-btn"
-              aria-label="Página siguiente"
-              disabled={safePage >= totalPages}
-              onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
-            >
-              <ChevronRight size={16} />
-            </button>
+            <div className="mdt-page-nav">
+              <button
+                type="button"
+                className="mdt-page-btn"
+                aria-label="Página anterior"
+                disabled={safePage <= 1}
+                onClick={() => onPageChange(Math.max(1, safePage - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                className="mdt-page-btn"
+                aria-label="Página siguiente"
+                disabled={safePage >= totalPages}
+                onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
