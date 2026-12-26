@@ -4,18 +4,17 @@ import { ChurchMembersManager } from './ChurchMembersManager';
 import { api, type Beneficiary } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
 import { cargosApi } from '../../services/cargos';
+import { directorioApi } from '../../services/directorio';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 
+const addNotification = vi.hoisted(() => vi.fn());
 vi.mock('../../components/NotificationProvider', () => ({
-  useNotifications: () => ({
-    addNotification: vi.fn(),
-  }),
+  useNotifications: () => ({ addNotification }),
 }));
 
 vi.mock('../../services/api', () => ({
   api: {
-    getBeneficiaries: vi.fn(),
     saveBeneficiary: vi.fn(),
     getDonations: vi.fn().mockResolvedValue([]),
   },
@@ -99,7 +98,7 @@ describe('ChurchMembersManager', () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(new Map());
-    vi.mocked(api.getBeneficiaries).mockResolvedValue(PERSONAS);
+    vi.spyOn(directorioApi, 'fichas').mockResolvedValue(PERSONAS);
     vi.mocked(api.saveBeneficiary).mockImplementation(async (b) => ({
       ...b,
       id: 'mem-new',
@@ -146,11 +145,9 @@ describe('ChurchMembersManager', () => {
       'href',
       '/app/estructura?unidad=u-raiz',
     );
-    // A Pastor reads the Cargos de liderazgo only, and the directory says so.
-    expect(screen.getAllByText('Sin Cargos de liderazgo').length).toBeGreaterThan(0);
-    expect(
-      screen.getByText('Por ahora ves solo los Cargos de liderazgo de cada Persona.'),
-    ).toBeInTheDocument();
+    // A Pastor reads the Cargos of their Alcance, and the directory says so.
+    expect(screen.getAllByText('Sin Cargos en tu Alcance').length).toBeGreaterThan(0);
+    expect(screen.getByText(/ves sus Cargos en tu Alcance/)).toBeInTheDocument();
     expect(activos).toHaveBeenCalledWith(
       { id: IGLESIA_ID, nombre: 'Primera Iglesia Bautista de Los Teques' },
       expect.objectContaining({ roles: ['pastor'] }),
@@ -235,5 +232,87 @@ describe('ChurchMembersManager', () => {
       condicion: 'visitante',
       motivo_inactividad: null,
     });
+    // Without a Cargo in their Alcance, she is not in the Pastor's directory (#103).
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.stringContaining('cuando tenga un Cargo en tu Alcance'),
+        'success',
+      ),
+    );
+    expect(await screen.findByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pedro Pérez/)).not.toBeInTheDocument();
+  });
+
+  it('tells a Pastor who leads no Unidad why the directory is empty', async () => {
+    signIn(['pastor']);
+    vi.mocked(directorioApi.fichas).mockResolvedValue([]);
+    render(<ChurchMembersManager />);
+
+    expect(await screen.findByText(/Todavía no tienes Alcance/)).toBeInTheDocument();
+  });
+
+  it('keeps no file in the browser, nor on screen when the roles change', async () => {
+    signIn(['secretario']);
+    const { rerender } = render(<ChurchMembersManager />);
+    await screen.findByText(/Ricardo Flores/);
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain('Ricardo');
+
+    signIn(['pastor']);
+    vi.mocked(directorioApi.fichas).mockReturnValue(new Promise(() => undefined));
+    rerender(<ChurchMembersManager />);
+    await waitFor(() => expect(screen.queryByText(/Ricardo Flores/)).not.toBeInTheDocument());
+  });
+
+  it.each([
+    [['tesorero', 'secretario'], true],
+    [['admin_iglesia'], true],
+    [['tesorero', 'pastor'], false],
+  ])('offers «Pendiente de revisar» to %j: %s', async (roles, visible) => {
+    signIn(roles);
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Ricardo Flores/i);
+
+    expect(screen.queryAllByRole('button', { name: 'Pendiente de revisar' })).toHaveLength(
+      visible ? 1 : 0,
+    );
+  });
+
+  it('sends only what was edited, without the address for whoever does not read it', async () => {
+    signIn(['tesorero']);
+    const limitada = persona({ id: 'mem-9', nombre: 'Rita', lee_datos_sensibles: false });
+    vi.mocked(directorioApi.fichas).mockResolvedValue([limitada]);
+    const editar = vi
+      .spyOn(directorioApi, 'editar')
+      .mockResolvedValue({ ...limitada, cedula: 'V-2' });
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Rita/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Rita' }));
+    fireEvent.click(screen.getByText(/Editar miembro/));
+    const cedula = await screen.findByDisplayValue('V-1');
+    expect(screen.queryByText(/Dirección de Habitación/)).not.toBeInTheDocument();
+    fireEvent.change(cedula, { target: { value: 'V-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/ }));
+
+    await waitFor(() => expect(editar).toHaveBeenCalledTimes(1));
+    expect(editar.mock.calls[0].slice(2)).toEqual(['mem-9', { cedula: 'V-2' }]);
+  });
+
+  it('says that there was nothing to save, without choosing a sex that is not registered', async () => {
+    signIn(['secretario']);
+    vi.mocked(directorioApi.fichas).mockResolvedValue([
+      persona({ id: 'mem-9', nombre: 'Rita', sexo: '' }),
+    ]);
+    const editar = vi.spyOn(directorioApi, 'editar');
+    render(<ChurchMembersManager />);
+    await screen.findByText(/Rita/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Rita' }));
+    fireEvent.click(screen.getByText(/Editar miembro/));
+    expect(await screen.findByDisplayValue('No indicado')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/ }));
+
+    await waitFor(() => expect(addNotification).toHaveBeenCalledWith(expect.any(String), 'info'));
+    expect(editar).not.toHaveBeenCalled();
   });
 });

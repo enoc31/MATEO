@@ -761,26 +761,28 @@ export const UserManagement: React.FC = () => {
                                 Guardar Rol
                               </button>
                             )}
-                            <button
-                              onClick={() => handleSuspend(user.id)}
-                              className="btn btn-outline"
-                              style={{
-                                padding: '0.4rem 0.8rem',
-                                fontSize: '0.8rem',
-                                color: 'var(--danger)',
-                                borderColor: 'var(--danger)',
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.backgroundColor = 'var(--danger)';
-                                e.currentTarget.style.color = '#ffffff';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.backgroundColor = 'transparent';
-                                e.currentTarget.style.color = 'var(--danger)';
-                              }}
-                            >
-                              🚫 Suspender
-                            </button>
+                            {user.id !== profile?.id && (
+                              <button
+                                onClick={() => handleSuspend(user.id)}
+                                className="btn btn-outline"
+                                style={{
+                                  padding: '0.4rem 0.8rem',
+                                  fontSize: '0.8rem',
+                                  color: 'var(--danger)',
+                                  borderColor: 'var(--danger)',
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'var(--danger)';
+                                  e.currentTarget.style.color = '#ffffff';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'transparent';
+                                  e.currentTarget.style.color = 'var(--danger)';
+                                }}
+                              >
+                                🚫 Suspender
+                              </button>
+                            )}
                           </>
                         )}
                       </div>

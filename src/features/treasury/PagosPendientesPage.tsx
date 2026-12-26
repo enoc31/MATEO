@@ -66,10 +66,9 @@ export const PagosPendientesContent: React.FC<{
       const data = await ekklesiaV2Api.getOverview(actorOngId);
       setOverview(data);
       setTasaBcvPago(data.tasa_bcv_actual || 52.5);
-      if (!cuentaPagoId) {
-        const firstActive = data.cuentas_pago.find((c) => c.activa);
-        if (firstActive) setCuentaPagoId(firstActive.id);
-      }
+      // Reads the account here and not from `load`, which would load again when it changes.
+      const firstActive = data.cuentas_pago.find((c) => c.activa);
+      setCuentaPagoId((actual) => actual || (firstActive?.id ?? ''));
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'No se pudieron cargar los pagos pendientes.',
@@ -77,7 +76,7 @@ export const PagosPendientesContent: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [actorOngId, cuentaPagoId]);
+  }, [actorOngId]);
 
   useEffect(() => {
     void load();

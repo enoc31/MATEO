@@ -22,7 +22,11 @@ import {
 } from 'recharts';
 import type { DashboardPeriodo, EkklesiaV2DashboardData } from '../../services/ekklesiaV2Types';
 import { formatBudgetDisplayName, formatUsd, formatVes } from '../../utils/formatters';
-import { buildIncomeExpenseMonthlyTrend, type TrendDonationInput } from '../../utils/financeTrends';
+import {
+  buildIncomeExpenseDailyTrend,
+  buildIncomeExpenseMonthlyTrend,
+  type TrendDonationInput,
+} from '../../utils/financeTrends';
 
 export interface IngresosGastosCardsProps {
   data: EkklesiaV2DashboardData;
@@ -33,11 +37,12 @@ export interface IngresosGastosCardsProps {
   expenses?: readonly TrendDonationInput[];
 }
 
-type RangeMonths = 6 | 12;
+type TrendRange = '30d' | '6m' | '12m';
 
-const RANGE_OPTIONS: ReadonlyArray<{ value: RangeMonths; label: string }> = [
-  { value: 6, label: '6 meses' },
-  { value: 12, label: '12 meses' },
+const RANGE_OPTIONS: ReadonlyArray<{ value: TrendRange; label: string; testId: string }> = [
+  { value: '30d', label: '30 Días', testId: 'ig-trend-range-30d' },
+  { value: '6m', label: '6 meses', testId: 'ig-trend-range-6' },
+  { value: '12m', label: '12 meses', testId: 'ig-trend-range-12' },
 ];
 
 const CATEGORY_COLORS = [
@@ -131,22 +136,27 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
   donations = [],
   expenses = [],
 }) => {
-  const [rangeMonths, setRangeMonths] = useState<RangeMonths>(6);
+  const [trendRange, setTrendRange] = useState<TrendRange>('6m');
   const rate = data.tasa_bcv || 1;
   const sem = SEMAFORO_STYLES[data.ejecucion_global.semaforo];
 
-  const monthlySeries = useMemo(
-    () => buildIncomeExpenseMonthlyTrend(donations, expenses, { months: rangeMonths }),
-    [donations, expenses, rangeMonths],
+  const trendSeries = useMemo(
+    () =>
+      trendRange === '30d'
+        ? buildIncomeExpenseDailyTrend(donations, expenses, { days: 30 })
+        : buildIncomeExpenseMonthlyTrend(donations, expenses, {
+            months: trendRange === '12m' ? 12 : 6,
+          }),
+    [donations, expenses, trendRange],
   );
   const hasTrendData = donations.length > 0 || expenses.length > 0;
   const trendIncomesTotal = useMemo(
-    () => monthlySeries.reduce((acc, p) => acc + p.ingresosUsd, 0),
-    [monthlySeries],
+    () => trendSeries.reduce((acc, p) => acc + p.ingresosUsd, 0),
+    [trendSeries],
   );
   const trendExpensesTotal = useMemo(
-    () => monthlySeries.reduce((acc, p) => acc + p.gastosUsd, 0),
-    [monthlySeries],
+    () => trendSeries.reduce((acc, p) => acc + p.gastosUsd, 0),
+    [trendSeries],
   );
 
   const incomeCategoryChartData = useMemo(
@@ -648,7 +658,7 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                 }}
               >
                 <span>
-                  Ingresos ({rangeMonths}m):{' '}
+                  Ingresos ({trendRange}):{' '}
                   <strong
                     data-testid="ig-trend-incomes-total"
                     className="font-numeric"
@@ -658,7 +668,7 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                   </strong>
                 </span>
                 <span>
-                  Gastos ({rangeMonths}m):{' '}
+                  Gastos ({trendRange}):{' '}
                   <strong
                     data-testid="ig-trend-expenses-total"
                     className="font-numeric"
@@ -675,14 +685,14 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
               style={{ display: 'flex', gap: '0.35rem' }}
             >
               {RANGE_OPTIONS.map((option) => {
-                const active = option.value === rangeMonths;
+                const active = option.value === trendRange;
                 return (
                   <button
                     key={option.value}
                     type="button"
-                    onClick={() => setRangeMonths(option.value)}
+                    onClick={() => setTrendRange(option.value)}
                     aria-pressed={active}
-                    data-testid={`ig-trend-range-${option.value}`}
+                    data-testid={option.testId}
                     style={{
                       padding: '0.25rem 0.6rem',
                       borderRadius: '999px',
@@ -708,7 +718,7 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={monthlySeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                <AreaChart data={trendSeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="igIngresosFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
@@ -720,7 +730,11 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="label" {...AXIS_STYLE} />
+                  <XAxis
+                    dataKey="label"
+                    {...AXIS_STYLE}
+                    minTickGap={trendRange === '30d' ? 20 : 5}
+                  />
                   <YAxis
                     {...AXIS_STYLE}
                     width={52}
@@ -732,7 +746,9 @@ export const IngresosGastosCards: React.FC<IngresosGastosCardsProps> = ({
                       money(value as number),
                       name === 'ingresosUsd' ? 'Ingresos' : 'Gastos',
                     ]}
-                    labelFormatter={(label) => `Mes: ${label}`}
+                    labelFormatter={(label) =>
+                      trendRange === '30d' ? `Día: ${label}` : `Mes: ${label}`
+                    }
                   />
                   <Area
                     type="monotone"

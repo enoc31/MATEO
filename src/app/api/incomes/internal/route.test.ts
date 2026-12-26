@@ -5,17 +5,19 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   roles: vi.fn(),
   reference: vi.fn(),
+  tabla: vi.fn(),
   insert: vi.fn(),
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     auth: { getUser: mocks.getUser },
+    rpc: mocks.insert,
     from(table: string) {
       if (table === 'usuarios_perfiles')
         return { select: () => ({ eq: () => ({ single: mocks.profile }) }) };
       if (table === 'usuario_roles') return { select: () => ({ eq: mocks.roles }) };
-      if (table === 'donaciones') return { insert: mocks.insert };
+      mocks.tabla(table);
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.reference }) }) }) };
     },
   }),
@@ -52,9 +54,7 @@ describe('internal income endpoint', () => {
     });
     mocks.roles.mockResolvedValue({ data: [{ rol: 'tesorero' }], error: null });
     mocks.reference.mockResolvedValue({ data: { id: 'ref-a' }, error: null });
-    mocks.insert.mockReturnValue({
-      select: () => ({ single: async () => ({ data: { id: 'income-a' }, error: null }) }),
-    });
+    mocks.insert.mockResolvedValue({ data: { id: 'income-a', estado: 'pendiente' }, error: null });
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -77,12 +77,25 @@ describe('internal income endpoint', () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  it('derives amounts and inserts with the authenticated tenant', async () => {
+  it.each([
+    ['ekklesia', 'fichas_limitadas'],
+    ['ong', 'beneficiarios'],
+  ])('looks for the Persona where a Tesorero of an %s reads her', async (tipo, tabla) => {
+    mocks.profile.mockResolvedValue({
+      data: { ong_id: 'tenant-a', aprobado: true, ongs: { tipo_organizacion: tipo } },
+      error: null,
+    });
+    expect((await POST(request({ ...input, miembro_id: 'p-1' }))).status).toBe(201);
+    expect(mocks.tabla.mock.calls[0]).toEqual([tabla]);
+  });
+
+  it('queues the income as a pending report with the authenticated tenant', async () => {
     const response = await POST(request(input));
     expect(response.status).toBe(201);
     expect(mocks.getUser).toHaveBeenCalledWith('user-token');
     expect(mocks.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ ong_id: 'tenant-a', monto: 10, monto_usd: 10, monto_ves: 500 }),
+      'registrar_reporte_aporte',
+      expect.objectContaining({ p_ong_id: 'tenant-a', p_monto_usd: 10, p_monto_ves: 500 }),
     );
   });
 });

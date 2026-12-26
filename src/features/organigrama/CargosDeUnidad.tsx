@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
+import type { Alcance } from '../../services/alcance';
 import type {
   CargoEnHistorial,
   CargosDeIglesia,
@@ -10,9 +11,12 @@ import type {
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import { AvatarDePersona } from './Avatares';
-import { INTEGRANTES_RESERVADOS } from './cargosTexto';
+import { INTEGRANTES_FUERA_DE_ALCANCE } from './cargosTexto';
 
-/** What the Administrador and the Secretario do with the Cargos (#96); the screen updates itself. */
+/**
+ * What a Usuario who gives Cargos does with them (#96); the screen updates
+ * itself. Where, and with which Cargos, is up to their Alcance (#102).
+ */
 export interface EditorDeCargos {
   asignar(nueva: NuevaAsignacion): Promise<void>;
   /** Registers someone not in the Iglesia yet as Visitante, with the Cargo (#98). */
@@ -25,8 +29,8 @@ export interface EditorDeCargos {
 /** The Cargos on screen (#96): what the Usuario reads, and a Unidad's history on demand. */
 export interface CargosEnPantalla {
   datos: CargosDeIglesia;
-  historial(unidadId: string): Promise<CargoEnHistorial[]>;
-  /** Null for whoever only reads the Cargos. */
+  historial(unidadId: string, alcance: Alcance): Promise<CargoEnHistorial[]>;
+  /** Null for whoever only reads the Cargos, wherever they are. */
   editor: EditorDeCargos | null;
 }
 
@@ -38,84 +42,103 @@ interface CargosDeUnidadProps {
 }
 
 interface CargosDeUnidadConAccionesProps extends CargosDeUnidadProps {
-  /** Opens the step that ends a Cargo; null when the Usuario cannot end them. */
+  /** Opens the step that ends a Cargo; null when the Usuario ends none. */
   onTerminar: ((asignacionId: string) => void) | null;
 }
 
-/**
- * The Cargos in the detail of a Unidad (#96): its leaders for everyone; its
- * integrantes and its history for whoever reads every Cargo.
- */
-export function CargosDeUnidad({
+/** Who leads the Unidad: every Usuario reads it. */
+export function LideresDeUnidad({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
+  const { datos } = cargos;
+  const lideres = datos.lideres(unidadId);
+  return (
+    <section aria-labelledby={`${idBase}-lideres`}>
+      <h3 id={`${idBase}-lideres`}>Líderes</h3>
+      {lideres.length === 0 ? (
+        <p className="org-modal-nota">Sin líder.</p>
+      ) : (
+        <ul className="org-modal-personas">
+          {lideres.map((a) => (
+            <li key={a.id}>
+              <AvatarDePersona cargos={datos} personaId={a.personaId} />
+              <span className="org-modal-persona">{datos.nombreDePersona(a.personaId)}</span>
+              <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** What a Unidad outside the Alcance shows instead of its integrantes and its history (#102). */
+export function AvisoFueraDeAlcance() {
+  return (
+    <p className="org-modal-candado">
+      <Lock size={16} aria-hidden="true" />
+      {INTEGRANTES_FUERA_DE_ALCANCE}
+    </p>
+  );
+}
+
+/** Everyone with a Cargo in a Unidad of the Alcance. */
+export function IntegrantesDeUnidad({
   cargos,
   unidadId,
   idBase,
   onTerminar,
 }: CargosDeUnidadConAccionesProps) {
   const { datos } = cargos;
-  const lideres = datos.lideres(unidadId);
-  const personas = datos.personasConCargo(unidadId);
-
+  const integrantes = datos.integrantes(unidadId);
   return (
-    <>
-      <section aria-labelledby={`${idBase}-lideres`}>
-        <h3 id={`${idBase}-lideres`}>Líderes</h3>
-        {lideres.length === 0 ? (
-          <p className="org-modal-nota">Sin líder.</p>
-        ) : (
-          <ul className="org-modal-personas">
-            {lideres.map((a) => (
+    <section aria-labelledby={`${idBase}-integrantes`}>
+      <h3 id={`${idBase}-integrantes`}>Integrantes ({integrantes.length})</h3>
+      {integrantes.length === 0 ? (
+        <p className="org-modal-nota">Nadie tiene un Cargo en esta Unidad.</p>
+      ) : (
+        <ul className="org-modal-personas">
+          {integrantes.map((a) => {
+            const condicion = datos.persona(a.personaId)?.condicion;
+            return (
               <li key={a.id}>
                 <AvatarDePersona cargos={datos} personaId={a.personaId} />
                 <span className="org-modal-persona">{datos.nombreDePersona(a.personaId)}</span>
                 <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
+                {condicion && (
+                  <span className="org-condicion">{CONDICION_ETIQUETA[condicion]}</span>
+                )}
+                {onTerminar && datos.puedeTerminar(a) && (
+                  <button
+                    type="button"
+                    className="org-modal-enlace org-terminar"
+                    aria-label={`Terminar el Cargo de ${datos.nombreDePersona(a.personaId)} (${datos.nombreDeCargo(a.cargoId)})`}
+                    onClick={() => onTerminar(a.id)}
+                  >
+                    Terminar
+                  </button>
+                )}
               </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
-      {personas === null ? (
-        <p className="org-modal-candado">
-          <Lock size={16} aria-hidden="true" />
-          {INTEGRANTES_RESERVADOS}
-        </p>
+/**
+ * The Cargos in the detail of a Unidad (#96): its leaders for everyone; its
+ * integrantes and its history within the Alcance (#102).
+ */
+export function CargosDeUnidad(props: CargosDeUnidadConAccionesProps) {
+  const { cargos, unidadId, idBase } = props;
+  return (
+    <>
+      <LideresDeUnidad cargos={cargos} unidadId={unidadId} idBase={idBase} />
+      {cargos.datos.personasConCargo(unidadId) === null ? (
+        <AvisoFueraDeAlcance />
       ) : (
         <>
-          <section aria-labelledby={`${idBase}-integrantes`}>
-            <h3 id={`${idBase}-integrantes`}>Integrantes ({personas})</h3>
-            {personas === 0 ? (
-              <p className="org-modal-nota">Nadie tiene un Cargo en esta Unidad.</p>
-            ) : (
-              <ul className="org-modal-personas">
-                {datos.integrantes(unidadId).map((a) => {
-                  const condicion = datos.persona(a.personaId)?.condicion;
-                  return (
-                    <li key={a.id}>
-                      <AvatarDePersona cargos={datos} personaId={a.personaId} />
-                      <span className="org-modal-persona">
-                        {datos.nombreDePersona(a.personaId)}
-                      </span>
-                      <span className="org-modal-nota">{datos.nombreDeCargo(a.cargoId)}</span>
-                      {condicion && (
-                        <span className="org-condicion">{CONDICION_ETIQUETA[condicion]}</span>
-                      )}
-                      {onTerminar && (
-                        <button
-                          type="button"
-                          className="org-modal-enlace org-terminar"
-                          aria-label={`Terminar el Cargo de ${datos.nombreDePersona(a.personaId)} (${datos.nombreDeCargo(a.cargoId)})`}
-                          onClick={() => onTerminar(a.id)}
-                        >
-                          Terminar
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+          <IntegrantesDeUnidad {...props} />
           <HistorialDeCargos cargos={cargos} unidadId={unidadId} idBase={idBase} />
         </>
       )}
@@ -135,7 +158,7 @@ interface Pedido {
 }
 
 /** Who served in the Unidad and when: active first, then the newest. */
-function HistorialDeCargos({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
+export function HistorialDeCargos({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
   const [intento, setIntento] = useState(0);
   const { datos, historial } = cargos;
   const pedido = useMemo<Pedido>(
@@ -148,7 +171,7 @@ function HistorialDeCargos({ cargos, unidadId, idBase }: CargosDeUnidadProps) {
 
   useEffect(() => {
     let vigente = true;
-    pedido.historial(pedido.unidadId).then(
+    pedido.historial(pedido.unidadId, pedido.datos.alcance).then(
       (lineas) => {
         if (vigente) setLeido({ pedido, lectura: { estado: 'listo', lineas } });
       },

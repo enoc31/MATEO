@@ -4,7 +4,7 @@
 -- and has no Tipo, and every other Rol de sistema changes nothing.
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(24);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('c1000000-0000-0000-0000-000000000093', 'Iglesia Detalle', 'ekklesia');
@@ -141,6 +141,27 @@ SELECT throws_ok(
   '23514',
   'La raíz lleva el nombre de la Iglesia: cámbialo en el Perfil de la Iglesia.',
   'The root is not renamed'
+);
+
+-- ── An archived Unidad is read, never edited (#102) ──────────────────────
+SELECT throws_ok(
+  format('UPDATE public.unidades SET %s WHERE id = %L', v.cambio,
+         'd3000000-0000-0000-0000-000000000093'),
+  '23514',
+  'Una Unidad archivada no se edita: conserva su nombre, su Tipo y su lugar.',
+  'An archived Unidad is not ' || v.que
+)
+FROM (VALUES
+  ('renamed', $$nombre = 'Obras'$$),
+  ('retyped', $$tipo_unidad_id = (SELECT ministerio FROM ids)$$),
+  ('moved', $$unidad_superior_id = 'd4000000-0000-0000-0000-000000000093'$$)
+) AS v (que, cambio);
+SELECT throws_ok(
+  $$SELECT public.mover_unidad('d3000000-0000-0000-0000-000000000093',
+                               'd4000000-0000-0000-0000-000000000093')$$,
+  '23514',
+  'Una Unidad archivada no se edita: conserva su nombre, su Tipo y su lugar.',
+  'nor moved with the command of the app'
 );
 
 -- ── The Administrador ────────────────────────────────────────────────────

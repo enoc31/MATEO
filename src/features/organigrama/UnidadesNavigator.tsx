@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { CargosDeIglesia } from '../../services/cargos';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 import { AvataresDeLideres } from './Avatares';
-import { resumenCargos, textoPersonas } from './cargosTexto';
+import { personasDeUnidad, resumenCargos } from './cargosTexto';
 import { tipoMeta, unidadLabel } from './chartUi';
 import { BuscadorDelNavegador } from './OrgNavigator';
 
@@ -36,11 +36,9 @@ export const UnidadesNavigator: React.FC<UnidadesNavigatorProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const resumenId = useId();
-  /** « · 4 Personas», when the Usuario sees them. */
-  const personasDe = (unidadId: string) => {
-    const cuantas = cargos?.personasConCargo(unidadId);
-    return cuantas === undefined || cuantas === null ? '' : ` · ${textoPersonas(cuantas)}`;
-  };
+  /** « · 4 Personas» or « · Fuera de tu Alcance»; nothing when the Cargos could not be read. */
+  const personasDe = (unidadId: string) =>
+    cargos ? ` · ${personasDeUnidad(cargos, unidadId)}` : '';
   const q = query.trim().toLocaleLowerCase('es');
   // While searching, every match shows its path, so branches cannot be folded.
   const searching = q.length > 0;

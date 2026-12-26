@@ -14,7 +14,6 @@ vi.mock('../../services/financeApi', async (importOriginal) => {
       getPublicOngInfo: vi.fn(),
       getPublicCuentasReceptoras: vi.fn(),
       getPublicCategoriasIngreso: vi.fn(),
-      buscarMiembroParaAporte: vi.fn(),
       submitReporteAporte: vi.fn(),
     },
   };
@@ -93,18 +92,13 @@ describe('PublicContributionForm', () => {
     expect(await screen.findByText('$5,00')).toBeInTheDocument();
   });
 
-  it('allows exact cedula lookup with masked confirmation and submitting a Transferencia without reference when same-bank is checked', async () => {
-    vi.mocked(financeApi.buscarMiembroParaAporte).mockResolvedValue({
-      encontrado: true,
-      miembro_id: 'mem-99',
-      nombre_enmascarado: 'M**** G****',
-    });
+  it('sends the cedula with the report and allows a Transferencia without reference when same-bank is checked', async () => {
     vi.mocked(financeApi.submitReporteAporte).mockResolvedValue({
       id: 'rep-99',
       codigo_confirmacion: 'APO-XYZ123',
       ong_id: 'ong-1',
       cuenta_receptora_id: null,
-      miembro_id: 'mem-99',
+      miembro_id: null,
       es_anonimo: false,
       nombre_aportante: null,
       telefono_aportante: null,
@@ -138,13 +132,10 @@ describe('PublicContributionForm', () => {
     fireEvent.change(screen.getByLabelText(/Tipo de documento/i), {
       target: { value: 'E' },
     });
-    fireEvent.change(screen.getByLabelText(/Buscar por Cédula/i), {
+    fireEvent.change(screen.getByLabelText(/^Cédula/i), {
       target: { value: 'E-20.123.456' },
     });
-    expect(screen.getByLabelText(/Buscar por Cédula/i)).toHaveValue('20123456');
-    fireEvent.click(screen.getByRole('button', { name: /Buscar/i }));
-    expect(financeApi.buscarMiembroParaAporte).toHaveBeenCalledWith('ong-1', 'E-20123456');
-    expect(await screen.findByText(/M\*\*\*\* G\*\*\*\*/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Cédula/i)).toHaveValue('20123456');
 
     fireEvent.change(screen.getByLabelText(/Monto \(VES\)/i), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: /Transferencia/i }));
@@ -154,9 +145,24 @@ describe('PublicContributionForm', () => {
     fireEvent.click(screen.getByLabelText(/Transferencia del mismo banco/i));
 
     fireEvent.click(screen.getByRole('button', { name: /Enviar Reporte de Aporte/i }));
+    const aviso = await screen.findByText(/Ingresa tu nombre completo/i);
+    expect(aviso).toHaveFocus();
+    aviso.blur();
+    fireEvent.click(screen.getByRole('button', { name: /Enviar Reporte de Aporte/i }));
+    expect(screen.getByRole('alert')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText(/Nombre completo/i), {
+      target: { value: 'María González' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Enviar Reporte de Aporte/i }));
 
     await waitFor(() => {
       expect(screen.getByText('APO-XYZ123')).toBeInTheDocument();
     });
+    expect(financeApi.submitReporteAporte).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nombre_aportante: 'María González',
+        cedula_aportante: 'E-20123456',
+      }),
+    );
   });
 });

@@ -26,7 +26,10 @@ export interface UserProfile {
   id: string;
   email: string;
   nombre_completo: string;
-  /** Every Rol de sistema of the Usuario in their Iglesia u ONG: at least one. */
+  /**
+   * Every Rol de sistema of the Usuario in their Iglesia u ONG: at least one, or
+   * none while the profile is not approved.
+   */
   roles: UserRole[];
   aprobado: boolean;
   ong_id: string;
@@ -61,6 +64,20 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/**
+ * Earlier versions kept whole files of Personas in this tab. The directory no
+ * longer does, so what they left is deleted when the app opens.
+ */
+function borrarFichasGuardadas() {
+  try {
+    Object.keys(sessionStorage)
+      .filter((clave) => clave.startsWith('cache_members_'))
+      .forEach((clave) => sessionStorage.removeItem(clave));
+  } catch (error) {
+    console.warn('No se pudieron borrar las fichas guardadas en el navegador:', error);
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -105,34 +122,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setProfile(null);
           setActiveOng(null);
         } else {
-          let profileData = data as StoredProfile;
+          const profileData = data as StoredProfile;
 
           // Only the role table says what the Usuario may do: never the account's
           // metadata, and never a supposed role when the table does not answer.
-          const roles = await loadUserRoles<UserRole>(supabase, currentUser.id);
-          if (roles.length === 0) {
+          // Without approval no role counts, and only an Administrador approves.
+          const roles = profileData.aprobado
+            ? await loadUserRoles<UserRole>(supabase, currentUser.id)
+            : [];
+          if (profileData.aprobado && roles.length === 0) {
             setAuthError(
               'Tu cuenta no tiene ningún rol asignado. Pide a tu Administrador que lo revise.',
             );
             setProfile(null);
             setActiveOng(null);
             return;
-          }
-
-          if (!profileData.aprobado) {
-            // PRIMER INICIO DE SESIÓN: el usuario fue creado por un administrador con
-            // aprobado=false (pendiente de activación). Al autenticarse exitosamente
-            // con sus credenciales, lo activamos automáticamente.
-            profileData = { ...profileData, aprobado: true };
-            supabase
-              .from('usuarios_perfiles')
-              .update({ aprobado: true })
-              .eq('id', currentUser.id)
-              .then(({ error: activationError }) => {
-                if (activationError) {
-                  console.error('Error activating the profile:', activationError);
-                }
-              });
           }
 
           setProfile({ ...profileData, roles });
@@ -173,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setActiveOng(null);
           return;
         }
-        setProfile({ ...profileData, roles });
+        setProfile({ ...profileData, roles: profileData.aprobado === false ? [] : roles });
         setActiveOng(simulatedOrganizationFor(profileData.ong_id));
       } else {
         setProfile(null);
@@ -252,6 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
+    borrarFichasGuardadas();
     initializeAuth();
 
     // Intento de sincronización silenciosa (Lazy Sync) de tasa BCV

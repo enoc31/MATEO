@@ -3,6 +3,8 @@
 import { lazy, Suspense, type ComponentType } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
+import { fuenteDeIngresos } from '../../../services/fuentes';
+import { iglesiaDe } from '../../../services/organizacion';
 import { LayoutContent } from '../../../components/Layout';
 import { SkeletonPageLoader } from '../../../components/SkeletonPageLoader';
 import { AccessDenied } from '../../../App';
@@ -291,6 +293,7 @@ const modules: Record<
       'admin_iglesia',
       'tesorero',
       'pastor',
+      'lider_ministerio',
       'secretario',
       'director',
       'auxiliar_campo',
@@ -462,6 +465,7 @@ function Module({ section }: { section: MigratedSection }) {
     userId: profile?.id ?? null,
     roles: profile?.roles ?? ['tesorero'],
     ongId: activeOng?.id ?? profile?.ong_id ?? null,
+    ingresos: fuenteDeIngresos(profile, iglesiaDe(activeOng) !== null),
   };
   return (
     <LayoutContent pathname={`/app/${section}`} navigate={navigate} nativeLinks>

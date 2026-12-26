@@ -76,6 +76,21 @@ export const FINANCE_VIEW_ROLES = [
   'auditor',
 ] as const;
 
+/**
+ * Who reads the contributions of an Iglesia with the cédula written in them, as
+ * lee_aportes_sin_cedula() in the database. A Pastor without one of these roles
+ * reads them without it.
+ */
+export const APORTES_CON_CEDULA_ROLES = [
+  'administrador',
+  'admin_iglesia',
+  'tesorero',
+  'auditor_iglesia',
+  'director',
+  'auditor',
+  'super_admin',
+] as const;
+
 export const EXPENSE_REQUEST_ROLES = [
   'administrador',
   'admin_iglesia',
@@ -99,7 +114,7 @@ export const ORG_EDIT_ROLES = ['admin_iglesia', 'administrador', 'secretario'] a
 
 /**
  * The Roles globales (GLOSSARY.md): their Alcance is always the whole Iglesia.
- * They read every Cargo of the Iglesia, not only those of leadership (#96).
+ * They read every Cargo of the Iglesia (#96).
  */
 export const GLOBAL_ROLES = [
   'admin_iglesia',
@@ -109,6 +124,9 @@ export const GLOBAL_ROLES = [
   'auditor_iglesia',
 ] as const;
 
+/** The roles whose Alcance is what their Persona leads, and every Unidad below (#102). */
+export const SCOPED_ROLES = ['pastor', 'lider_ministerio'] as const;
+
 /** Roles that register, pay and post Ekklesia expenses directly. */
 export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
   'administrador',
@@ -116,6 +134,30 @@ export const EKKLESIA_EXPENSE_MANAGE_ROLES = [
   'tesorero',
   'super_admin',
 ] as const;
+
+/**
+ * Who reads the whole file of every Persona of an Iglesia (#103), as
+ * lee_todas_las_personas() in the database. The roles of an ONG are here because
+ * a Usuario may keep one when the organization becomes an Iglesia.
+ */
+export const FICHA_COMPLETA_ROLES = [
+  'admin_iglesia',
+  'administrador',
+  'secretario',
+  'director',
+  'coordinador',
+  'auxiliar_campo',
+  'super_admin',
+] as const;
+
+/**
+ * Who reads every Persona of an Iglesia without her address nor her health
+ * data, as lee_fichas_limitadas() in the database.
+ */
+export const FICHA_LIMITADA_ROLES = ['tesorero', 'auditor_iglesia', 'auditor'] as const;
+
+/** Who reads every Persona of an Iglesia, in a whole file or a limited one. */
+export const PERSONA_READ_ROLES = [...FICHA_COMPLETA_ROLES, ...FICHA_LIMITADA_ROLES] as const;
 
 export const MEMBER_MANAGE_ROLES = [
   'administrador',
@@ -303,22 +345,6 @@ export function getRoleLabel(rol: string, tipoOrganizacion?: 'ong' | 'ekklesia')
   if (match) return match.label;
   if (rol === 'super_admin') return 'Super Administrador';
   return rol.replace(/_/g, ' ');
-}
-
-/**
- * Enmascara nombre y apellido para confirmar identidad sin exponer el directorio (HU-6).
- * Ejemplo: ("María", "González") -> "M*** G***"
- */
-export function maskPersonName(nombre: string, apellido: string): string {
-  const maskToken = (token: string, fallback: string): string => {
-    const clean = token.trim();
-    if (!clean) return `${fallback}**`;
-    const first = clean.charAt(0).toUpperCase();
-    const stars = '*'.repeat(Math.min(Math.max(clean.length - 1, 2), 5));
-    return `${first}${stars}`;
-  };
-
-  return `${maskToken(nombre, 'M')} ${maskToken(apellido, 'I')}`;
 }
 
 export function generateConfirmationCode(): string {

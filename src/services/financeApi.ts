@@ -8,12 +8,14 @@ import {
   type Donation,
   type Ong,
 } from './api';
+import type { LectorDeIglesia } from './alcance';
+import { alcanceDePastorDemo, directorioApi } from './directorio';
+import { fuenteDeIngresos, fuenteDePersonas, leeAportesSinCedula } from './fuentes';
 import { uploadToGCS } from './storage';
 import { compressImage } from '../utils/imageCompression';
 import {
   CATEGORIAS_APORTE,
   generateConfirmationCode,
-  maskPersonName,
   slugifyCategoriaAporte,
   type CategoriaAporte,
   type IncomeCategoryOption,
@@ -100,12 +102,6 @@ export interface PublicOngInfo {
   tipo_organizacion?: 'ong' | 'ekklesia';
 }
 
-export interface MemberLookupResult {
-  encontrado: boolean;
-  miembro_id?: string;
-  nombre_enmascarado?: string;
-}
-
 export interface DuplicateReferenceInfo {
   hasDuplicate: boolean;
   reason?: string;
@@ -114,9 +110,6 @@ export interface DuplicateReferenceInfo {
 export interface SubmitReporteAporteInput {
   ong_id: string;
   cuenta_receptora_id: string | null;
-  miembro_id: string | null;
-  miembro_nombre?: string | null;
-  miembro_cedula?: string | null;
   es_anonimo: boolean;
   nombre_aportante: string | null;
   telefono_aportante: string | null;
@@ -334,6 +327,64 @@ export function findDuplicateReferences(
   return result;
 }
 
+/** Modo Demostración: the Persona of a cédula, with the rule of personas_de_aportes(). */
+async function personaSimuladaDe(cedula: string | null): Promise<string | null> {
+  const limpia = (valor: string | null) => (valor ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  const digitos = (valor: string) => valor.replace(/[^0-9]/g, '');
+  const buscada = limpia(cedula);
+  if (buscada.length < 4 || !digitos(buscada)) return null;
+
+  const fichas = (await api.getBeneficiaries()).map((p: Beneficiary) => ({
+    id: p.id,
+    cedula: limpia(p.cedula),
+  }));
+  const conLetra = fichas.find((f) => /[A-Z]/.test(f.cedula) && f.cedula === buscada);
+  if (conLetra) return conLetra.id;
+  const sinLetra = fichas.filter((f) => f.cedula === digitos(buscada));
+  return sinLetra.length === 1 ? sinLetra[0].id : null;
+}
+
+/** The pending reports with the Persona of their cédula, when the Usuario may read her. */
+async function conPersonas(reportes: ReporteAporte[], ongId?: string): Promise<ReporteAporte[]> {
+  if (!reportes.some((r) => r.estado === 'pendiente' && !r.miembro_id && r.cedula_aportante)) {
+    return reportes;
+  }
+  const { data, error } = await supabase.rpc('personas_de_aportes', { p_ong_id: ongId ?? null });
+  if (error?.code === 'PGRST202') {
+    console.warn('La base aún no relaciona los aportes con Personas:', error.message);
+    return reportes;
+  }
+  if (error) throw error;
+  const personas = new Map(
+    ((data ?? []) as { reporte_id: string; miembro_id: string }[]).map((p) => [
+      p.reporte_id,
+      p.miembro_id,
+    ]),
+  );
+  return reportes.map((r) => ({ ...r, miembro_id: r.miembro_id ?? personas.get(r.id) ?? null }));
+}
+
+/** The reports as this Usuario reads them, in the demo: the rule of aportes_sin_cedula. */
+async function comoLosLeeDemo(
+  reportes: ReporteAporte[],
+  lector?: LectorDeIglesia | null,
+): Promise<ReporteAporte[]> {
+  if (!lector || !leeAportesSinCedula(lector.usuario, true)) return reportes;
+  const alcance = await alcanceDePastorDemo(lector.iglesia, lector.usuario);
+  return reportes.map((r) => ({
+    ...r,
+    cedula_aportante: null,
+    miembro_id: r.miembro_id && alcance.has(r.miembro_id) ? r.miembro_id : null,
+  }));
+}
+
+/** The name that an approved report gives to its income without a Persona. */
+function nombreEscrito(reporte: ReporteAporte): string {
+  return reporte.es_anonimo
+    ? 'Aporte Anónimo / Visitante'
+    : reporte.nombre_aportante?.trim() || 'Visitante';
+}
+
 export const financeApi = {
   getPublicTasaBcv: async (ongId: string, fecha: string): Promise<number | null> => {
     if (!isSimulationMode && ongId) {
@@ -487,37 +538,6 @@ export const financeApi = {
     localStorage.setItem(CUENTAS_STORAGE_KEY, JSON.stringify(all));
   },
 
-  buscarMiembroParaAporte: async (ongId: string, cedula: string): Promise<MemberLookupResult> => {
-    const cleanCedula = cedula.replace(/[^0-9A-Za-z]/g, '');
-    if (cleanCedula.length < 4) {
-      return { encontrado: false };
-    }
-
-    if (!isSimulationMode) {
-      const { data, error } = await supabase.rpc('buscar_miembro_para_aporte', {
-        p_ong_id: ongId,
-        p_cedula: cleanCedula,
-      });
-      if (error) throw error;
-      return (data as MemberLookupResult) || { encontrado: false };
-    }
-
-    const members = await api.getBeneficiaries();
-    const found = members.find(
-      (m: Beneficiary) =>
-        m.cedula.replace(/[^0-9A-Za-z]/g, '').toLowerCase() === cleanCedula.toLowerCase(),
-    );
-    if (!found) {
-      return { encontrado: false };
-    }
-
-    return {
-      encontrado: true,
-      miembro_id: found.id,
-      nombre_enmascarado: maskPersonName(found.nombre, found.apellido),
-    };
-  },
-
   uploadComprobanteAporte: async (file: File): Promise<string> => {
     const fileToDataUrl = async (input: File): Promise<string> => {
       let targetFile = input;
@@ -557,7 +577,6 @@ export const financeApi = {
       const { data, error } = await supabase.rpc('registrar_reporte_aporte', {
         p_ong_id: input.ong_id,
         p_cuenta_receptora_id: input.cuenta_receptora_id,
-        p_miembro_id: input.miembro_id,
         p_es_anonimo: input.es_anonimo,
         p_nombre_aportante: input.nombre_aportante,
         p_telefono_aportante: input.telefono_aportante,
@@ -585,6 +604,7 @@ export const financeApi = {
     const all = getStoredReportes();
     const created: ReporteAporte = {
       ...input,
+      miembro_id: input.es_anonimo ? null : await personaSimuladaDe(input.cedula_aportante),
       id: `rep-${Date.now()}`,
       codigo_confirmacion: codigo,
       estado: 'pendiente',
@@ -599,10 +619,22 @@ export const financeApi = {
     return created;
   },
 
-  getReportesAportes: async (ongId?: string): Promise<ReporteAporte[]> => {
+  /**
+   * The reports of the organization, with the name of the Persona when the
+   * Usuario reads her. In an Iglesia, `lector` says where they read them: a
+   * Pastor gets them without the cédula written in them.
+   */
+  getReportesAportes: async (
+    ongId?: string,
+    lector?: LectorDeIglesia | null,
+  ): Promise<ReporteAporte[]> => {
     if (!isSimulationMode) {
       let query = supabase
-        .from('reportes_aportes')
+        .from(
+          leeAportesSinCedula(lector?.usuario, Boolean(lector))
+            ? 'aportes_sin_cedula'
+            : 'reportes_aportes',
+        )
         .select('*')
         .order('created_at', { ascending: false });
       if (ongId) {
@@ -610,13 +642,13 @@ export const financeApi = {
       }
       const { data, error } = await query;
       if (error) throw error;
-      const reports = (data || []) as ReporteAporte[];
+      const reports = await conPersonas((data || []) as ReporteAporte[], ongId);
       const memberIds = Array.from(
         new Set(reports.map((r) => r.miembro_id).filter((id): id is string => Boolean(id))),
       );
       if (memberIds.length > 0) {
         const { data: membersData } = await supabase
-          .from('beneficiarios')
+          .from(fuenteDePersonas(lector?.usuario, Boolean(lector)))
           .select('id, nombre, apellido, cedula')
           .in('id', memberIds);
         const memberMap = new Map<string, { nombre: string; cedula: string | null }>();
@@ -644,12 +676,15 @@ export const financeApi = {
     }
 
     const all = getStoredReportes();
-    const filtered = ongId
-      ? all.filter((r) => r.ong_id === ongId || r.ong_id.startsWith('11111111'))
-      : all;
+    const filtered = await comoLosLeeDemo(
+      ongId ? all.filter((r) => r.ong_id === ongId || r.ong_id.startsWith('11111111')) : all,
+      lector,
+    );
     const hasMemberLinks = filtered.some((r) => Boolean(r.miembro_id));
     if (hasMemberLinks) {
-      const members = await api.getBeneficiaries();
+      const members = lector
+        ? await directorioApi.fichas(lector.iglesia, lector.usuario)
+        : await api.getBeneficiaries();
       const memberMap = new Map<string, { nombre: string; cedula: string | null }>();
       for (const m of members) {
         const fullName = `${m.nombre || ''} ${m.apellido || ''}`.trim();
@@ -667,6 +702,24 @@ export const financeApi = {
       });
     }
     return filtered;
+  },
+
+  /**
+   * The latest incomes. A Pastor gets those of a contribution with the Persona
+   * only when she is in their Alcance, and otherwise with the name written in it.
+   */
+  getIngresos: async (lector: LectorDeIglesia | null): Promise<Donation[]> => {
+    const ingresos = await api.getDonations(fuenteDeIngresos(lector?.usuario, Boolean(lector)));
+    if (!isSimulationMode || !lector || !leeAportesSinCedula(lector.usuario, true)) {
+      return ingresos;
+    }
+    const alcance = await alcanceDePastorDemo(lector.iglesia, lector.usuario);
+    const reportes = new Map(getStoredReportes().map((r) => [r.id, r]));
+    return ingresos.map((d) => {
+      const reporte = d.reporte_origen_id ? reportes.get(d.reporte_origen_id) : undefined;
+      if (!reporte || (d.miembro_id && alcance.has(d.miembro_id))) return d;
+      return { ...d, miembro_id: null, donante: nombreEscrito(reporte) };
+    });
   },
 
   aprobarReporteAporte: async (input: ApproveReporteAporteInput): Promise<string> => {
@@ -795,41 +848,47 @@ export const financeApi = {
     localStorage.setItem(REPORTES_STORAGE_KEY, JSON.stringify(reportes));
   },
 
-  registrarAporteInterno: async (input: InternalAporteInput): Promise<Donation> => {
+  /**
+   * Registers an internal contribution. It is stored as a `pendiente` report so it
+   * goes through the approval flow ("Por Verificar") before reaching the income ledger.
+   */
+  registrarAporteInterno: async (input: InternalAporteInput): Promise<ReporteAporte> => {
     if (!isSimulationMode && import.meta.env.VITE_APP_FRAMEWORK === 'next') {
-      return postAuthenticated<Donation>(
+      return postAuthenticated<ReporteAporte>(
         '/api/incomes/internal',
         input,
         'No se pudo registrar el ingreso.',
       );
     }
-    const desc =
-      input.descripcion?.trim() ||
-      `${input.categoria_aporte.toUpperCase()} — Registro Interno${
-        input.actividad_o_responsable ? ` (${input.actividad_o_responsable})` : ''
-      }`;
 
-    return api.createDonation({
-      proyecto_id: null,
-      transaccion_id: null,
-      donante: input.donante_nombre.trim() || 'Aporte Interno / Culto',
-      monto: input.monto_usd,
-      descripcion: desc,
-      fecha: input.fecha,
-      moneda: input.moneda,
-      medio_pago: input.medio_pago,
-      monto_original: input.monto_original,
+    // The Persona of a report is related by cedula.
+    const persona = input.miembro_id
+      ? (await api.getBeneficiaries()).find((m: Beneficiary) => m.id === input.miembro_id)
+      : undefined;
+
+    // reportes_aportes only supports USD/VES; other currencies are stored in USD.
+    const isVes = input.moneda === 'VES';
+    return financeApi.submitReporteAporte({
+      ong_id: input.ong_id ?? '11111111-1111-1111-1111-111111111111',
+      cuenta_receptora_id: input.cuenta_receptora_id ?? null,
+      es_anonimo: false,
+      nombre_aportante: input.donante_nombre.trim() || 'Aporte Interno / Culto',
+      telefono_aportante: null,
+      cedula_aportante: persona?.cedula ?? null,
+      categoria_aporte: input.categoria_aporte,
+      moneda: isVes ? 'VES' : 'USD',
+      monto_original: isVes ? input.monto_original : input.monto_usd,
       tasa_bcv: input.tasa_bcv,
       monto_usd: input.monto_usd,
       monto_ves: input.monto_ves,
-      categoria_aporte: input.categoria_aporte,
+      medio_pago: input.medio_pago,
       referencia: input.referencia ?? null,
+      sin_referencia_mismo_banco: false,
       banco_emisor: input.banco_emisor ?? null,
       telefono_emisor: input.telefono_emisor ?? null,
-      comprobante_url: input.comprobante_url ?? null,
-      miembro_id: input.miembro_id ?? null,
-      cuenta_receptora_id: input.cuenta_receptora_id ?? null,
+      fecha_pago: input.fecha,
       actividad_o_responsable: input.actividad_o_responsable ?? null,
+      comprobante_url: input.comprobante_url ?? null,
     });
   },
 

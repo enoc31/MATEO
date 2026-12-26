@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Beneficiary } from '../../services/api';
 import { condicionDe, type FiltroCondicion } from '../../services/condicion';
+import { leeDatosSensibles } from '../../services/directorio';
 import { CargosDePersona } from './CargosDePersona';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionOptions } from './CondicionFields';
@@ -456,12 +457,14 @@ export const MembersDataTable: React.FC<MembersDataTableProps> = ({
                         <tr className="mdt-expanded-row">
                           <td colSpan={cargos ? 8 : 7}>
                             <div className="mdt-expanded-grid">
-                              <div>
-                                <div className="mdt-expanded-label">Dirección</div>
-                                <div className="mdt-expanded-value">
-                                  {member.direccion || 'No especificada'}
+                              {leeDatosSensibles(member) && (
+                                <div>
+                                  <div className="mdt-expanded-label">Dirección</div>
+                                  <div className="mdt-expanded-value">
+                                    {member.direccion || 'No especificada'}
+                                  </div>
                                 </div>
-                              </div>
+                              )}
                               <div>
                                 <div className="mdt-expanded-label">Áreas Ministeriales</div>
                                 <div className="mdt-expanded-value">

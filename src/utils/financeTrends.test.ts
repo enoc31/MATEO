@@ -4,7 +4,11 @@ import {
   SIN_CUENTA_KEY,
   buildAccountBreakdown,
   buildCategoryBreakdown,
+  buildDailyTrend,
+  buildIncomeExpenseDailyTrend,
   buildMonthlyTrend,
+  dayKeyOf,
+  dayLabelOf,
   donationAmountUsd,
   monthKeyOf,
   monthLabelOf,
@@ -224,5 +228,69 @@ describe('buildAccountBreakdown', () => {
     const result = buildAccountBreakdown([donation({ cuenta_receptora_id: 'acc-x' })]);
 
     expect(result[0].label).toBe('Cuenta desconocida');
+  });
+});
+
+describe('dayKeyOf y dayLabelOf', () => {
+  it('extrae YYYY-MM-DD sin desplazar el día por zona horaria', () => {
+    expect(dayKeyOf('2026-12-23T23:50:00+00:00')).toBe('2026-12-23');
+    expect(dayKeyOf('2026-5-7')).toBe('2026-05-07');
+    expect(dayKeyOf('2026-02-30')).toBeNull();
+    expect(dayKeyOf('')).toBeNull();
+  });
+
+  it('formatea etiquetas diarias legibles', () => {
+    expect(dayLabelOf('2026-12-23')).toBe('23 dic');
+    expect(dayLabelOf('2026-01-05')).toBe('5 ene');
+  });
+});
+
+describe('buildIncomeExpenseDailyTrend', () => {
+  it('genera 30 días en orden cronológico terminando en la fecha de referencia', () => {
+    const series = buildIncomeExpenseDailyTrend(
+      [
+        donation({ fecha: '2026-11-15', monto_usd: 120 }),
+        donation({ fecha: '2026-11-15', monto_usd: 30 }),
+        donation({ fecha: '2026-10-01', monto_usd: 999 }),
+      ],
+      [donation({ fecha: '2026-11-14', monto_usd: 45 })],
+      { days: 30, referenceDate },
+    );
+
+    expect(series).toHaveLength(30);
+    expect(series[0].key).toBe('2026-10-17');
+    expect(series[29]).toMatchObject({
+      key: '2026-11-15',
+      label: '15 nov',
+      ingresosUsd: 150,
+      gastosUsd: 0,
+    });
+    expect(series[28]).toMatchObject({
+      key: '2026-11-14',
+      ingresosUsd: 0,
+      gastosUsd: 45,
+    });
+  });
+});
+
+describe('buildDailyTrend', () => {
+  it('agrupa movimientos por día para los últimos 30 días', () => {
+    const series = buildDailyTrend(
+      [
+        donation({ fecha: '2026-11-15', monto_usd: 80 }),
+        donation({ fecha: '2026-11-15', monto_usd: 20 }),
+        donation({ fecha: '2026-09-01', monto_usd: 500 }),
+      ],
+      { days: 30, referenceDate },
+    );
+
+    expect(series).toHaveLength(30);
+    expect(series[0].key).toBe('2026-10-17');
+    expect(series[29]).toMatchObject({
+      key: '2026-11-15',
+      label: '15 nov',
+      totalUsd: 100,
+      count: 2,
+    });
   });
 });

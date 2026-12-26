@@ -1,6 +1,6 @@
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -38,8 +38,10 @@ export interface EditorDeCatalogo {
 
 /** The mark of leadership, for the Cargos. */
 export interface MarcaDeLiderazgo {
-  /** What changing it does to those who have it now, or null when nobody has it: no warning. */
+  /** What changing it does, or null when it needs no warning. */
   aviso(elemento: ElementoEnPantalla): string | null;
+  /** What the mark gives, said before creating an element with it. */
+  avisoAlCrear: string;
 }
 
 interface ListaDeCatalogoProps {
@@ -114,7 +116,8 @@ export function ListaDeCatalogo({
     focoPendiente.current = selector;
   };
 
-  useEffect(() => {
+  // Before painting: a keystroke right after the change must not find the focus lost.
+  useLayoutEffect(() => {
     if (!focoPendiente.current) return;
     const destino = raizRef.current?.querySelector<HTMLElement>(focoPendiente.current);
     if (destino && !destino.hasAttribute('disabled')) {
@@ -473,6 +476,12 @@ export function ListaDeCatalogo({
             />
             De liderazgo
           </label>
+        )}
+        {/* Always there, so a screen reader hears the warning when it appears. */}
+        {liderazgo && (
+          <div aria-live="polite">
+            {nuevoLiderazgo && <p className="org-modal-advertencia">{liderazgo.avisoAlCrear}</p>}
+          </div>
         )}
         {errorDelNuevo && (
           <p id={`${idNuevo}-error`} className="org-modal-error" role="alert">

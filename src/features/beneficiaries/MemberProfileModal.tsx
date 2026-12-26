@@ -13,6 +13,11 @@ import {
 import { api, type Beneficiary, type Donation } from '../../services/api';
 import { uploadToGCS } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
+import { directorioApi, leeDatosSensibles } from '../../services/directorio';
+import { financeApi } from '../../services/financeApi';
+import { leeAportesSinCedula } from '../../services/fuentes';
+import { iglesiaDe } from '../../services/organizacion';
+import { useNotifications } from '../../components/NotificationProvider';
 import { CondicionBadge } from './CondicionBadge';
 import { CondicionPanel } from './CondicionPanel';
 import { CargosDePersona } from './CargosDePersona';
@@ -39,7 +44,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   onDelete,
   cargos = null,
 }) => {
-  const { activeOng } = useAuth();
+  const { activeOng, profile } = useAuth();
+  const { addNotification } = useNotifications();
   const cargosTituloId = useId();
   const [currentMember, setCurrentMember] = useState<Beneficiary | null>(member);
 
@@ -60,14 +66,22 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       if (!member) return;
       setLoadingDonations(true);
       try {
-        const allIncomes = await api.getDonations();
+        const iglesia = iglesiaDe(activeOng);
+        const allIncomes = await financeApi.getIngresos(
+          iglesia && profile ? { iglesia, usuario: profile } : null,
+        );
         const fullName = `${member.nombre} ${member.apellido}`.toLowerCase().trim();
         const memberCedula = member.cedula?.toLowerCase().trim();
+
+        // Without the cédula, a contribution has the name written in it when its
+        // Persona is outside the Alcance: that name does not say that it is hers.
+        const aportesSoloPorPersona = leeAportesSinCedula(profile, iglesia !== null);
 
         const matched = allIncomes.filter((inc: Donation) => {
           if (inc.miembro_id && inc.miembro_id === member.id) {
             return true;
           }
+          if (aportesSoloPorPersona && inc.reporte_origen_id) return false;
           const donName = (inc.donante || '').toLowerCase().trim();
           return (
             donName.includes(fullName) ||
@@ -87,7 +101,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     if (member && isOpen) {
       fetchMemberDonations();
     }
-  }, [member, isOpen]);
+  }, [member, isOpen, activeOng, profile]);
 
   if (!isOpen || !member) return null;
 
@@ -104,6 +118,13 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     window.print();
   };
 
+  const guardar = (personaId: string, cambios: Partial<Beneficiary>) => {
+    const iglesia = iglesiaDe(activeOng);
+    return iglesia && profile
+      ? directorioApi.editar(iglesia, profile, personaId, cambios)
+      : api.updateBeneficiary(personaId, cambios, activeOng?.id);
+  };
+
   const handleDirectPhotoUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     field: 'foto_url' | 'foto_cedula_url',
@@ -115,16 +136,13 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       const res = await uploadToGCS(file);
       const photoUrl = res?.url;
       if (photoUrl) {
-        const updated = await api.updateBeneficiary(
-          currentMember.id,
-          { [field]: photoUrl },
-          activeOng?.id,
-        );
+        const updated = await guardar(currentMember.id, { [field]: photoUrl });
         setCurrentMember(updated);
         if (onUpdate) onUpdate();
       }
     } catch (err: any) {
       console.error('Error al subir fotografía:', err);
+      addNotification(err?.message || 'No se pudo guardar la fotografía.', 'warning');
     } finally {
       setUploadingPhoto(false);
     }
@@ -134,15 +152,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     if (!currentMember) return;
     if (!window.confirm('¿Está seguro de eliminar esta fotografía del registro?')) return;
     try {
-      const updated = await api.updateBeneficiary(
-        currentMember.id,
-        { [field]: null },
-        activeOng?.id,
-      );
+      const updated = await guardar(currentMember.id, { [field]: null });
       setCurrentMember(updated);
       if (onUpdate) onUpdate();
     } catch (err: any) {
       console.error('Error al eliminar fotografía:', err);
+      addNotification(err?.message || 'No se pudo eliminar la fotografía.', 'warning');
     }
   };
 
@@ -556,28 +571,30 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 </div>
               </div>
 
-              <div
-                style={{
-                  backgroundColor: '#F8FAFC',
-                  padding: '1rem',
-                  borderRadius: '12px',
-                  border: '1px solid #E2E8F0',
-                }}
-              >
-                <span style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: 800 }}>
-                  DIRECCIÓN DE HABITACIÓN
-                </span>
+              {leeDatosSensibles(activeMember) && (
                 <div
                   style={{
-                    fontSize: '0.95rem',
-                    fontWeight: 700,
-                    color: '#0F172A',
-                    marginTop: '0.2rem',
+                    backgroundColor: '#F8FAFC',
+                    padding: '1rem',
+                    borderRadius: '12px',
+                    border: '1px solid #E2E8F0',
                   }}
                 >
-                  {member.direccion || 'No registrada'}
+                  <span style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: 800 }}>
+                    DIRECCIÓN DE HABITACIÓN
+                  </span>
+                  <div
+                    style={{
+                      fontSize: '0.95rem',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                      marginTop: '0.2rem',
+                    }}
+                  >
+                    {member.direccion || 'No registrada'}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div
@@ -603,28 +620,30 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    backgroundColor: '#FEF2F2',
-                    padding: '1rem',
-                    borderRadius: '12px',
-                    border: '1px solid #FCA5A5',
-                  }}
-                >
-                  <span style={{ fontSize: '0.75rem', color: '#991B1B', fontWeight: 800 }}>
-                    ENFERMEDADES / CONDICIONES MÉDICAS
-                  </span>
+                {leeDatosSensibles(activeMember) && (
                   <div
                     style={{
-                      fontSize: '0.95rem',
-                      fontWeight: 800,
-                      color: '#7F1D1D',
-                      marginTop: '0.2rem',
+                      backgroundColor: '#FEF2F2',
+                      padding: '1rem',
+                      borderRadius: '12px',
+                      border: '1px solid #FCA5A5',
                     }}
                   >
-                    {member.enfermedad || 'Ninguna registrada'}
+                    <span style={{ fontSize: '0.75rem', color: '#991B1B', fontWeight: 800 }}>
+                      ENFERMEDADES / CONDICIONES MÉDICAS
+                    </span>
+                    <div
+                      style={{
+                        fontSize: '0.95rem',
+                        fontWeight: 800,
+                        color: '#7F1D1D',
+                        marginTop: '0.2rem',
+                      }}
+                    >
+                      {member.enfermedad || 'Ninguna registrada'}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -655,8 +674,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     nombre={`${activeMember.nombre} ${activeMember.apellido}`}
                   />
                   <p className="cargos-persona-nota">
-                    {cargos.estado === 'listo' && cargos.soloLiderazgo
-                      ? 'Por ahora ves solo los Cargos de liderazgo. '
+                    {cargos.estado === 'listo' && cargos.soloAlcance
+                      ? 'Ves sus Cargos en tu Alcance y los que tiene de liderazgo. '
                       : ''}
                     Se asignan y terminan en «Estructura y Ministerios».
                   </p>

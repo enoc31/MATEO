@@ -102,6 +102,29 @@ describe('ExpensesTrendCharts', () => {
     expect(screen.getByTestId('expenses-trend-total')).toHaveTextContent(/750,00/);
   });
 
+  it('allows switching expenses trend chart to 30 Días daily view', () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const older = new Date(now.getFullYear(), now.getMonth() - 2, 10);
+    const olderIso = `${older.getFullYear()}-${pad(older.getMonth() + 1)}-${pad(older.getDate())}`;
+
+    render(
+      <ExpensesTrendCharts
+        overview={makeOverview([
+          makeOp({ id: 'op-hoy', fecha_emision: todayIso, monto_usd: 180 }),
+          makeOp({ id: 'op-antiguo', fecha_emision: olderIso, monto_usd: 600 }),
+        ])}
+      />,
+    );
+
+    const btn30d = screen.getByRole('button', { name: '30 Días' });
+    fireEvent.click(btn30d);
+
+    expect(btn30d).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('expenses-trend-total')).toHaveTextContent(/180,00/);
+  });
+
   it('shows graceful empty states when there are no active orders', () => {
     render(<ExpensesTrendCharts overview={makeOverview([])} />);
     expect(screen.getByText(/Aún no hay gastos registrados para graficar/i)).toBeInTheDocument();

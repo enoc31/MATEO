@@ -126,4 +126,32 @@ describe('IngresosGastosCards', () => {
     expect(screen.getByTestId('ig-trend-incomes-total')).toHaveTextContent(/1\.500,00/);
     expect(screen.getByTestId('ig-trend-expenses-total')).toHaveTextContent(/500,00/);
   });
+
+  it('allows switching the trend chart to 30 Días daily view', () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const older = new Date(now.getFullYear(), now.getMonth() - 2, 10);
+    const olderIso = `${older.getFullYear()}-${pad(older.getMonth() + 1)}-${pad(older.getDate())}`;
+
+    render(
+      <IngresosGastosCards
+        data={mockData}
+        periodo="mes_actual"
+        onPeriodoChange={vi.fn()}
+        donations={[
+          { fecha: todayIso, monto_usd: 250 },
+          { fecha: olderIso, monto_usd: 900 },
+        ]}
+        expenses={[{ fecha: todayIso, monto_usd: 75 }]}
+      />,
+    );
+
+    const btn30d = screen.getByRole('button', { name: '30 Días' });
+    fireEvent.click(btn30d);
+
+    expect(btn30d).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('ig-trend-incomes-total')).toHaveTextContent(/250,00/);
+    expect(screen.getByTestId('ig-trend-expenses-total')).toHaveTextContent(/75,00/);
+  });
 });

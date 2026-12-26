@@ -21,7 +21,7 @@ import { organizacionApi, tiposActivos, type TipoUnidad } from './organizacion';
 import { SIMULATED_IGLESIA } from './simulatedTenants';
 
 const IGLESIA = { id: SIMULATED_IGLESIA.id, nombre: SIMULATED_IGLESIA.nombre };
-const SECRETARIO = { roles: ['secretario'] };
+const SECRETARIO = { id: 'u-marta', roles: ['secretario'] };
 const ADMINISTRADOR = { roles: ['admin_iglesia'] };
 const PASTOR = { roles: ['pastor'] };
 
@@ -32,7 +32,10 @@ async function tiposDemo(): Promise<TipoUnidad[]> {
 }
 
 async function cargosDemo(): Promise<Cargo[]> {
-  return [...(await cargosApi.cargar(IGLESIA, SECRETARIO)).catalogo];
+  return [
+    ...(await cargosApi.cargar(IGLESIA, await organizacionApi.cargar(IGLESIA), SECRETARIO))
+      .catalogo,
+  ];
 }
 
 describe('Who keeps the catalogs', () => {
@@ -175,7 +178,11 @@ describe('The catalogs in the simulation', () => {
       SECRETARIO,
     );
 
-    const cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    const cargos = await cargosApi.cargar(
+      IGLESIA,
+      await organizacionApi.cargar(IGLESIA),
+      SECRETARIO,
+    );
     expect(cargos.cargo('demo-cargo-miembro')).toMatchObject({ activo: false });
     expect(
       cargos.integrantes('demo-u-jovenes').some((a) => a.cargoId === 'demo-cargo-miembro'),
@@ -216,12 +223,18 @@ describe('The catalogs in the simulation', () => {
       'El Tipo de unidad «Ministerio» está en uso: no se puede borrar. Puedes renombrarlo o desactivarlo.',
     );
     // Nobody is Miembro any more, but the Coro had one: the history keeps the Cargo.
-    let cargos = await cargosApi.cargar(IGLESIA, SECRETARIO);
+    let cargos = await cargosApi.cargar(IGLESIA, await organizacionApi.cargar(IGLESIA), SECRETARIO);
     for (const id of ['demo-asignacion-7', 'demo-asignacion-8']) {
-      cargos = await cargosApi.terminar(IGLESIA, cargos, id, {
-        nombre: 'Marta Ruiz',
-        ...SECRETARIO,
-      });
+      cargos = await cargosApi.terminar(
+        IGLESIA,
+        await organizacionApi.cargar(IGLESIA),
+        cargos,
+        id,
+        {
+          nombre: 'Marta Ruiz',
+          ...SECRETARIO,
+        },
+      );
     }
     expect(cargos.datos.activas.some((a) => a.cargoId === 'demo-cargo-miembro')).toBe(false);
     await expect(

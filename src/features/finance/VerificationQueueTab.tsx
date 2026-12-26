@@ -21,6 +21,23 @@ import { formatAmount, formatDateForFrontEnd, formatUsd, formatVes } from '../..
 import { formatCategoriaAporte } from '../../utils/rolePermissions';
 import '../../components/DataTable.css';
 
+/** A name as two of them are compared: without case, accents or extra spaces. */
+const comparable = (nombre: string) =>
+  nombre
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('es')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+/** If the report was written with a name that is not the one of its Persona. */
+const nombreDistinto = (rep: ReporteAporte) =>
+  Boolean(
+    rep.miembro_nombre &&
+    rep.nombre_aportante &&
+    comparable(rep.miembro_nombre) !== comparable(rep.nombre_aportante),
+  );
+
 interface VerificationQueueTabProps {
   reportes: ReporteAporte[];
   donations: Donation[];
@@ -369,6 +386,7 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                             ) : (
                               <span>
                                 {rep.nombre_aportante || 'Visitante'}
+                                {rep.cedula_aportante ? ` · C.I. ${rep.cedula_aportante}` : ''}
                                 {rep.telefono_aportante ? ` · ${rep.telefono_aportante}` : ''}
                               </span>
                             )}
@@ -387,6 +405,14 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                             {formatCategoriaAporte(rep.categoria_aporte)} ·{' '}
                             {formatDateForFrontEnd(rep.fecha_pago)}
                           </div>
+                          {nombreDistinto(rep) && (
+                            <div className="mdt-secondary-text">
+                              Nombre en el reporte: {rep.nombre_aportante}
+                            </div>
+                          )}
+                          {!rep.es_anonimo && !rep.miembro_id && rep.cedula_aportante && (
+                            <div className="mdt-secondary-text">Cédula sin Persona relacionada</div>
+                          )}
                         </td>
                         <td>
                           <span className={`mdt-pill ${statusPillClass}`}>
@@ -603,6 +629,47 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
             >
               <ShieldCheck size={20} /> Aprobar Aporte ({approvingReport.codigo_confirmacion})
             </h3>
+
+            {!approvingReport.es_anonimo && (
+              <div style={{ display: 'grid', gap: '0.35rem', fontSize: '0.9rem' }}>
+                <div>
+                  Persona relacionada:{' '}
+                  <strong>
+                    {approvingReport.miembro_id
+                      ? approvingReport.miembro_nombre || 'Sin nombre disponible'
+                      : 'Ninguna'}
+                  </strong>
+                  {approvingReport.miembro_cedula && ` · C.I. ${approvingReport.miembro_cedula}`}
+                </div>
+                <div>
+                  Escrito en el reporte:{' '}
+                  <strong>{approvingReport.nombre_aportante || 'Sin nombre'}</strong>
+                  {approvingReport.cedula_aportante &&
+                    ` · C.I. ${approvingReport.cedula_aportante}`}
+                </div>
+                {nombreDistinto(approvingReport) && (
+                  <div
+                    role="alert"
+                    style={{
+                      display: 'flex',
+                      gap: '0.5rem',
+                      padding: '0.75rem',
+                      borderRadius: '8px',
+                      backgroundColor: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      color: '#92400e',
+                    }}
+                  >
+                    <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+                    <span>
+                      Los nombres no coinciden. Si apruebas, el ingreso quedará a nombre de{' '}
+                      <strong>{approvingReport.miembro_nombre}</strong>. Confirma antes que el
+                      aporte es suyo.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {approvingReport.moneda === 'VES' && (
               <div>

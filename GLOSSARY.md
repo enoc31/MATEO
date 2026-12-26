@@ -17,7 +17,7 @@ Nodo del Organigrama, como un Consejo, un Pastorado o un Ministerio. Cuelga de e
 _Avoid_: nodo, área, departamento, grupo
 
 **Unidad archivada**:
-Unidad cerrada que conserva su historial pero ya no admite Cargos nuevos.
+Unidad cerrada que conserva su historial: se puede leer, pero no editar, y ya no admite Cargos nuevos.
 _Avoid_: unidad eliminada
 
 **Tipo de unidad**:
@@ -43,6 +43,10 @@ Cargo que da Alcance sobre su Unidad. Cada Iglesia decide cuáles de sus Cargos 
 **Persona**:
 Individuo que forma parte de la comunidad de una Iglesia, tenga o no acceso al sistema.
 _Avoid_: beneficiario, usuario, miembro (como término genérico)
+
+**Ficha limitada**:
+Lo que Tesorero y Auditor leen de una Persona de su Iglesia: su ficha con la cédula, pero sin la dirección ni los datos de salud. Quien además es Pastor lee completa la de las Personas de su Alcance.
+_Avoid_: tarjeta básica
 
 **Condición de membresía**:
 Grado de pertenencia de una Persona a la Iglesia; cada Persona tiene exactamente una, independiente de sus Cargos. Las condiciones posibles son las mismas en todas las Iglesias.

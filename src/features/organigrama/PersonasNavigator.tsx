@@ -65,8 +65,8 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
         onCambio={setQuery}
         inputRef={busquedaRef}
       />
-      {!cargos.datos.leeTodas && (
-        <p className="org-empty">Por ahora ves a quienes tienen un Cargo de liderazgo.</p>
+      {!cargos.alcance.esGlobal && (
+        <p className="org-empty">Ves a las Personas con un Cargo en tu Alcance.</p>
       )}
       {encontradas.length > 0 ? (
         <ul className="org-personas" aria-label="Personas">
@@ -95,9 +95,9 @@ export const PersonasNavigator: React.FC<PersonasNavigatorProps> = ({
         <p className="org-empty">
           {q
             ? 'Ninguna Persona se llama así.'
-            : cargos.datos.leeTodas
+            : cargos.alcance.esGlobal
               ? 'La Iglesia todavía no tiene Personas en su directorio.'
-              : 'Nadie tiene un Cargo de liderazgo todavía.'}
+              : 'Nadie tiene un Cargo en tu Alcance todavía.'}
         </p>
       )}
       <p className="org-sr" role="status">

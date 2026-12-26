@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { cargosApi, leeTodasLasAsignaciones, type CargoDePersona } from '../../services/cargos';
+import type { UsuarioDeIglesia } from '../../services/alcance';
+import { cargosApi, type CargoDePersona } from '../../services/cargos';
 import type { IglesiaRef } from '../../services/organizacion';
-import type { RoleHolder } from '../../utils/rolePermissions';
+import { GLOBAL_ROLES, hasAnyRole } from '../../utils/rolePermissions';
 
 export type CargosDelDirectorio =
   | { estado: 'cargando' }
   | {
       estado: 'listo';
       porPersona: ReadonlyMap<string, CargoDePersona[]>;
-      /** Until the Alcance (#102), a Usuario who is not a Rol global reads the Cargos de liderazgo only. */
-      soloLiderazgo: boolean;
+      /** Without a Rol global, a Usuario reads the Cargos in their Alcance and who leads (#102). */
+      soloAlcance: boolean;
     }
   | { estado: 'error' };
 
@@ -23,25 +24,26 @@ type Leidos = Exclude<CargosDelDirectorio, { estado: 'cargando' }>;
  */
 export function useCargosDelDirectorio(
   iglesia: IglesiaRef | null,
-  lector: RoleHolder | null,
+  lector: UsuarioDeIglesia | null,
   lectura: unknown,
 ): CargosDelDirectorio | null {
   // Primitives, so a new Iglesia or profile object with the same data reads nothing again.
   const iglesiaId = iglesia?.id ?? null;
   const iglesiaNombre = iglesia?.nombre ?? '';
+  const usuarioId = lector?.id ?? '';
   const roles = lector ? lector.roles.join(',') : null;
-  const clave = iglesiaId && roles !== null ? `${iglesiaId}/${roles}` : null;
+  const clave = iglesiaId && roles !== null ? `${iglesiaId}/${usuarioId}/${roles}` : null;
   const [leidos, setLeidos] = useState<{ clave: string; resultado: Leidos } | null>(null);
 
   useEffect(() => {
     if (!clave || !iglesiaId || roles === null) return undefined;
-    const quien = { roles: roles.split(',').filter(Boolean) };
+    const quien = { id: usuarioId, roles: roles.split(',').filter(Boolean) };
     let vigente = true;
     cargosApi.activosPorPersona({ id: iglesiaId, nombre: iglesiaNombre }, quien).then(
       (porPersona) => {
         if (!vigente) return;
-        const soloLiderazgo = !leeTodasLasAsignaciones(quien);
-        setLeidos({ clave, resultado: { estado: 'listo', porPersona, soloLiderazgo } });
+        const soloAlcance = !hasAnyRole(quien, GLOBAL_ROLES);
+        setLeidos({ clave, resultado: { estado: 'listo', porPersona, soloAlcance } });
       },
       (error: unknown) => {
         console.warn('No se pudieron leer los Cargos del directorio:', error);
@@ -51,7 +53,7 @@ export function useCargosDelDirectorio(
     return () => {
       vigente = false;
     };
-  }, [clave, iglesiaId, iglesiaNombre, lectura, roles]);
+  }, [clave, iglesiaId, iglesiaNombre, lectura, roles, usuarioId]);
 
   if (!clave) return null;
   // While the directory reloads, the Cargos read before for this Iglesia stay on screen.

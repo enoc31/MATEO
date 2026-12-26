@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from 'react';
+import { Lock } from 'lucide-react';
 import {
   BUSQUEDA_MINIMA,
   CARGO_YA_TERMINADO,
@@ -8,6 +9,7 @@ import {
   nombreCompleto,
   validarAsignacion,
   validarVisitanteConCargo,
+  type Cargo,
   type CargosDeIglesia,
   type NuevoVisitante,
   type PersonaBuscada,
@@ -15,6 +17,7 @@ import {
 import { CONDICION_ETIQUETA } from '../../services/condicion';
 import type { Organizacion, Unidad } from '../../services/organizacion';
 import { getCaracasDateParts } from '../../utils/formatters';
+import { LIDERAZGO_BLOQUEADO } from './cargosTexto';
 import type { EditorDeCargos } from './CargosDeUnidad';
 import { PasoFormulario, type SalidaDelPaso } from './PasoFormulario';
 import { useBusquedaDePersonas, type Busqueda } from './useBusquedaDePersonas';
@@ -52,6 +55,8 @@ export function FormCargo({
   onGuardando,
 }: PasoDeCargoProps & { org: Organizacion }) {
   const catalogo = cargosActivos(datos);
+  const { alcance } = datos;
+  const bloqueado = (cargo: Cargo) => !alcance.puedeAsignarCargo(cargo);
   const [texto, setTexto] = useState('');
   const [persona, setPersona] = useState<PersonaBuscada | null>(null);
   const [cargoId, setCargoId] = useState('');
@@ -152,8 +157,10 @@ export function FormCargo({
           </button>
           {actual && (
             <p className="org-modal-nota">
-              {persona.nombre} ya es {datos.nombreDeCargo(actual.cargoId)} en esta Unidad. Si eliges
-              otro Cargo, ese termina hoy y empieza el nuevo.
+              {persona.nombre} ya es {datos.nombreDeCargo(actual.cargoId)} en esta Unidad.{' '}
+              {datos.puedeTerminar(actual)
+                ? 'Si eliges otro Cargo, ese termina hoy y empieza el nuevo.'
+                : 'Es un Cargo de liderazgo: solo Administración lo reemplaza.'}
             </p>
           )}
         </div>
@@ -175,6 +182,8 @@ export function FormCargo({
           <p id="org-cargo-pista" className="org-modal-nota">
             Escribe al menos {BUSQUEDA_MINIMA} letras del nombre. Buscas en toda la Iglesia para no
             duplicar a nadie; las Personas Inactivas no aparecen.
+            {!alcance.esGlobal &&
+              ' De quien está fuera de tu Alcance solo ves nombre y Condición. Si no existe, regístrala como Visitante nuevo.'}
           </p>
           <ResultadosDeBusqueda busqueda={busqueda} onElegir={setPersona} />
           {busqueda.estado === 'lista' && (
@@ -199,19 +208,26 @@ export function FormCargo({
           <p className="org-modal-nota">No hay Cargos activos en el catálogo.</p>
         ) : (
           catalogo.map((c) => (
-            <label key={c.id} className="org-chip">
+            <label
+              key={c.id}
+              className={bloqueado(c) ? 'org-chip is-bloqueado' : 'org-chip'}
+              title={bloqueado(c) ? LIDERAZGO_BLOQUEADO : undefined}
+            >
               <input
                 type="radio"
                 name="org-cargo"
                 value={c.id}
                 checked={cargoId === c.id}
-                disabled={guardando}
+                disabled={guardando || bloqueado(c)}
                 onChange={() => setCargoId(c.id)}
               />
+              {bloqueado(c) && <Lock size={14} aria-hidden="true" />}
               <span>{c.nombre}</span>
             </label>
           ))
         )}
+        {/* The title alone reaches neither a keyboard nor a touch screen. */}
+        {catalogo.some(bloqueado) && <p className="org-modal-nota">{LIDERAZGO_BLOQUEADO}.</p>}
       </fieldset>
 
       {/* Always there, so a screen reader hears the warning when it appears. */}

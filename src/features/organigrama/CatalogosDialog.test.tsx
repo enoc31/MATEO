@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { crearAlcance } from '../../services/alcance';
 import { crearCargos, type Asignacion } from '../../services/cargos';
 import { crearOrganizacion, type Unidad } from '../../services/organizacion';
 import { CatalogosDialog, type CatalogosEnPantalla } from './CatalogosDialog';
@@ -67,7 +68,7 @@ const CARGOS_DE_IGLESIA = crearCargos({
     asignacion('a-6', 'p-5', 'c-anciano'),
   ],
   personas: [],
-  leeTodas: true,
+  alcance: crearAlcance(ORG, { roles: ['secretario'], lideradas: [] }),
 });
 
 function abrir(cargos: EditorDeCatalogo | null = editorFalso('Cargo', CARGOS)) {
@@ -235,16 +236,19 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     );
   });
 
-  it('changes the mark of a Cargo nobody has without a warning', async () => {
+  it('says that the mark gives access to data also when nobody has the Cargo yet (#102)', async () => {
     const { catalogos } = abrir();
     fireEvent.click(screen.getByRole('tab', { name: 'Cargos' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Marcar de liderazgo a Maestro' }));
+    const aviso = screen.getByRole('group', { name: 'Liderazgo de Maestro' });
+    expect(aviso).toHaveTextContent(/da acceso a datos/);
+    expect(catalogos.cargos?.cambiar).not.toHaveBeenCalled();
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Marcar de liderazgo' }));
 
     await waitFor(() =>
       expect(catalogos.cargos?.cambiar).toHaveBeenCalledWith('c-maestro', { liderazgo: true }),
     );
-    expect(screen.queryByRole('group', { name: 'Liderazgo de Maestro' })).not.toBeInTheDocument();
   });
 
   it('creates a Cargo de liderazgo', async () => {
@@ -253,7 +257,9 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     const form = screen.getByRole('form', { name: 'Agregar Cargo' });
 
     fireEvent.change(within(form).getByLabelText('Nuevo Cargo'), { target: { value: 'Mentor' } });
+    expect(within(form).queryByText(/da acceso a datos/)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('checkbox', { name: 'De liderazgo' }));
+    expect(within(form).getByText(/da acceso a datos/)).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Agregar' }));
 
     await waitFor(() => expect(catalogos.cargos?.crear).toHaveBeenCalledWith('Mentor', true));
@@ -344,6 +350,28 @@ describe('CatalogosDialog: the catalogs of the Organigrama (#100)', () => {
     expect(nombre).toHaveValue('Ministerios');
     expect(nombre).toHaveAttribute('aria-invalid', 'false');
     expect(screen.getByRole('button', { name: 'Desactivar Consejo' })).toHaveFocus();
+  });
+
+  it('gives the focus back in the same update that shows the failure', async () => {
+    const { catalogos, dialogo } = abrir();
+    vi.mocked(catalogos.tipos.cambiar).mockRejectedValueOnce(new Error('Sin conexión.'));
+    const boton = screen.getByRole('button', { name: 'Desactivar Consejo' });
+    // It runs right after the DOM changes, before React's passive effects.
+    let conFoco: boolean | null = null;
+    const observador = new MutationObserver(() => {
+      if (conFoco === null && within(dialogo).queryByRole('alert')) {
+        conFoco = document.activeElement === boton;
+      }
+    });
+    observador.observe(dialogo, { childList: true, subtree: true });
+
+    // As in the browser, a button that is disabled loses the focus.
+    fireEvent.click(boton);
+    boton.blur();
+    await within(dialogo).findByRole('alert');
+    observador.disconnect();
+
+    expect(conFoco).toBe(true);
   });
 
   it('closes with its button', () => {

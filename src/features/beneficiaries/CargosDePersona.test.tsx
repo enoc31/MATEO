@@ -8,7 +8,7 @@ const MIEMBRO: CargoDePersona = { id: 'a-2', cargo: 'Miembro', unidad: 'Coro', u
 const LEIDOS = {
   estado: 'listo' as const,
   porPersona: new Map([['p-1', [MIEMBRO, LIDER]]]),
-  soloLiderazgo: false,
+  soloAlcance: false,
 };
 
 describe('The Cargos of a Persona in the directory (#99)', () => {
@@ -33,15 +33,15 @@ describe('The Cargos of a Persona in the directory (#99)', () => {
     );
     expect(screen.getByText('Sin Cargos')).toBeInTheDocument();
 
-    // Reading the Cargos de liderazgo only, it cannot say she has none at all.
+    // Reading only their Alcance, a Usuario cannot say she has none at all.
     rerender(
       <CargosDePersona
-        cargos={{ ...LEIDOS, soloLiderazgo: true }}
+        cargos={{ ...LEIDOS, soloAlcance: true }}
         personaId="p-2"
         nombre="Luis Mora"
       />,
     );
-    expect(screen.getByText('Sin Cargos de liderazgo')).toBeInTheDocument();
+    expect(screen.getByText('Sin Cargos en tu Alcance')).toBeInTheDocument();
 
     rerender(<CargosDePersona cargos={{ estado: 'cargando' }} personaId="p-1" nombre="Ana" />);
     expect(screen.getByText('Cargando Cargos…')).toBeInTheDocument();

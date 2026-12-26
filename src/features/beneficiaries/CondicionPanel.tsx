@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import type { Beneficiary } from '../../services/api';
 import {
   SIN_PERMISO_CONDICION,
   condicionApi,
@@ -10,6 +9,7 @@ import {
   validarCondicion,
   type CambioCondicion,
   type NuevaCondicion,
+  type PersonaCondicion,
 } from '../../services/condicion';
 import { iglesiaDe } from '../../services/organizacion';
 import { CondicionBadge } from './CondicionBadge';
@@ -21,10 +21,15 @@ import {
 } from './useCargosQueTerminan';
 import './Condicion.css';
 
+/** What happens with the Condición chosen in the panel. */
+export type EdicionCondicion = 'sin_cambios' | 'sin_guardar' | 'guardando';
+
 interface CondicionPanelProps {
-  persona: Beneficiary;
+  persona: PersonaCondicion;
   /** Called after the Condición changed, with the new one. */
   onCambiada: (nueva: NuevaCondicion) => void;
+  /** Told each time it changes; without changes again when the panel closes. */
+  onEdicion?: (edicion: EdicionCondicion) => void;
 }
 
 type Historial =
@@ -39,7 +44,7 @@ const formatearFecha = (iso: string) =>
  * The Condición de membresía in the Persona's file. Everybody sees it; the
  * Administrador and the Secretario also change it and see its history.
  */
-export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
+export function CondicionPanel({ persona, onCambiada, onEdicion }: CondicionPanelProps) {
   const { profile, activeOng } = useAuth();
   const puedeGestionar = puedeGestionarCondicion(profile);
   const actual: NuevaCondicion = {
@@ -77,6 +82,12 @@ export function CondicionPanel({ persona, onCambiada }: CondicionPanelProps) {
   }, [puedeGestionar, cargarHistorial]);
 
   const sinCambios = borrador.condicion === actual.condicion && borrador.motivo === actual.motivo;
+  const edicion = guardando ? 'guardando' : sinCambios ? 'sin_cambios' : 'sin_guardar';
+  useEffect(() => {
+    onEdicion?.(edicion);
+    return () => onEdicion?.('sin_cambios');
+  }, [edicion, onEdicion]);
+
   // Saving Inactivo ends the Persona's Cargos today (#96), so the form says which first.
   const pasaAInactivo =
     puedeGestionar && borrador.condicion === 'inactivo' && actual.condicion !== 'inactivo';
