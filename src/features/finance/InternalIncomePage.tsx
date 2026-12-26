@@ -186,7 +186,7 @@ export const InternalBankIncomePageContent: React.FC<{
       console.error('Error registrando aporte interno:', err);
       const msg = err instanceof Error ? err.message : 'Error al registrar aporte interno.';
       setFeedback({ msg, type: 'error' });
-    } finally {
+      // Once saved, the button stays off until the page is left.
       setSubmitting(false);
     }
   };

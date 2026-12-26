@@ -241,5 +241,9 @@ describe('InternalIncomePage', () => {
         }),
       );
     });
+
+    // It leaves the page shortly after: until then it does not save the same data again
+    await screen.findByText(/Queda en Por Verificar/);
+    expect(screen.getByRole('button', { name: /Guard/i })).toBeDisabled();
   });
 });
