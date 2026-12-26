@@ -175,17 +175,19 @@ INSERT INTO auth.users (id, email) VALUES
   ('b2000000-0000-0000-0000-000000000095', 'condicion-b-admin@example.test'),
   ('c2000000-0000-0000-0000-000000000095', 'condicion-c-admin@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('a2000000-0000-0000-0000-000000000095'::uuid, 'a1000000-0000-0000-0000-000000000095'::uuid, 'admin_iglesia'),
   ('a3000000-0000-0000-0000-000000000095', 'a1000000-0000-0000-0000-000000000095', 'pastor'),
   ('a4000000-0000-0000-0000-000000000095', 'a1000000-0000-0000-0000-000000000095', 'secretario'),
   ('a5000000-0000-0000-0000-000000000095', 'a1000000-0000-0000-0000-000000000095', 'lider_ministerio'),
   ('b2000000-0000-0000-0000-000000000095', 'b1000000-0000-0000-0000-000000000095', 'admin_iglesia'),
   ('c2000000-0000-0000-0000-000000000095', 'c1000000-0000-0000-0000-000000000095', 'administrador')
-) AS v(id, ong_id, rol)
-WHERE p.id = v.id;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 SET LOCAL ROLE authenticated;
 

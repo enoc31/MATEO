@@ -2,7 +2,7 @@
 -- again while it is suspended, a Usuario only reads their own profile.
 BEGIN;
 
-SELECT plan(34);
+SELECT plan(35);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000227', 'Iglesia A aprobación', 'ekklesia'),
@@ -28,9 +28,7 @@ SELECT ok(
 )
 FROM public.usuarios_perfiles WHERE id = 'c1000000-0000-0000-0000-0000000227c1';
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id::uuid, rol = v.rol::public.user_role, aprobado = v.aprobado
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('a1000000-0000-0000-0000-0000000227a1', 'a1000000-0000-0000-0000-000000000227', 'admin_iglesia', true),
   ('a1000000-0000-0000-0000-0000000227a2', 'a1000000-0000-0000-0000-000000000227', 'tesorero', true),
   ('a1000000-0000-0000-0000-0000000227a3', 'a1000000-0000-0000-0000-000000000227', 'admin_iglesia', false),
@@ -38,8 +36,12 @@ FROM (VALUES
   ('b1000000-0000-0000-0000-0000000227b1', 'b1000000-0000-0000-0000-000000000227', 'administrador', true),
   ('e1000000-0000-0000-0000-0000000227e1', NULL, 'super_admin', true),
   ('e1000000-0000-0000-0000-0000000227e2', NULL, 'super_admin', false)
-) AS v (id, ong_id, rol, aprobado)
-WHERE p.id = v.id::uuid;
+) AS v (id, ong_id, rol, aprobado);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id::uuid, aprobado = v.aprobado
+FROM quien v WHERE p.id = v.id::uuid;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id::uuid;
 
 INSERT INTO public.donantes (id, nombre, tipo, ong_id) VALUES
   ('a1000000-0000-0000-0000-0000002270d1', 'Donante de A', 'nacional', 'a1000000-0000-0000-0000-000000000227');
@@ -53,14 +55,13 @@ CREATE FUNCTION pg_temp.acceso_de(p_id text) RETURNS text LANGUAGE sql AS $$
   SELECT set_config('request.jwt.claim.sub', p_id, true);
   SELECT concat_ws(' ',
     COALESCE(public.get_user_ong_id()::text, 'sin-ong'),
-    'rol=' || public.get_user_role(),
     public.has_any_role(ARRAY['admin_iglesia', 'super_admin', 'coordinador']),
     public.has_role('admin_iglesia'),
     public.is_super_admin()
   );
 $$;
 
-SELECT is(pg_temp.acceso_de(v.id), 'sin-ong rol= f f f', v.caso)
+SELECT is(pg_temp.acceso_de(v.id), 'sin-ong f f f', v.caso)
 FROM (VALUES
   ('c1000000-0000-0000-0000-0000000227c1', 'Whoever has just signed up has no organization nor role'),
   ('a1000000-0000-0000-0000-0000000227a3', 'Nor has a suspended Administrador'),
@@ -82,6 +83,10 @@ SELECT results_eq(
   $$SELECT id, aprobado FROM public.usuarios_perfiles$$,
   $$VALUES ('a1000000-0000-0000-0000-0000000227a3'::uuid, false)$$,
   'A suspended Usuario reads their own profile, and no other'
+);
+SELECT throws_ok(
+  $$UPDATE public.usuarios_perfiles SET nombre_completo = 'Otro nombre' WHERE id = auth.uid()$$,
+  '42501', NULL, 'A suspended Usuario does not edit their own profile'
 );
 SELECT is_empty('SELECT 1 FROM public.donantes', 'A suspended Usuario reads no data');
 SELECT is_empty(
@@ -141,12 +146,12 @@ SELECT throws_ok(
   '42501', NULL, 'The Administrador does not suspend a super_admin'
 );
 SELECT is(
-  pg_temp.acceso_de('a1000000-0000-0000-0000-0000000227a2'), 'sin-ong rol= f f f',
+  pg_temp.acceso_de('a1000000-0000-0000-0000-0000000227a2'), 'sin-ong f f f',
   'Suspending takes the access away at once'
 );
 SELECT is(
   pg_temp.acceso_de('a1000000-0000-0000-0000-0000000227a3'),
-  'a1000000-0000-0000-0000-000000000227 rol=admin_iglesia t t f',
+  'a1000000-0000-0000-0000-000000000227 t t f',
   'Approving gives back the same role in the same Iglesia'
 );
 
@@ -182,8 +187,10 @@ INSERT INTO auth.users (id, email) VALUES
 INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id) VALUES
   ('p227-lider', 'Lía', 'Paz', 'a1000000-0000-0000-0000-000000000227');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000227', rol = 'lider_ministerio'
+SET ong_id = 'a1000000-0000-0000-0000-000000000227'
 WHERE id = 'a1000000-0000-0000-0000-0000000227a5';
+UPDATE public.usuario_roles SET rol = 'lider_ministerio'
+WHERE usuario_id = 'a1000000-0000-0000-0000-0000000227a5';
 UPDATE public.usuarios_perfiles SET persona_id = 'p227-lider', aprobado = true
 WHERE id = 'a1000000-0000-0000-0000-0000000227a5';
 INSERT INTO public.asignaciones_cargo (ong_id, persona_id, unidad_id, cargo_id)

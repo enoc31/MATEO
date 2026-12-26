@@ -138,13 +138,6 @@ describe('create-user: the role of the new Usuario', () => {
     await expectRejected('pastor', 400);
   });
 
-  it('gives the role with the single role while the base lacks the command', async () => {
-    scenario('admin_iglesia', 'ekklesia');
-    mocks.rpc.mockResolvedValue({ error: { code: 'PGRST202', message: 'not found' } });
-    expect((await create('pastor')).status).toBe(200);
-    expect(mocks.update).toHaveBeenCalledWith({ rol: 'pastor', ong_id: ONG_ID });
-  });
-
   it('leaves the account without approval when the base refuses its role', async () => {
     scenario('admin_iglesia', 'ekklesia');
     mocks.rpc.mockResolvedValue({ error: { code: '23514', message: 'refused' } });

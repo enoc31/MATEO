@@ -6,8 +6,11 @@ INSERT INTO public.ongs (id, nombre) VALUES
  ('b1000000-0000-0000-0000-000000000002', 'Reconciliation B');
 INSERT INTO auth.users (id, email) VALUES
  ('a2000000-0000-0000-0000-000000000002', 'reconcile-a@example.test');
-UPDATE public.usuarios_perfiles SET ong_id = 'a1000000-0000-0000-0000-000000000002',
-  rol = 'administrador', aprobado = true WHERE id = 'a2000000-0000-0000-0000-000000000002';
+UPDATE public.usuarios_perfiles
+SET ong_id = 'a1000000-0000-0000-0000-000000000002', aprobado = true
+WHERE id = 'a2000000-0000-0000-0000-000000000002';
+UPDATE public.usuario_roles SET rol = 'administrador'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000002';
 INSERT INTO public.proyectos (id, ong_id, nombre)
 VALUES ('a3000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000002', 'Project');
 INSERT INTO public.categorias_gasto (id, ong_id, nombre)

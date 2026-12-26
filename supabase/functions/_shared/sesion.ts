@@ -45,10 +45,6 @@ export interface Sesion {
   perfil: Perfil;
 }
 
-/** The codes for a table that this base does not have yet. */
-const faltaLaTabla = (error: { code?: string } | null) =>
-  error?.code === 'PGRST205' || error?.code === '42P01';
-
 /** The keys of the project of one kind: Supabase gives them as JSON, by name. */
 const clavesDelProyecto = (variable: string): string[] =>
   Object.values(JSON.parse(Deno.env.get(variable) || '{}'));
@@ -103,20 +99,9 @@ export async function exigirRol(
     .from('usuario_roles')
     .select('rol, ong_id')
     .eq('usuario_id', perfil.id);
-  let roles: string[];
-  if (faltaLaTabla(error)) {
-    const { data: fila, error: rolError } = await supabase
-      .from('usuarios_perfiles')
-      .select('rol')
-      .eq('id', perfil.id)
-      .single();
-    if (rolError) throw rolError;
-    roles = [fila.rol];
-  } else {
-    if (error) throw error;
-    // Only the roles of their current organization count.
-    roles = (data ?? []).filter((r) => r.ong_id === perfil.ong_id).map((r) => r.rol);
-  }
+  if (error) throw error;
+  // Only the roles of their current organization count.
+  const roles: string[] = (data ?? []).filter((r) => r.ong_id === perfil.ong_id).map((r) => r.rol);
   if (!roles.some((rol) => permitidos.includes(rol))) {
     throw new Rechazo(403, 'Tu rol no permite esta acción.');
   }
@@ -132,16 +117,18 @@ export async function perfilesConRol(
   let deLaTabla = supabase.from('usuario_roles').select('usuario_id').in('rol', roles);
   if (ongId) deLaTabla = deLaTabla.eq('ong_id', ongId);
   const { data, error } = await deLaTabla;
-  if (error && !faltaLaTabla(error)) throw error;
+  if (error) throw error;
 
-  let consulta = supabase.from('usuarios_perfiles').select(COLUMNAS_PERFIL).eq('aprobado', true);
+  let consulta = supabase
+    .from('usuarios_perfiles')
+    .select(COLUMNAS_PERFIL)
+    .eq('aprobado', true)
+    .in(
+      'id',
+      (data ?? []).map((r) => r.usuario_id),
+    );
   if (ongId) consulta = consulta.eq('ong_id', ongId);
-  const { data: perfiles, error: perfilesError } = await (error
-    ? consulta.in('rol', roles)
-    : consulta.in(
-        'id',
-        (data ?? []).map((r) => r.usuario_id),
-      ));
+  const { data: perfiles, error: perfilesError } = await consulta;
   if (perfilesError) throw perfilesError;
   return perfiles ?? [];
 }

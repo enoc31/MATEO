@@ -19,15 +19,17 @@ INSERT INTO auth.users (id, email) VALUES
   ('f4000000-0000-0000-0000-000000000092', 'convencion-pastor@example.test'),
   ('f5000000-0000-0000-0000-000000000092', 'convencion-otra@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('f2000000-0000-0000-0000-000000000092'::uuid, 'c1000000-0000-0000-0000-000000000092'::uuid, 'admin_iglesia'),
   ('f3000000-0000-0000-0000-000000000092', 'c1000000-0000-0000-0000-000000000092', 'secretario'),
   ('f4000000-0000-0000-0000-000000000092', 'c1000000-0000-0000-0000-000000000092', 'pastor'),
   ('f5000000-0000-0000-0000-000000000092', 'c2000000-0000-0000-0000-000000000092', 'admin_iglesia')
-) AS v (id, ong_id, rol)
-WHERE p.id = v.id;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 -- ── The Administrador ────────────────────────────────────────────────────
 SELECT set_config('request.jwt.claim.sub', 'f2000000-0000-0000-0000-000000000092', true);

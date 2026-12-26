@@ -7,7 +7,6 @@ import {
   ONG_ROLE_OPTIONS,
   type RoleHolder,
 } from '../utils/rolePermissions';
-import { comandoAusente, escribirRolUnico } from './rolUnicoTransitorio';
 import { simulatedOrganizationFor } from './simulatedTenants';
 
 /**
@@ -113,19 +112,6 @@ function errorAlGuardar(error: { hint?: string | null; message?: string }): Erro
   });
 }
 
-/** Writes the single role while the base lacks the commands. */
-async function guardarSinComando(
-  usuarioId: string,
-  cambios: { rol: UserRole; ong_id?: string },
-): Promise<UserRole[]> {
-  try {
-    await escribirRolUnico(usuarioId, cambios);
-  } catch (error) {
-    throw errorAlGuardar(error instanceof Error ? { message: error.message } : {});
-  }
-  return [cambios.rol];
-}
-
 export const rolesUsuarioApi = {
   /**
    * Leaves the Usuario of the Iglesia with exactly these roles and resolves with
@@ -167,9 +153,8 @@ export const rolesUsuarioApi = {
       p_usuario_id: usuarioId,
       p_rol: rol,
     });
-    if (!error) return [rol];
-    if (comandoAusente(error)) return guardarSinComando(usuarioId, { rol });
-    throw errorAlGuardar(error);
+    if (error) throw errorAlGuardar(error);
+    return [rol];
   },
 
   /**
@@ -202,14 +187,7 @@ export const rolesUsuarioApi = {
       p_roles: elegidos,
       p_ong_id: ongId ?? null,
     });
-    if (!error) return elegidos;
-    // Without the command a single role is all that can be written: never drop the others.
-    if (comandoAusente(error) && elegidos.length === 1) {
-      return guardarSinComando(usuarioId, {
-        rol: elegidos[0],
-        ...(ongId ? { ong_id: ongId } : {}),
-      });
-    }
-    throw errorAlGuardar(error);
+    if (error) throw errorAlGuardar(error);
+    return elegidos;
   },
 };

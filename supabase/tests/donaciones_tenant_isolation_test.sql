@@ -11,10 +11,16 @@ INSERT INTO auth.users (id, email) VALUES
   ('a2000000-0000-0000-0000-000000000001', 'rls-a@example.test'),
   ('b2000000-0000-0000-0000-000000000001', 'rls-b@example.test');
 
-UPDATE public.usuarios_perfiles SET ong_id = 'a1000000-0000-0000-0000-000000000001',
-  rol = 'tesorero', aprobado = true WHERE id = 'a2000000-0000-0000-0000-000000000001';
-UPDATE public.usuarios_perfiles SET ong_id = 'b1000000-0000-0000-0000-000000000001',
-  rol = 'tesorero', aprobado = true WHERE id = 'b2000000-0000-0000-0000-000000000001';
+UPDATE public.usuarios_perfiles
+SET ong_id = 'a1000000-0000-0000-0000-000000000001', aprobado = true
+WHERE id = 'a2000000-0000-0000-0000-000000000001';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000001';
+UPDATE public.usuarios_perfiles
+SET ong_id = 'b1000000-0000-0000-0000-000000000001', aprobado = true
+WHERE id = 'b2000000-0000-0000-0000-000000000001';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000001';
 
 INSERT INTO public.donaciones (id, ong_id, donante, monto, fecha) VALUES
   ('a3000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'A', 10, '2026-01-01'),

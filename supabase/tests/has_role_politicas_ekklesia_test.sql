@@ -76,22 +76,32 @@ INSERT INTO auth.users (id, email) VALUES
   ('d2000000-0000-0000-0000-000000000111', 'gastos-super@example.test');
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000111', rol = 'pastor', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000111', aprobado = true
 WHERE id IN ('a2000000-0000-0000-0000-000000000111', 'a3000000-0000-0000-0000-000000000111');
+UPDATE public.usuario_roles SET rol = 'pastor'
+WHERE usuario_id IN ('a2000000-0000-0000-0000-000000000111', 'a3000000-0000-0000-0000-000000000111');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000111', rol = 'tesorero', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000111', aprobado = true
 WHERE id = 'a5000000-0000-0000-0000-000000000111';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a5000000-0000-0000-0000-000000000111';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000111', rol = 'lider_ministerio', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000111', aprobado = true
 WHERE id IN ('a7000000-0000-0000-0000-000000000111', 'a8000000-0000-0000-0000-000000000111');
+UPDATE public.usuario_roles SET rol = 'lider_ministerio'
+WHERE usuario_id IN ('a7000000-0000-0000-0000-000000000111', 'a8000000-0000-0000-0000-000000000111');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'b1000000-0000-0000-0000-000000000111', rol = 'tesorero', aprobado = true
+SET ong_id = 'b1000000-0000-0000-0000-000000000111', aprobado = true
 WHERE id = 'b2000000-0000-0000-0000-000000000111';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000111';
 UPDATE public.usuarios_perfiles
-SET ong_id = NULL, rol = 'super_admin', aprobado = true
+SET ong_id = NULL, aprobado = true
 WHERE id = 'd2000000-0000-0000-0000-000000000111';
+UPDATE public.usuario_roles SET rol = 'super_admin'
+WHERE usuario_id = 'd2000000-0000-0000-0000-000000000111';
 
--- Second roles, beside the single role the trigger mirrors.
+-- Second roles.
 INSERT INTO public.usuario_roles (usuario_id, rol, ong_id) VALUES
   ('a2000000-0000-0000-0000-000000000111', 'tesorero', 'a1000000-0000-0000-0000-000000000111'),
   ('a8000000-0000-0000-0000-000000000111', 'tesorero', 'a1000000-0000-0000-0000-000000000111');

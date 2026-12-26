@@ -1,8 +1,8 @@
--- Varios Roles de sistema por Usuario (expand): the role table mirrors the
--- single role while it exists, and has_role never crosses tenants.
+-- Varios Roles de sistema por Usuario: who reads the role table, and has_role
+-- never crosses tenants.
 BEGIN;
 
-SELECT plan(15);
+SELECT plan(13);
 
 INSERT INTO public.ongs (id, nombre) VALUES
   ('a1000000-0000-0000-0000-000000000085', 'Iglesia A roles'),
@@ -23,48 +23,43 @@ INSERT INTO auth.users (id, email) VALUES
 SELECT results_eq(
   $$SELECT rol::text FROM public.usuario_roles WHERE usuario_id = 'a2000000-0000-0000-0000-000000000085'$$,
   $$VALUES ('coordinador')$$,
-  'A new Usuario gets their single role copied into the role table'
+  'A new Usuario starts as coordinador in the role table'
 );
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000085', rol = 'tesorero', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'a2000000-0000-0000-0000-000000000085';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000085';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000085', rol = 'secretario', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'a3000000-0000-0000-0000-000000000085';
+UPDATE public.usuario_roles SET rol = 'secretario'
+WHERE usuario_id = 'a3000000-0000-0000-0000-000000000085';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000085', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'a4000000-0000-0000-0000-000000000085';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'a4000000-0000-0000-0000-000000000085';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'b1000000-0000-0000-0000-000000000085', rol = 'tesorero', aprobado = true
+SET ong_id = 'b1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'b2000000-0000-0000-0000-000000000085';
-
-SELECT results_eq(
-  $$SELECT rol::text, ong_id FROM public.usuario_roles WHERE usuario_id = 'a2000000-0000-0000-0000-000000000085'$$,
-  $$VALUES ('tesorero', 'a1000000-0000-0000-0000-000000000085'::uuid)$$,
-  'Changing the single role and Iglesia leaves exactly that role, in that Iglesia'
-);
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000085';
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'c1000000-0000-0000-0000-000000000085', rol = 'administrador', aprobado = true
+SET ong_id = 'c1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'c2000000-0000-0000-0000-000000000085';
+UPDATE public.usuario_roles SET rol = 'administrador'
+WHERE usuario_id = 'c2000000-0000-0000-0000-000000000085';
 UPDATE public.usuarios_perfiles
 SET ong_id = 'c1000000-0000-0000-0000-000000000085', aprobado = true
 WHERE id = 'c3000000-0000-0000-0000-000000000085';
 
--- The app writes the single role through PostgREST upserts (INSERT … ON CONFLICT DO UPDATE).
-INSERT INTO public.usuarios_perfiles (id, email, nombre_completo, rol, aprobado)
-VALUES ('d2000000-0000-0000-0000-000000000085', 'roles-super@example.test', 'Super', 'super_admin', true)
-ON CONFLICT (id) DO UPDATE
-SET email = EXCLUDED.email, nombre_completo = EXCLUDED.nombre_completo,
-    rol = EXCLUDED.rol, aprobado = EXCLUDED.aprobado;
-UPDATE public.usuarios_perfiles SET ong_id = NULL WHERE id = 'd2000000-0000-0000-0000-000000000085';
-
-SELECT results_eq(
-  $$SELECT rol::text, ong_id FROM public.usuario_roles WHERE usuario_id = 'd2000000-0000-0000-0000-000000000085'$$,
-  $$VALUES ('super_admin', NULL::uuid)$$,
-  'An upsert of the single role, as the app does it, keeps the role table in sync'
-);
+UPDATE public.usuarios_perfiles SET ong_id = NULL, aprobado = true
+WHERE id = 'd2000000-0000-0000-0000-000000000085';
+UPDATE public.usuario_roles SET rol = 'super_admin'
+WHERE usuario_id = 'd2000000-0000-0000-0000-000000000085';
 
 -- A stray row in another Iglesia (not the Usuario's current tenant).
 INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
