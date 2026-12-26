@@ -1383,6 +1383,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   borderRadius: '10px',
                   fontWeight: 800,
                   fontSize: '0.95rem',
+                  opacity: cargos?.estado === 'cargando' ? 0.5 : 1,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
