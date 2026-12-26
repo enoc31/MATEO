@@ -70,6 +70,7 @@ INSERT INTO public.beneficiarios (id, nombre, apellido, ong_id, condicion, motiv
   ('p95-a1', 'Ana', 'Visita', 'a1000000-0000-0000-0000-000000000095', 'visitante', NULL),
   ('p95-a2', 'Beto', 'Inactivo', 'a1000000-0000-0000-0000-000000000095', 'inactivo', 'otro'),
   ('p95-a3', 'Carla', 'Bautizada', 'a1000000-0000-0000-0000-000000000095', 'congregante', NULL),
+  ('p95-a4', 'Dario', 'Activo', 'a1000000-0000-0000-0000-000000000095', 'congregante', NULL),
   ('p95-a5', 'Elena', 'Lider', 'a1000000-0000-0000-0000-000000000095', 'congregante', NULL),
   ('p95-b1', 'Hugo', 'DeB', 'b1000000-0000-0000-0000-000000000095', 'congregante', NULL);
 INSERT INTO public.pendientes_revision (ong_id, persona_id, motivo) VALUES
