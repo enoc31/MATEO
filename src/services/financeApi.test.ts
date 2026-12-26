@@ -176,6 +176,68 @@ describe('financeApi (Modo Simulación)', () => {
     expect(report.miembro_id).toBe(esperada);
   });
 
+  it.each([
+    ['EUR', 100, 1.08, 108],
+    ['COP', 50000, 4100, 12.2],
+  ] as const)(
+    'keeps everything written in an internal cash count in %s once approved',
+    async (moneda, monto_original, tasa_bcv, monto_usd) => {
+      vi.mocked(api.getBeneficiaries).mockResolvedValue([
+        {
+          id: 'sin-cedula',
+          nombre: 'Sara',
+          apellido: 'Paz',
+          cedula: null,
+        } as unknown as Beneficiary,
+      ]);
+      const conteo = {
+        ong_id: 'ong-1',
+        miembro_id: 'sin-cedula',
+        donante_nombre: 'Sara Paz',
+        moneda,
+        monto_original,
+        tasa_bcv,
+        monto_usd,
+        monto_ves: null,
+        medio_pago: 'efectivo' as const,
+        fecha: '2026-12-20',
+        actividad_o_responsable: 'Culto',
+      };
+      const descripcion =
+        'DIEZMO — Registro Interno (Culto) | Responsable: Ana | Conteo adicional: Luis | Lote: ACTA-1';
+      // The page registers each category of the count in turn.
+      const diezmo = await financeApi.registrarAporteInterno({
+        ...conteo,
+        categoria_aporte: 'diezmo',
+        descripcion,
+      });
+      const ofrenda = await financeApi.registrarAporteInterno({
+        ...conteo,
+        categoria_aporte: 'ofrenda',
+      });
+      expect(diezmo.estado).toBe('pendiente');
+
+      await financeApi.aprobarReporteAporte({ reporteId: diezmo.id });
+      expect(api.createDonation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          descripcion,
+          miembro_id: 'sin-cedula',
+          donante: 'Sara Paz',
+          moneda,
+          monto_original,
+          tasa_bcv,
+          monto_usd,
+          categoria_aporte: 'diezmo',
+          reporte_origen_id: diezmo.id,
+        }),
+      );
+      await expect(financeApi.aprobarReporteAporte({ reporteId: diezmo.id })).rejects.toThrow(
+        'ya fue procesado',
+      );
+      expect(ofrenda.id).not.toBe(diezmo.id);
+    },
+  );
+
   it('rejects a pending report requiring a mandatory reason', async () => {
     const report = await financeApi.submitReporteAporte({
       ong_id: 'ong-1',
