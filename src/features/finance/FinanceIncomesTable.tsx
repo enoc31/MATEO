@@ -32,7 +32,6 @@ export interface FinanceIncomesTableProps {
   onRegisterInternal: () => void;
   onOpenCashCounter?: () => void;
   organizationName?: string;
-  loggedUserName?: string;
   categories?: IncomeCategoryOption[];
   activeCategories?: IncomeCategoryOption[];
   onUpdateCategory?: (donationId: string, newCategory: string) => Promise<void>;
@@ -45,7 +44,6 @@ export const FinanceIncomesTable: React.FC<FinanceIncomesTableProps> = ({
   onRegisterInternal,
   onOpenCashCounter,
   organizationName,
-  loggedUserName,
   categories = CATEGORIAS_APORTE,
   activeCategories,
   onUpdateCategory,
@@ -476,7 +474,6 @@ export const FinanceIncomesTable: React.FC<FinanceIncomesTableProps> = ({
                                   donation: d,
                                   allDonations: donations,
                                   organizationName,
-                                  loggedUserName,
                                   categories,
                                 })
                               }

@@ -185,7 +185,6 @@ export interface GenerateCashIntakeActPdfParams {
   donation: CashActDonationItem;
   allDonations?: CashActDonationItem[];
   organizationName?: string;
-  loggedUserName?: string;
   categories?: IncomeCategoryOption[];
 }
 
@@ -196,14 +195,13 @@ export function generateCashIntakeActPdf({
   donation,
   allDonations = [],
   organizationName = 'Iglesia / Organización',
-  loggedUserName = 'Tesorero / Administrador',
   categories,
 }: GenerateCashIntakeActPdfParams): jsPDF {
   const sessionDonations = resolveSessionCashDonations(donation, allDonations);
   const primaryMeta = parseCashActDescription(donation.descripcion, donation.moneda);
 
-  const responsibleName =
-    primaryMeta.responsibleUser || loggedUserName || 'Tesorero / Administrador';
+  // Never whoever downloads it: an acta says who made the count.
+  const responsibleName = primaryMeta.responsibleUser || 'No registrado';
   const additionalCounters = primaryMeta.additionalCounters;
   const activityLabel =
     donation.actividad_o_responsable || primaryMeta.activity || 'Conteo de Efectivo';

@@ -103,9 +103,38 @@ describe('cashIntakeActPdf', () => {
       donation: d1,
       allDonations: [d1, d2],
       organizationName: 'Iglesia Central',
-      loggedUserName: 'Tesorero Central',
     });
     expect(typeof doc.save).toBe('function');
+  });
+
+  it.each([
+    [
+      'who made the count',
+      'OFRENDA — Registro Interno | Responsable: Ana Conteo | Lote: ACTA-1',
+      'Ana Conteo',
+    ],
+    ['nobody else when it was not recorded', 'OFRENDA (APO-1) — Culto', 'No registrado'],
+  ])('names as responsible %s', (_caso, descripcion, responsable) => {
+    const autoTableMock = vi.mocked(autoTable);
+    autoTableMock.mockClear();
+    generateCashIntakeActPdf({
+      donation: {
+        id: 'don-responsable',
+        donante: 'Conteo',
+        monto: 108,
+        descripcion,
+        fecha: '2026-11-23',
+        moneda: 'EUR',
+        medio_pago: 'efectivo',
+        monto_original: 100,
+        tasa_bcv: 1.08,
+        monto_usd: 108,
+        monto_ves: null,
+        categoria_aporte: 'ofrenda',
+      },
+    });
+    const datos = autoTableMock.mock.calls[0][1].body as string[][];
+    expect(datos.find(([dato]) => dato.includes('Responsable'))?.[1]).toBe(responsable);
   });
 
   it('omits donor names from the Acta PDF and displays only categories', () => {
@@ -160,7 +189,6 @@ describe('cashIntakeActPdf', () => {
       donation: d1,
       allDonations: [d1, d2],
       organizationName: 'Iglesia Central',
-      loggedUserName: 'Tesorero Central',
     });
 
     const tableCalls = autoTableMock.mock.calls.map(([, options]) => options);

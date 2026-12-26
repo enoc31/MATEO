@@ -574,8 +574,6 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                                   donation: d,
                                   allDonations: donations,
                                   organizationName: activeOng?.nombre || 'Iglesia / Organización',
-                                  loggedUserName:
-                                    profile?.nombre_completo || profile?.email || 'Tesorero',
                                 })
                               }
                               style={{
