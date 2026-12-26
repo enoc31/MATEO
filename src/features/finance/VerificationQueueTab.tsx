@@ -18,6 +18,7 @@ import {
 import type { BankTransaction, Donation } from '../../services/api';
 import { financeApi, findDuplicateReferences, type ReporteAporte } from '../../services/financeApi';
 import { formatAmount, formatDateForFrontEnd, formatUsd, formatVes } from '../../utils/formatters';
+import { formatCurrencyByCode, formatRateByCode } from '../../utils/currencyDenominations';
 import { formatCategoriaAporte } from '../../utils/rolePermissions';
 import '../../components/DataTable.css';
 
@@ -37,6 +38,23 @@ const nombreDistinto = (rep: ReporteAporte) =>
     rep.nombre_aportante &&
     comparable(rep.miembro_nombre) !== comparable(rep.nombre_aportante),
   );
+
+/** The amount as it was handed over, also in EUR or COP. */
+const montoRecibido = (rep: ReporteAporte) => {
+  if (rep.interno?.divisa) {
+    return formatCurrencyByCode(rep.interno.monto_divisa ?? 0, rep.interno.divisa);
+  }
+  return rep.moneda === 'VES'
+    ? formatVes(rep.monto_original)
+    : `${formatUsd(rep.monto_original)} USD`;
+};
+
+const tasaAplicada = (rep: ReporteAporte) => {
+  if (rep.interno?.divisa) {
+    return formatRateByCode(rep.interno.tasa_divisa ?? 0, rep.interno.divisa);
+  }
+  return rep.tasa_bcv ? formatRateByCode(rep.tasa_bcv, rep.moneda) : 'N/A';
+};
 
 interface VerificationQueueTabProps {
   reportes: ReporteAporte[];
@@ -442,11 +460,7 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                           </button>
                         </td>
                         <td className="mdt-align-right mdt-nowrap">
-                          <div className="mdt-primary-text mdt-nowrap">
-                            {rep.moneda === 'VES'
-                              ? formatVes(rep.monto_original)
-                              : `${formatUsd(rep.monto_original)} USD`}
-                          </div>
+                          <div className="mdt-primary-text mdt-nowrap">{montoRecibido(rep)}</div>
                           <div className="mdt-secondary-text mdt-nowrap">
                             Equiv. {formatUsd(rep.monto_usd)}
                           </div>
@@ -499,14 +513,22 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                                 </div>
                               </div>
                               <div>
-                                <div className="mdt-expanded-label">Tasa BCV / Actividad</div>
+                                <div className="mdt-expanded-label">Tasa / Actividad</div>
                                 <div className="mdt-expanded-value">
-                                  {rep.tasa_bcv ? `${formatAmount(rep.tasa_bcv, 4)} Bs/$` : 'N/A'}
+                                  {tasaAplicada(rep)}
                                   {rep.actividad_o_responsable
                                     ? ` · ${rep.actividad_o_responsable}`
                                     : ''}
                                 </div>
                               </div>
+                              {rep.interno && (
+                                <div>
+                                  <div className="mdt-expanded-label">Registro interno</div>
+                                  <div className="mdt-expanded-value">
+                                    {rep.interno.descripcion}
+                                  </div>
+                                </div>
+                              )}
                               {rep.motivo_rechazo && (
                                 <div>
                                   <div className="mdt-expanded-label">Motivo de rechazo</div>
@@ -629,6 +651,13 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
             >
               <ShieldCheck size={20} /> Aprobar Aporte ({approvingReport.codigo_confirmacion})
             </h3>
+
+            {approvingReport.interno && (
+              <p style={{ margin: 0, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>
+                <strong>{montoRecibido(approvingReport)}</strong> ·{' '}
+                {approvingReport.interno.descripcion}
+              </p>
+            )}
 
             {!approvingReport.es_anonimo && (
               <div style={{ display: 'grid', gap: '0.35rem', fontSize: '0.9rem' }}>
@@ -846,9 +875,7 @@ export const VerificationQueueTab: React.FC<VerificationQueueTabProps> = ({
                 </h3>
                 <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   {previewReport.miembro_nombre || previewReport.nombre_aportante || 'Aportante'} ·{' '}
-                  {previewReport.moneda === 'VES'
-                    ? formatVes(previewReport.monto_original)
-                    : formatUsd(previewReport.monto_original)}
+                  {montoRecibido(previewReport)}
                   {!previewReport.comprobante_url && ' · (Imagen de prueba)'}
                 </div>
               </div>

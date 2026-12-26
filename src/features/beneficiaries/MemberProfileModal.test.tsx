@@ -121,4 +121,23 @@ describe('The ficha of a Persona: her contributions', () => {
     expect(vistos).toEqual(esperados);
     expect(screen.getByText(total)).toBeInTheDocument();
   });
+
+  it('adds those in EUR and COP by their USD, and shows each one as it was given', async () => {
+    entrarComo('tesorero');
+    const suyo = { donante: 'Carmen Díaz', miembro_id: CARMEN.id };
+    vi.spyOn(financeApi, 'getIngresos').mockResolvedValue([
+      ingreso('Dólares', 10, { ...suyo, monto_original: 10 }),
+      ingreso('Euros', 108, { ...suyo, moneda: 'EUR', monto_original: 100, monto_usd: 108 }),
+      ingreso('Pesos', 12.2, { ...suyo, moneda: 'COP', monto_original: 50000, monto_usd: 12.2 }),
+      ingreso('Bolívares', 20, { ...suyo, moneda: 'VES', monto_original: 1000, monto_usd: 20 }),
+    ]);
+    render(<MemberProfileModal member={CARMEN} isOpen onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Ingresos|Aportes|Diezmos/ }));
+
+    const fila = async (texto: string) => (await screen.findByText(texto)).closest('tr');
+    expect(await fila('Euros')).toHaveTextContent('€ 100,00');
+    expect(await fila('Pesos')).toHaveTextContent('COP $50.000');
+    expect(await fila('Bolívares')).toHaveTextContent('Bs. 1.000,00');
+    expect(screen.getByText('$130.20')).toBeInTheDocument();
+  });
 });

@@ -356,6 +356,12 @@ export function formatCurrencyByCode(amount: number, code: CashCurrencyCode): st
   return `${cone.symbol} ${formatAmount(amount, decimals)}`.replace(/\$\s+/, '$');
 }
 
+/** A rate with its unit: USD for each EUR, and COP or VES for each USD. */
+export function formatRateByCode(rate: number, code: CashCurrencyCode): string {
+  const unit = code === 'EUR' ? '$/€' : code === 'COP' ? 'COP/$' : 'Bs/$';
+  return `${formatAmount(rate, 4)} ${unit}`;
+}
+
 export interface ConeCountSummary {
   code: CashCurrencyCode;
   totalBills: number;

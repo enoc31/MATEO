@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Project, Donation, Donante } from '../../services/api';
+import { formatRateByCode } from '../../utils/currencyDenominations';
 import { formatDateForFrontEnd } from '../../utils/formatters';
 import { generateCashIntakeActPdf } from '../../utils/cashIntakeActPdf';
 import { financeApi } from '../../services/financeApi';
@@ -21,11 +22,8 @@ import { iglesiaDe } from '../../services/organizacion';
 import { useAuth } from '../../context/AuthContext';
 import { hasAnyRole } from '../../utils/rolePermissions';
 
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD' }).format(amount);
-
-const formatVesCurrency = (amount: number) =>
-  new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'VES' }).format(amount);
+const formatCurrency = (amount: number, currency: Donation['moneda'] = 'USD') =>
+  new Intl.NumberFormat('es-VE', { style: 'currency', currency }).format(amount);
 
 const FLAG_MAP: Record<string, string> = {
   Venezuela: '🇻🇪',
@@ -80,13 +78,10 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
   }, [loadData]);
 
   const handleReconcileCash = async (donation: Donation) => {
-    const isVES = donation.moneda === 'VES';
-    const originalText = isVES
-      ? formatVesCurrency(donation.monto_original || donation.monto)
-      : formatCurrency(donation.monto);
+    const originalText = formatCurrency(donation.monto_original || donation.monto, donation.moneda);
 
     const usdEquiv =
-      donation.moneda === 'VES' && donation.monto_usd
+      donation.moneda !== 'USD' && donation.monto_usd
         ? ` (Equiv: ${formatCurrency(donation.monto_usd)})`
         : '';
 
@@ -248,7 +243,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
           </div>
           {totalIngresosVes > 0 && (
             <div style={{ fontSize: '0.85rem', opacity: 0.9, marginTop: '0.15rem' }}>
-              Equiv. VES: {formatVesCurrency(totalIngresosVes)}
+              Equiv. VES: {formatCurrency(totalIngresosVes, 'VES')}
             </div>
           )}
 
@@ -312,7 +307,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
               </div>
               {p.totalVes > 0 && (
                 <div style={{ fontSize: '0.8rem', opacity: 0.7, fontWeight: 500 }}>
-                  {formatVesCurrency(p.totalVes)}
+                  {formatCurrency(p.totalVes, 'VES')}
                 </div>
               )}
             </div>
@@ -481,7 +476,6 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
               <tbody>
                 {paginatedDonations.map((d, i) => {
                   const { flag, tipo } = getDonanteInfo(d.donante);
-                  const isVES = d.moneda === 'VES';
 
                   return (
                     <tr
@@ -534,20 +528,20 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                           }}
                         >
                           <span
-                            className={`badge ${isVES ? 'badge-warning' : 'badge-success'}`}
+                            className={`badge ${d.moneda === 'VES' ? 'badge-warning' : 'badge-success'}`}
                             style={{
                               fontSize: '0.65rem',
                               textTransform: 'uppercase',
                               padding: '0.1rem 0.4rem',
                             }}
                           >
-                            {isVES ? (
+                            {d.moneda === 'VES' ? (
                               '🇻🇪 VES'
                             ) : (
                               <span
                                 style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}
                               >
-                                <DollarSign size={14} /> USD
+                                {d.moneda === 'USD' && <DollarSign size={14} />} {d.moneda}
                               </span>
                             )}
                           </span>
@@ -574,8 +568,6 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                                   donation: d,
                                   allDonations: donations,
                                   organizationName: activeOng?.nombre || 'Iglesia / Organización',
-                                  loggedUserName:
-                                    profile?.nombre_completo || profile?.email || 'Tesorero',
                                 })
                               }
                               style={{
@@ -607,9 +599,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                           fontFamily: 'monospace',
                         }}
                       >
-                        {isVES
-                          ? formatVesCurrency(d.monto_original || 0)
-                          : formatCurrency(d.monto_original || d.monto)}
+                        {formatCurrency(d.monto_original || d.monto, d.moneda)}
                       </td>
                       <td
                         style={{
@@ -619,7 +609,7 @@ export const IncomesManagerContent: React.FC<{ navigate: (path: string) => void 
                           opacity: d.tasa_bcv ? 1 : 0.4,
                         }}
                       >
-                        {d.tasa_bcv ? `${d.tasa_bcv.toFixed(4)} Bs` : '—'}
+                        {d.tasa_bcv ? formatRateByCode(d.tasa_bcv, d.moneda) : '—'}
                       </td>
                       <td
                         style={{

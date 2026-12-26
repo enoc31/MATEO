@@ -147,7 +147,10 @@ export const InternalIncomeModal: React.FC<InternalIncomeModalProps> = ({
         userId,
       });
       await onSuccess();
-      onFeedback('Aporte interno registrado exitosamente.', 'success');
+      onFeedback(
+        'Aporte interno registrado. Queda en Por Verificar hasta que se apruebe.',
+        'success',
+      );
       onClose();
     } catch (err) {
       console.error('Error registrando aporte interno:', err);

@@ -154,6 +154,7 @@ describe.skipIf(!enabled)('internal income with local Supabase RLS', () => {
       monto_usd: 9999,
       medio_pago: 'efectivo',
       fecha: '2026-01-01',
+      descripcion: 'DIEZMO — Registro Interno | Responsable: Ana | Lote: ACTA-1',
     };
     const makeRequest = (token: string, body: unknown) =>
       new Request('http://localhost/api/incomes/internal', {
@@ -177,25 +178,28 @@ describe.skipIf(!enabled)('internal income with local Supabase RLS', () => {
       monto_usd: 10,
       monto_ves: 500,
     });
-    // The donation only exists after approval; seed one for the reconciliation test.
-    const { data: seeded, error: seedError } = await admin
-      .from('donaciones')
-      .insert({
-        ong_id: tenantA,
-        donante: 'Maria',
-        monto: 10,
-        monto_usd: 10,
-        monto_ves: 500,
-        moneda: 'VES',
-        monto_original: 500,
-        tasa_bcv: 50,
-        fecha: '2026-01-01',
-        medio_pago: 'efectivo',
-      })
-      .select('id')
+    const own = createClient(url, anonKey, {
+      global: { headers: { Authorization: `Bearer ${tokens[0]}` } },
+      auth: { persistSession: false },
+    });
+    const pending = await own
+      .from('reportes_aportes')
+      .select('*, interno:aportes_internos(*)')
+      .eq('id', report.id)
       .single();
-    if (seedError) throw seedError;
-    donationId = seeded.id;
+    expect(pending.data).toMatchObject({
+      interno: { descripcion: payload.descripcion, registrado_por: userIds[0] },
+    });
+    const approval = await own.rpc('aprobar_reporte_aporte', { p_reporte_id: report.id });
+    if (approval.error) throw approval.error;
+    donationId = approval.data;
+    const income = await own.from('donaciones').select('*').eq('id', donationId).single();
+    expect(income.data).toMatchObject({
+      descripcion: payload.descripcion,
+      moneda: 'VES',
+      monto_original: 500,
+      monto_usd: 10,
+    });
     const other = createClient(url, anonKey, {
       global: { headers: { Authorization: `Bearer ${tokens[1]}` } },
       auth: { persistSession: false },
