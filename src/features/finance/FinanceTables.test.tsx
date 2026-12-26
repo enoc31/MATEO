@@ -133,6 +133,37 @@ describe('Finance Figma Data Tables', () => {
     });
   });
 
+  it('shows whoever approves an internal income its amount in EUR and the whole count', () => {
+    render(
+      <VerificationQueueTab
+        reportes={[
+          {
+            ...reporte,
+            monto_original: 108,
+            monto_usd: 108,
+            tasa_bcv: null,
+            interno: {
+              descripcion: 'OFRENDA — Registro Interno | Responsable: Ana | Conteo adicional: Luis',
+              registrado_por: 'u-1',
+              divisa: 'EUR',
+              monto_divisa: 100,
+              tasa_divisa: 1.08,
+            },
+          },
+        ]}
+        donations={[]}
+        bankTxs={[]}
+        canManage
+        onRefresh={vi.fn()}
+        onFeedback={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }));
+    const dialogo = within(screen.getByRole('dialog'));
+    expect(dialogo.getByText(/100,00/)).toBeInTheDocument();
+    expect(dialogo.getByText(/Conteo adicional: Luis/)).toBeInTheDocument();
+  });
+
   it('renders VerificationQueueTab with a Ver comprobante link on every pending report and opens viewer modal', () => {
     render(
       <VerificationQueueTab
