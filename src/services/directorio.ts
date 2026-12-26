@@ -81,11 +81,18 @@ export async function alcanceDePastorDemo(
 export const directorioApi = {
   /**
    * The files this Usuario reads: all of them, or those of their Alcance as
-   * Pastor. leeDatosSensibles() says which ones come whole.
+   * Pastor. leeDatosSensibles() says which ones come whole. With
+   * `lanzarSiFalla`, a failed read is not taken for an empty directory.
    */
-  async fichas(iglesia: IglesiaRef, lector: UsuarioDeIglesia): Promise<Beneficiary[]> {
+  async fichas(
+    iglesia: IglesiaRef,
+    lector: UsuarioDeIglesia,
+    opciones: { lanzarSiFalla?: boolean } = {},
+  ): Promise<Beneficiary[]> {
     const fuente = fuenteDePersonas(lector, true);
-    if (!supabaseConfig.isSimulationMode) return api.getBeneficiaries(iglesia.id, fuente);
+    if (!supabaseConfig.isSimulationMode) {
+      return api.getBeneficiaries(iglesia.id, fuente, opciones);
+    }
     if (!leeTodasLasPersonas(lector)) return enAlcanceDemo(iglesia, lector, 'pastor');
     const todas = await api.getBeneficiaries(iglesia.id);
     if (fuente === 'beneficiarios') return todas;

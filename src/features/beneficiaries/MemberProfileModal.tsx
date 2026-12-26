@@ -23,6 +23,7 @@ import { CondicionPanel } from './CondicionPanel';
 import { CargosDePersona } from './CargosDePersona';
 import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 import { AccesoPanel } from './AccesoPanel';
+import './Carnet.css';
 
 interface MemberProfileModalProps {
   member: Beneficiary | null;
@@ -33,6 +34,17 @@ interface MemberProfileModalProps {
   onDelete?: (member: Beneficiary) => void;
   /** The active Cargos of each Persona of the directory (#99); none outside an Iglesia. */
   cargos?: CargosDelDirectorio | null;
+}
+
+/** What the carnet may lack, said beside it and never printed; null when it has every Cargo. */
+function textoDelAviso(cargos: CargosDelDirectorio | null): string | null {
+  if (cargos?.estado === 'cargando') return 'Cargando los Cargos del carnet…';
+  if (cargos?.estado === 'error') {
+    return 'No pudimos leer los Cargos: el carnet sale sin ellos. Recarga la página para intentarlo de nuevo.';
+  }
+  return cargos?.soloAlcance
+    ? 'El carnet lleva los Cargos que ves: los de tu Alcance y los de liderazgo.'
+    : null;
 }
 
 export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
@@ -164,6 +176,10 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   if (!isOpen || !member) return null;
 
   const activeMember = currentMember || member;
+
+  const cargosDelCarnet =
+    cargos?.estado === 'listo' ? (cargos.porPersona.get(activeMember.id) ?? []) : [];
+  const avisoDelCarnet = textoDelAviso(cargos);
 
   const bautizadoText = activeMember.bautizado ? 'SÍ' : 'NO';
 
@@ -1238,6 +1254,9 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           {activeTab === 'carnet' && (
             <div style={{ textAlign: 'center' }}>
               <div
+                className="carnet"
+                role="group"
+                aria-label="Carnet"
                 style={{
                   maxWidth: '380px',
                   margin: '0 auto 1.5rem auto',
@@ -1322,6 +1341,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     </p>
                   </div>
                 </div>
+                {cargosDelCarnet.length > 0 && (
+                  <p className="carnet-cargos">
+                    <strong>Cargos:</strong>{' '}
+                    {cargosDelCarnet.map((c) => `${c.cargo} en ${c.unidad}`).join('\u00a0· ')}
+                  </p>
+                )}
 
                 <div
                   style={{
@@ -1342,8 +1367,14 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 </div>
               </div>
 
+              {avisoDelCarnet && (
+                <p className="cargos-persona-nota carnet-aviso" role="status">
+                  {avisoDelCarnet}
+                </p>
+              )}
               <button
                 onClick={handlePrintCarnet}
+                disabled={cargos?.estado === 'cargando'}
                 style={{
                   padding: '0.85rem 1.8rem',
                   backgroundColor: '#1B5CB6',
@@ -1352,6 +1383,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   borderRadius: '10px',
                   fontWeight: 800,
                   fontSize: '0.95rem',
+                  opacity: cargos?.estado === 'cargando' ? 0.5 : 1,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',

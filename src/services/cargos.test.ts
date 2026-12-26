@@ -645,14 +645,14 @@ describe('Cargos with Supabase', () => {
           id: 'a-2',
           persona_id: 'p-luis',
           unidad_id: 'u-jov',
-          cargo: { nombre: 'Miembro' },
+          cargo: { nombre: 'Miembro', es_liderazgo: false },
           unidad: { nombre: 'Jóvenes' },
         },
         {
           id: 'a-1',
           persona_id: 'p-luis',
           unidad_id: 'u-coro',
-          cargo: { nombre: 'Líder' },
+          cargo: { nombre: 'Líder', es_liderazgo: true },
           unidad: { nombre: 'Coro' },
         },
         { id: 'a-3', persona_id: 'p-luis', unidad_id: 'u-x', cargo: null, unidad: null },
@@ -665,13 +665,13 @@ describe('Cargos with Supabase', () => {
     supabase.from.mockReturnValue({ select });
 
     expect(await cargosApi.activosDePersona(IGLESIA, 'p-luis')).toEqual([
-      { id: 'a-1', cargo: 'Líder', unidad: 'Coro', unidadId: 'u-coro' },
-      { id: 'a-2', cargo: 'Miembro', unidad: 'Jóvenes', unidadId: 'u-jov' },
-      { id: 'a-3', cargo: 'Cargo', unidad: 'Unidad', unidadId: 'u-x' },
+      { id: 'a-1', cargo: 'Líder', liderazgo: true, unidad: 'Coro', unidadId: 'u-coro' },
+      { id: 'a-2', cargo: 'Miembro', liderazgo: false, unidad: 'Jóvenes', unidadId: 'u-jov' },
+      { id: 'a-3', cargo: 'Cargo', liderazgo: false, unidad: 'Unidad', unidadId: 'u-x' },
     ]);
     expect(supabase.from).toHaveBeenCalledWith('asignaciones_cargo');
     expect(select).toHaveBeenCalledWith(
-      'id, persona_id, unidad_id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)',
+      'id, persona_id, unidad_id, cargo:cargos!asignaciones_cargo_cargo_misma_iglesia(nombre, es_liderazgo), unidad:unidades!asignaciones_cargo_unidad_misma_iglesia(nombre)',
     );
     expect(porIglesia).toHaveBeenCalledWith('ong_id', IGLESIA.id);
     expect(porPersona).toHaveBeenCalledWith('persona_id', 'p-luis');
@@ -679,11 +679,12 @@ describe('Cargos with Supabase', () => {
   });
 
   it('reads the active Cargos of every Persona, grouped by Persona and by Unidad', async () => {
+    // The catalog decides who leads, not the name: here «Líder» does not.
     const fila = (id: string, persona: string, unidad: string, cargo: string) => ({
       id,
       persona_id: persona,
       unidad_id: `u-${unidad}`,
-      cargo: { nombre: cargo },
+      cargo: { nombre: cargo, es_liderazgo: cargo === 'Miembro' },
       unidad: { nombre: unidad },
     });
     const range = vi.fn().mockResolvedValue({
@@ -705,8 +706,9 @@ describe('Cargos with Supabase', () => {
       'Líder en Coro',
       'Miembro en Jóvenes',
     ]);
+    expect(porPersona.get('p-luis')?.map((c) => c.liderazgo)).toEqual([false, true]);
     expect(porPersona.get('p-ana')).toEqual([
-      { id: 'a-2', cargo: 'Líder', unidad: 'Damas', unidadId: 'u-Damas' },
+      { id: 'a-2', cargo: 'Líder', liderazgo: false, unidad: 'Damas', unidadId: 'u-Damas' },
     ]);
     expect(porPersona.has('p-nadie')).toBe(false);
     expect(porIglesia).toHaveBeenCalledWith('ong_id', IGLESIA.id);
@@ -722,7 +724,7 @@ describe('Cargos with Supabase', () => {
         id: `a-${desde + i}`,
         persona_id: `p-${desde + i}`,
         unidad_id: 'u-coro',
-        cargo: { nombre: 'Miembro' },
+        cargo: { nombre: 'Miembro', es_liderazgo: false },
         unidad: { nombre: 'Coro' },
       }));
     const range = vi

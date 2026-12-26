@@ -1,0 +1,43 @@
+/* The active Cargos in the carnet (#157): one paragraph across the card, however many there are. */
+.carnet-cargos {
+  margin: 0.9rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.carnet-aviso {
+  margin-bottom: 0.9rem;
+}
+
+/* Printing the carnet prints only the card, whole: neither the menu over it nor the
+   ficha, which scrolls and would cut a card with many Cargos. */
+@media print {
+  body:has(.carnet) *:not(:has(.carnet), .carnet, .carnet *) {
+    display: none !important;
+  }
+
+  body:has(.carnet),
+  body *:has(.carnet) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .carnet {
+    break-inside: avoid;
+    box-shadow: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

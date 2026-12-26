@@ -549,3 +549,11 @@
 .mdt-cargos .cargos-persona-enlace {
   min-height: 28px;
 }
+
+/* «Líderes» while it is not known who leads (#157). */
+.mdt-aviso {
+  margin: 0;
+  padding: 3rem 1.25rem;
+  color: #475569;
+  text-align: center;
+}

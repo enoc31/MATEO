@@ -3,8 +3,20 @@ import { render, screen, within } from '@testing-library/react';
 import type { CargoDePersona } from '../../services/cargos';
 import { CargosDePersona } from './CargosDePersona';
 
-const LIDER: CargoDePersona = { id: 'a-1', cargo: 'Líder', unidad: 'Jóvenes', unidadId: 'u-jov' };
-const MIEMBRO: CargoDePersona = { id: 'a-2', cargo: 'Miembro', unidad: 'Coro', unidadId: 'u-coro' };
+const LIDER: CargoDePersona = {
+  id: 'a-1',
+  cargo: 'Líder',
+  liderazgo: true,
+  unidad: 'Jóvenes',
+  unidadId: 'u-jov',
+};
+const MIEMBRO: CargoDePersona = {
+  id: 'a-2',
+  cargo: 'Miembro',
+  liderazgo: false,
+  unidad: 'Coro',
+  unidadId: 'u-coro',
+};
 const LEIDOS = {
   estado: 'listo' as const,
   porPersona: new Map([['p-1', [MIEMBRO, LIDER]]]),

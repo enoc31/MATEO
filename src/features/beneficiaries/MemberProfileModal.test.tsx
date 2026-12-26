@@ -4,6 +4,7 @@ import * as AuthContextModule from '../../context/AuthContext';
 import type { Beneficiary, Donation } from '../../services/api';
 import { financeApi } from '../../services/financeApi';
 import { MemberProfileModal } from './MemberProfileModal';
+import type { CargosDelDirectorio } from './useCargosDelDirectorio';
 
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('../../supabaseClient', () => ({ supabase: {} }));
@@ -56,6 +57,7 @@ function abrirFicha(soloAlcance: boolean) {
               {
                 id: 'a-1',
                 cargo: 'Líder',
+                liderazgo: true,
                 unidad: 'Ministerio de Alabanza',
                 unidadId: 'u-alabanza',
               },
@@ -84,6 +86,51 @@ describe('The ficha of a Persona: her Cargos (#99)', () => {
     const cargos = abrirFicha(true);
 
     expect(cargos).toHaveTextContent('Ves sus Cargos en tu Alcance');
+  });
+});
+
+describe('The carnet of a Persona: her Cargos (#157)', () => {
+  const cargo = (id: string, nombre: string, unidad: string, liderazgo: boolean) => ({
+    id,
+    cargo: nombre,
+    liderazgo,
+    unidad,
+    unidadId: `u-${id}`,
+  });
+  const leidos = (porPersona: [string, ReturnType<typeof cargo>[]][]): CargosDelDirectorio => ({
+    estado: 'listo',
+    soloAlcance: false,
+    porPersona: new Map(porPersona),
+  });
+  function abrirCarnet(cargos: CargosDelDirectorio) {
+    entrarComo('secretario');
+    render(<MemberProfileModal member={CARMEN} isOpen onClose={vi.fn()} cargos={cargos} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Carnet Digital' }));
+    return screen.getByRole('group', { name: 'Carnet' });
+  }
+
+  it('shows every active Cargo, of liderazgo or not', () => {
+    const carnet = abrirCarnet(
+      leidos([
+        [CARMEN.id, [cargo('1', 'Miembro', 'Coro', false), cargo('2', 'Líder', 'Damas', true)]],
+      ]),
+    );
+
+    expect(carnet).toHaveTextContent('Cargos: Miembro en Coro · Líder en Damas');
+  });
+
+  it('leaves the line out when she has none', () => {
+    const carnet = abrirCarnet(leidos([['otra', [cargo('1', 'Líder', 'Damas', true)]]]));
+
+    expect(carnet).toHaveTextContent('Carmen Díaz');
+    expect(carnet).not.toHaveTextContent('Cargos');
+  });
+
+  it('says beside the carnet, not in it, that the Cargos could not be read', () => {
+    const carnet = abrirCarnet({ estado: 'error' });
+
+    expect(carnet).not.toHaveTextContent('Cargos');
+    expect(screen.getByRole('status')).toHaveTextContent('No pudimos leer los Cargos');
   });
 });
 

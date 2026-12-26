@@ -2305,6 +2305,8 @@ export const api = {
   getBeneficiaries: async (
     ongId?: string,
     fuente: FuenteDePersonas = 'beneficiarios',
+    /** A failed read gives an empty list, unless the caller has to tell it from an empty Iglesia. */
+    { lanzarSiFalla = false }: { lanzarSiFalla?: boolean } = {},
   ): Promise<Beneficiary[]> => {
     let rawList: Beneficiary[];
     if (!isSimulationMode) {
@@ -2324,6 +2326,7 @@ export const api = {
 
       const { data, error } = await query;
       let resultData = data;
+      let fallo = error;
       if (error && error.code !== '42P01') {
         console.warn('Error getBeneficiaries con select optimizado, intentando fallback:', error);
         let fallbackQuery = supabase
@@ -2334,11 +2337,15 @@ export const api = {
           fallbackQuery = fallbackQuery.or(`ong_id.eq.${ongId},ong_id.is.null`);
         }
         const fallbackRes = await fallbackQuery;
+        fallo = fallbackRes.error;
         if (!fallbackRes.error) {
           resultData = fallbackRes.data;
         } else {
           console.warn('Error getBeneficiaries fallback:', fallbackRes.error);
         }
+      }
+      if (fallo && lanzarSiFalla) {
+        throw new Error('No se pudieron leer las Personas de la Iglesia.', { cause: fallo });
       }
       rawList = (resultData as unknown as Beneficiary[] | null) || [];
     } else {

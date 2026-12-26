@@ -73,3 +73,28 @@ describe('Writing on a Persona with Supabase', () => {
     },
   );
 });
+
+describe('Reading the Personas with Supabase', () => {
+  it('tells a failed read from an empty Iglesia only to whoever asks', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const responde = (respuesta: object) => {
+      const lectura = Promise.resolve(respuesta);
+      from.mockReturnValue({
+        select: () => ({ order: () => ({ eq: () => lectura, or: () => lectura }) }),
+      });
+    };
+    const { api } = await import('./api');
+    const estricta = () =>
+      api.getBeneficiaries('ong-1', 'fichas_limitadas', { lanzarSiFalla: true });
+
+    responde({ data: null, error: { message: 'timeout' } });
+    await expect(estricta()).rejects.toThrow('No se pudieron leer las Personas');
+    await expect(api.getBeneficiaries('ong-1')).resolves.toEqual([]);
+
+    responde({ data: [], error: null });
+    await expect(estricta()).resolves.toEqual([]);
+  });
+});

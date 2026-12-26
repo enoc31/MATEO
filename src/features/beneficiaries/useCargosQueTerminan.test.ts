@@ -9,7 +9,13 @@ vi.mock('../../supabaseConfig', () => ({
 }));
 
 const IGLESIA = { id: 'iglesia-1', nombre: 'Iglesia Bautista Emanuel' };
-const LIDER: CargoDePersona = { id: 'a-1', cargo: 'Líder', unidad: 'Jóvenes', unidadId: 'u-jov' };
+const LIDER: CargoDePersona = {
+  id: 'a-1',
+  cargo: 'Líder',
+  liderazgo: true,
+  unidad: 'Jóvenes',
+  unidadId: 'u-jov',
+};
 
 describe('The Cargos that end when a Persona becomes Inactiva', () => {
   afterEach(() => {

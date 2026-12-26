@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ChurchMembersManager } from './ChurchMembersManager';
 import { api, type Beneficiary } from '../../services/api';
 import * as AuthContextModule from '../../context/AuthContext';
@@ -126,16 +126,22 @@ describe('ChurchMembersManager', () => {
 
   it('shows each Persona’s Cargos, read only, linked to the Organigrama on their Unidad', async () => {
     signIn(['pastor']);
-    const activos = vi
-      .spyOn(cargosApi, 'activosPorPersona')
-      .mockResolvedValue(
-        new Map([
+    const activos = vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(
+      new Map([
+        [
+          'mem-1',
           [
-            'mem-1',
-            [{ id: 'a-1', cargo: 'Pastor', unidad: 'Iglesia Central', unidadId: 'u-raiz' }],
+            {
+              id: 'a-1',
+              cargo: 'Pastor',
+              liderazgo: true,
+              unidad: 'Iglesia Central',
+              unidadId: 'u-raiz',
+            },
           ],
-        ]),
-      );
+        ],
+      ]),
+    );
     render(<ChurchMembersManager />);
 
     const lista = await screen.findByRole('list', { name: 'Cargos de Ricardo Flores' });
@@ -152,6 +158,91 @@ describe('ChurchMembersManager', () => {
       { id: IGLESIA_ID, nombre: 'Primera Iglesia Bautista de Los Teques' },
       expect.objectContaining({ roles: ['pastor'] }),
     );
+  });
+
+  it('lists and counts in «Líderes» only the Personas of the directory who lead', async () => {
+    signIn(['pastor']);
+    const lider = (id: string) => ({
+      id,
+      cargo: 'Coordinador',
+      liderazgo: true,
+      unidad: 'Coro',
+      unidadId: 'u-coro',
+    });
+    vi.spyOn(cargosApi, 'activosPorPersona').mockResolvedValue(
+      new Map([
+        ['mem-1', [lider('a-1'), lider('a-2')]],
+        ['mem-2', [{ ...lider('a-3'), liderazgo: false }]],
+        // A Pastor reads who leads outside their Alcance, but not her file.
+        ['fuera-del-alcance', [lider('a-4')]],
+      ]),
+    );
+    render(<ChurchMembersManager />);
+    await screen.findByRole('list', { name: 'Cargos de Ricardo Flores' });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Líderes' }));
+
+    expect(screen.getAllByRole('button', { name: 'Ver más' })).toHaveLength(1);
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).getByText('1'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not say that nobody leads when the Cargos cannot be read', async () => {
+    signIn(['pastor']);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(cargosApi, 'activosPorPersona').mockRejectedValue(new Error('sin red'));
+    render(<ChurchMembersManager />);
+
+    const contador = await screen.findByRole('group', { name: 'Con Cargo de liderazgo' });
+    await waitFor(() => expect(contador).toHaveTextContent('No disponible'));
+    expect(contador).not.toHaveTextContent('0');
+    fireEvent.click(screen.getByRole('tab', { name: 'Líderes' }));
+    expect(screen.getByText(/No pudimos leer quién tiene/)).toBeInTheDocument();
+    expect(screen.queryByText('No se encontraron miembros')).not.toBeInTheDocument();
+  });
+
+  it('shows neither zeros nor an empty list when the directory cannot be read', async () => {
+    signIn(['pastor']);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(directorioApi.fichas).mockRejectedValue(new Error('sin red'));
+    render(<ChurchMembersManager />);
+
+    expect(await screen.findByText(/No pudimos leer las Personas/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).toHaveTextContent(
+      'No disponible',
+    );
+    for (const vista of ['Vista Lista', 'Vista Tarjetas']) {
+      fireEvent.click(screen.getByRole('button', { name: vista }));
+      expect(document.body).not.toHaveTextContent(
+        /No se encontraron miembros|\b0\b|Todavía no tienes Alcance/,
+      );
+    }
+  });
+
+  it('says that a refresh failed and reads the Cargos again, so nobody keeps an ended one', async () => {
+    signIn(['secretario']);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lider = { id: 'a-1', cargo: 'Líder', liderazgo: true, unidad: 'Coro', unidadId: 'u-1' };
+    const activos = vi
+      .spyOn(cargosApi, 'activosPorPersona')
+      .mockResolvedValue(new Map([['mem-1', [lider]]]));
+    render(<ChurchMembersManager />);
+    const contador = await screen.findByRole('group', { name: 'Con Cargo de liderazgo' });
+    await waitFor(() => expect(contador).toHaveTextContent('1'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pendiente de revisar' }));
+    activos.mockResolvedValue(new Map());
+    vi.mocked(directorioApi.fichas).mockRejectedValue(new Error('sin red'));
+    fireEvent.click(await screen.findByRole('button', { name: /Volver/ }));
+
+    expect(await screen.findByText(/No pudimos actualizar el directorio/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).toHaveTextContent('0'),
+    );
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Líder en Coro' })).not.toBeInTheDocument();
   });
 
   it('says once when the Cargos cannot be read, and still shows the directory', async () => {
