@@ -70,6 +70,8 @@ export const ChurchMembersManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   // The directory itself could not be read: nobody on screen does not mean that nobody leads.
   const [sinDirectorio, setSinDirectorio] = useState(false);
+  // What is on screen was read before: the last refresh failed.
+  const [sinActualizar, setSinActualizar] = useState(false);
   const lideres = useMemo((): LideresDelDirectorio | null => {
     if (!cargosDelDirectorio) return null;
     if (loading) return { estado: 'cargando' };
@@ -290,6 +292,7 @@ export const ChurchMembersManager: React.FC = () => {
       setMembers([]);
       setLoading(true);
       setSinDirectorio(false);
+      setSinActualizar(false);
     }
 
     try {
@@ -300,11 +303,17 @@ export const ChurchMembersManager: React.FC = () => {
           : [];
       setMembers(data);
       setSinDirectorio(false);
+      setSinActualizar(false);
       return data;
     } catch (err) {
       console.error('Error al cargar miembros:', err);
-      // A refresh that fails leaves on screen what was read before.
-      if (!isBackgroundRefresh) setSinDirectorio(true);
+      if (isBackgroundRefresh) {
+        // What was read before stays, in a new array: its Cargos may have ended and are read again.
+        setMembers((prev) => [...prev]);
+        setSinActualizar(true);
+      } else {
+        setSinDirectorio(true);
+      }
       return null;
     } finally {
       setLoading(false);
@@ -1559,6 +1568,12 @@ export const ChurchMembersManager: React.FC = () => {
           No pudimos leer las Personas del directorio. Recarga la página para intentarlo de nuevo.
         </p>
       )}
+      {sinActualizar && !sinDirectorio && (
+        <p className="cargos-persona-aviso" role="status">
+          No pudimos actualizar el directorio: los datos de las Personas pueden estar
+          desactualizados. Recarga la página para intentarlo de nuevo.
+        </p>
+      )}
       {/* Whoever leads a Unidad has a Cargo there: with an Alcance, they see at least themselves.
           Only once the Cargos are read, so a failed connection is not taken for this. */}
       {soloAlcance &&
@@ -1584,6 +1599,7 @@ export const ChurchMembersManager: React.FC = () => {
 
       {/* VISTA 1: LISTA TABULAR */}
       {viewMode === 'list' &&
+        !sinDirectorio &&
         (loading && members.length === 0 ? (
           <div
             style={{
@@ -1620,7 +1636,7 @@ export const ChurchMembersManager: React.FC = () => {
         ))}
 
       {/* VISTA 2: VISTA TARJETAS (CARD GRID) */}
-      {viewMode === 'cards' && (
+      {viewMode === 'cards' && !sinDirectorio && (
         <div>
           {loading && members.length === 0 ? (
             <SkeletonMembers viewMode="cards" />

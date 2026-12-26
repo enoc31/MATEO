@@ -189,14 +189,10 @@ describe('ChurchMembersManager', () => {
     ).toBeInTheDocument();
   });
 
-  it.each([
-    ['the Cargos', () => vi.spyOn(cargosApi, 'activosPorPersona')],
-    ['the directory', () => vi.spyOn(directorioApi, 'fichas')],
-  ])('does not say that nobody leads when %s cannot be read', async (_, lectura) => {
+  it('does not say that nobody leads when the Cargos cannot be read', async () => {
     signIn(['pastor']);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    lectura().mockRejectedValue(new Error('sin red'));
+    vi.spyOn(cargosApi, 'activosPorPersona').mockRejectedValue(new Error('sin red'));
     render(<ChurchMembersManager />);
 
     const contador = await screen.findByRole('group', { name: 'Con Cargo de liderazgo' });
@@ -205,7 +201,48 @@ describe('ChurchMembersManager', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Líderes' }));
     expect(screen.getByText(/No pudimos leer quién tiene/)).toBeInTheDocument();
     expect(screen.queryByText('No se encontraron miembros')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Todavía no tienes Alcance/)).not.toBeInTheDocument();
+  });
+
+  it('shows neither zeros nor an empty list when the directory cannot be read', async () => {
+    signIn(['pastor']);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(directorioApi.fichas).mockRejectedValue(new Error('sin red'));
+    render(<ChurchMembersManager />);
+
+    expect(await screen.findByText(/No pudimos leer las Personas/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).toHaveTextContent(
+      'No disponible',
+    );
+    for (const vista of ['Vista Lista', 'Vista Tarjetas']) {
+      fireEvent.click(screen.getByRole('button', { name: vista }));
+      expect(document.body).not.toHaveTextContent(
+        /No se encontraron miembros|\b0\b|Todavía no tienes Alcance/,
+      );
+    }
+  });
+
+  it('says that a refresh failed and reads the Cargos again, so nobody keeps an ended one', async () => {
+    signIn(['secretario']);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lider = { id: 'a-1', cargo: 'Líder', liderazgo: true, unidad: 'Coro', unidadId: 'u-1' };
+    const activos = vi
+      .spyOn(cargosApi, 'activosPorPersona')
+      .mockResolvedValue(new Map([['mem-1', [lider]]]));
+    render(<ChurchMembersManager />);
+    const contador = await screen.findByRole('group', { name: 'Con Cargo de liderazgo' });
+    await waitFor(() => expect(contador).toHaveTextContent('1'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pendiente de revisar' }));
+    activos.mockResolvedValue(new Map());
+    vi.mocked(directorioApi.fichas).mockRejectedValue(new Error('sin red'));
+    fireEvent.click(await screen.findByRole('button', { name: /Volver/ }));
+
+    expect(await screen.findByText(/No pudimos actualizar el directorio/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('group', { name: 'Con Cargo de liderazgo' })).toHaveTextContent('0'),
+    );
+    expect(screen.getByText(/Ricardo Flores/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Líder en Coro' })).not.toBeInTheDocument();
   });
 
   it('says once when the Cargos cannot be read, and still shows the directory', async () => {
