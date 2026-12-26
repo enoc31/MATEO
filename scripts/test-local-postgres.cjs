@@ -83,7 +83,15 @@ async function main() {
           'supabase/migrations/20261209040000_condicion_membresia.sql',
           'tests/local-postgres/condicion-transicion-check.sql',
           'tests/local-postgres/cargo-eclesiastico-after-95.sql',
-          // First, with a cargo that would be lost: it must abort and change nothing.
+          // First, with uses of the column that no migration made: it must name them.
+          'tests/local-postgres/cargo-eclesiastico-usos.sql',
+          {
+            file: 'supabase/migrations/20270101000000_retirar_cargo_eclesiastico.sql',
+            falla:
+              'todavía lo usan: function cargo_de(text); index otro_indice; policy politica_antigua on table beneficiarios',
+          },
+          'tests/local-postgres/cargo-eclesiastico-sin-usos.sql',
+          // Then, with a cargo that would be lost: it must abort and change nothing.
           {
             file: 'supabase/migrations/20270101000000_retirar_cargo_eclesiastico.sql',
             falla: 'No se retira cargo_eclesiastico: 1 cargos',

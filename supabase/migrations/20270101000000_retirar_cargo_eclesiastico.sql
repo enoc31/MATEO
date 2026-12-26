@@ -11,7 +11,11 @@
 -- Deploy the app that no longer uses the column BEFORE this migration: the
 -- previous app still writes it when a Persona is edited.
 --
--- One DO block, so the lock, the copy, the check and the drop happen together
+-- It also aborts, and names what it found, if anything but the objects of these
+-- migrations uses the column: a database may have older policies, indexes or
+-- functions. Nothing is dropped with CASCADE.
+--
+-- One DO block, so the lock, the copy, the checks and the drops happen together
 -- or not at all. Running it again does nothing: the column is already gone.
 -- =============================================================================
 
@@ -20,18 +24,53 @@ SET statement_timeout = '60s';
 
 DO $$
 DECLARE
+  v_columna SMALLINT;
+  v_usos TEXT;
   v_sin_guardar INTEGER;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_attribute
-    WHERE attrelid = 'public.beneficiarios'::regclass
-      AND attname = 'cargo_eclesiastico' AND NOT attisdropped
-  ) THEN
+  SELECT a.attnum INTO v_columna
+  FROM pg_attribute a
+  WHERE a.attrelid = 'public.beneficiarios'::regclass
+    AND a.attname = 'cargo_eclesiastico' AND NOT a.attisdropped;
+  IF NOT FOUND THEN
     RETURN;
   END IF;
 
+  -- With row security, this would copy only the rows it can see: fail instead.
+  SET LOCAL row_security = off;
+
   -- Nobody may write a cargo between the copy and the drop.
   LOCK TABLE public.beneficiarios IN ACCESS EXCLUSIVE MODE;
+
+  -- DROP COLUMN takes indexes and constraints along without a word, and does not
+  -- know what the body of a function names. So both are looked up here.
+  SELECT string_agg(u.uso, '; ' ORDER BY u.uso) INTO v_usos
+  FROM (
+    SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS uso
+    FROM pg_depend d
+    WHERE d.refclassid = 'pg_class'::regclass
+      AND d.refobjid = 'public.beneficiarios'::regclass
+      AND d.refobjsubid = v_columna
+      -- Its default, its index and the view, which is recreated below.
+      AND NOT (d.classid = 'pg_attrdef'::regclass AND d.objid IN (
+        SELECT ad.oid FROM pg_attrdef ad
+        WHERE ad.adrelid = 'public.beneficiarios'::regclass AND ad.adnum = v_columna))
+      AND NOT (d.classid = 'pg_class'::regclass AND d.objid IN (
+        SELECT i.indexrelid FROM pg_index i
+        WHERE i.indexrelid = to_regclass('public.idx_beneficiarios_cargo_eclesiastico')
+          AND i.indnatts = 1))
+      AND NOT (d.classid = 'pg_rewrite'::regclass AND d.objid IN (
+        SELECT w.oid FROM pg_rewrite w
+        WHERE w.ev_class = to_regclass('public.v_miembros_ekklesia')))
+    UNION
+    SELECT 'function ' || p.oid::regprocedure::text
+    FROM pg_proc p
+    WHERE p.prosrc ILIKE '%cargo_eclesiastico%'
+      AND p.oid IS DISTINCT FROM to_regprocedure('public._condicion_transicion(uuid)')
+  ) u;
+  IF v_usos IS NOT NULL THEN
+    RAISE EXCEPTION 'No se retira cargo_eclesiastico: todavía lo usan: %', v_usos;
+  END IF;
 
   -- The last cargo of each Persona. The app also kept a copy inside the META:
   -- tag of tipo_donacion, the only one when the column was not available to it.
@@ -131,13 +170,12 @@ BEGIN
     SELECT 1 FROM public.ongs o
     WHERE o.id = b.ong_id AND o.tipo_organizacion = 'ekklesia'
   );
+
+  -- The transition of #95 ran in its own migration, and reads what is gone.
+  -- Internal: no client could ever run it.
+  DROP FUNCTION IF EXISTS public._condicion_transicion(UUID);
 END;
 $$;
-
--- The transition of #95 ran in its own migration, and reads what is gone.
--- Internal: no client could ever run it.
--- squawk-ignore ban-drop-function
-DROP FUNCTION IF EXISTS public._condicion_transicion(UUID);
 
 COMMENT ON COLUMN public.pendientes_revision.datos_anteriores IS
   'What the Persona had before (#95, #105): estado, cargo_eclesiastico and, when it changed after the transition, cargo_eclesiastico_previo.';
