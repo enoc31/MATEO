@@ -15,7 +15,6 @@ ADD COLUMN IF NOT EXISTS bautizado BOOLEAN DEFAULT FALSE,
 ADD COLUMN IF NOT EXISTS grado_instruccion TEXT,
 ADD COLUMN IF NOT EXISTS enfermedad TEXT,
 ADD COLUMN IF NOT EXISTS fecha_membresia DATE,
-ADD COLUMN IF NOT EXISTS cargo_eclesiastico TEXT DEFAULT 'MIEMBRO GENERAL',
 ADD COLUMN IF NOT EXISTS areas_ministeriales TEXT[];
 
 -- 2. Crear vista dedicada para consulta limpia del Padrón de Ekklesia
@@ -40,16 +39,15 @@ SELECT
     grado_instruccion,
     enfermedad,
     fecha_membresia,
-    cargo_eclesiastico,
     areas_ministeriales,
     created_at
 FROM public.beneficiarios
-WHERE 'Ekklesia' = ANY(tipo_donacion) 
-   OR cargo_eclesiastico IS NOT NULL 
-   OR jornada_id IN (SELECT id FROM public.jornadas WHERE nombre LIKE '%Ekklesia%');
+WHERE EXISTS (
+    SELECT 1 FROM public.ongs o
+    WHERE o.id = ong_id AND o.tipo_organizacion = 'ekklesia'
+);
 
--- 3. Crear índices para optimización de búsqueda por cédula, nombre y rol eclesiástico
-CREATE INDEX IF NOT EXISTS idx_beneficiarios_cargo_eclesiastico ON public.beneficiarios(cargo_eclesiastico);
+-- 3. Crear índices para optimización de búsqueda por bautismo y correo
 CREATE INDEX IF NOT EXISTS idx_beneficiarios_bautizado ON public.beneficiarios(bautizado);
 CREATE INDEX IF NOT EXISTS idx_beneficiarios_email ON public.beneficiarios(email);
 
