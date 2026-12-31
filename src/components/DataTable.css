@@ -8,6 +8,8 @@
   flex-direction: column;
   gap: 0.75rem;
   width: 100%;
+  /* En una rejilla, sin esto crece hasta el ancho de la tabla y .mdt-table-scroll no desplaza. */
+  min-width: 0;
 }
 
 /* Header superior: Tabs con subrayado + resumen numérico */
