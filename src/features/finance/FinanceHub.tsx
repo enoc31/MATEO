@@ -398,7 +398,6 @@ export const FinanceHubContent: React.FC<{ navigate: (path: string) => void }> =
               onRegisterInternal={() => navigate('/app/registrar-aporte')}
               onOpenCashCounter={() => navigate('/app/arqueo-efectivo')}
               organizationName={activeOng?.nombre || 'Iglesia'}
-              loggedUserName={profile?.nombre_completo || profile?.email}
               categories={allCategoryOptions}
               activeCategories={activeCategoryOptions}
               onUpdateCategory={canManageFinance ? handleUpdateDonationCategory : undefined}

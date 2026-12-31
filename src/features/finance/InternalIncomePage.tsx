@@ -175,7 +175,10 @@ export const InternalBankIncomePageContent: React.FC<{
         actividad_o_responsable: actividad.trim() || null,
         userId: profile?.id,
       });
-      setFeedback({ msg: 'Aporte interno registrado exitosamente.', type: 'success' });
+      setFeedback({
+        msg: 'Aporte interno registrado. Queda en Por Verificar hasta que se apruebe.',
+        type: 'success',
+      });
       setTimeout(() => {
         navigate('/app/finance');
       }, 900);
@@ -183,7 +186,7 @@ export const InternalBankIncomePageContent: React.FC<{
       console.error('Error registrando aporte interno:', err);
       const msg = err instanceof Error ? err.message : 'Error al registrar aporte interno.';
       setFeedback({ msg, type: 'error' });
-    } finally {
+      // Once saved, the button stays off until the page is left.
       setSubmitting(false);
     }
   };
@@ -840,8 +843,8 @@ export const InternalIncomePageContent: React.FC<{
       ]);
       const successMsg =
         parsedAllocations.length > 1
-          ? `Arqueo en efectivo registrado exitosamente (${parsedAllocations.length} categorías asignadas).`
-          : 'Arqueo en efectivo registrado exitosamente.';
+          ? `Arqueo registrado (${parsedAllocations.length} categorías asignadas). Queda en Por Verificar hasta que se apruebe.`
+          : 'Arqueo registrado. Queda en Por Verificar hasta que se apruebe.';
       setFeedback({ msg: successMsg, type: 'success' });
       setTimeout(() => {
         navigate('/app/finance');

@@ -11,6 +11,7 @@ import {
 import type { LectorDeIglesia } from './alcance';
 import { alcanceDePastorDemo, directorioApi } from './directorio';
 import { fuenteDeIngresos, fuenteDePersonas, leeAportesSinCedula } from './fuentes';
+import { parseInternalIncome } from './internalIncomeCommand';
 import { uploadToGCS } from './storage';
 import { compressImage } from '../utils/imageCompression';
 import {
@@ -61,6 +62,16 @@ export interface SaveCategoriaIngresoInput {
   orden?: number;
 }
 
+/** What Tesorería wrote in a report of its own, for the income that comes from it. */
+export interface DetalleInterno {
+  descripcion: string;
+  registrado_por: string | null;
+  /** Only when it was in EUR or COP: the amounts of the report are then in USD. */
+  divisa: 'EUR' | 'COP' | null;
+  monto_divisa: number | null;
+  tasa_divisa: number | null;
+}
+
 export interface ReporteAporte {
   id: string;
   codigo_confirmacion: string;
@@ -93,6 +104,8 @@ export interface ReporteAporte {
   verificado_at: string | null;
   donacion_id: string | null;
   created_at: string;
+  /** Without it, the report is of the public form, is older, or this Usuario does not read it. */
+  interno?: DetalleInterno | null;
 }
 
 export interface PublicOngInfo {
@@ -364,6 +377,42 @@ async function conPersonas(reportes: ReporteAporte[], ongId?: string): Promise<R
   return reportes.map((r) => ({ ...r, miembro_id: r.miembro_id ?? personas.get(r.id) ?? null }));
 }
 
+/** A new pending report, in the demo. */
+function guardarReporteDemo(
+  datos: SubmitReporteAporteInput & Pick<ReporteAporte, 'miembro_id' | 'interno'>,
+): ReporteAporte {
+  const creado: ReporteAporte = {
+    ...datos,
+    id: `rep-${crypto.randomUUID()}`,
+    codigo_confirmacion: generateConfirmationCode(),
+    estado: 'pendiente',
+    motivo_rechazo: null,
+    verificado_por: null,
+    verificado_at: null,
+    donacion_id: null,
+    created_at: new Date().toISOString(),
+  };
+  localStorage.setItem(REPORTES_STORAGE_KEY, JSON.stringify([creado, ...getStoredReportes()]));
+  return creado;
+}
+
+/** The reports of the table, with the detail of the internal ones once the base has it. */
+async function leerReportes(tabla: string, ongId?: string): Promise<ReporteAporte[]> {
+  const leer = async (columnas: string) => {
+    const query = supabase.from(tabla).select(columnas).order('created_at', { ascending: false });
+    return ongId ? query.eq('ong_id', ongId) : query;
+  };
+  let { data, error } = await leer(
+    tabla === 'reportes_aportes' ? '*, interno:aportes_internos(*)' : '*',
+  );
+  if (error?.code === 'PGRST200') {
+    console.warn('La base aún no guarda el detalle de los ingresos internos:', error.message);
+    ({ data, error } = await leer('*'));
+  }
+  if (error) throw error;
+  return (data ?? []) as unknown as ReporteAporte[];
+}
+
 /** The reports as this Usuario reads them, in the demo: the rule of aportes_sin_cedula. */
 async function comoLosLeeDemo(
   reportes: ReporteAporte[],
@@ -374,6 +423,7 @@ async function comoLosLeeDemo(
   return reportes.map((r) => ({
     ...r,
     cedula_aportante: null,
+    interno: null,
     miembro_id: r.miembro_id && alcance.has(r.miembro_id) ? r.miembro_id : null,
   }));
 }
@@ -601,22 +651,10 @@ export const financeApi = {
       return data as ReporteAporte;
     }
 
-    const all = getStoredReportes();
-    const created: ReporteAporte = {
+    return guardarReporteDemo({
       ...input,
       miembro_id: input.es_anonimo ? null : await personaSimuladaDe(input.cedula_aportante),
-      id: `rep-${Date.now()}`,
-      codigo_confirmacion: codigo,
-      estado: 'pendiente',
-      motivo_rechazo: null,
-      verificado_por: null,
-      verificado_at: null,
-      donacion_id: null,
-      created_at: new Date().toISOString(),
-    };
-    all.unshift(created);
-    localStorage.setItem(REPORTES_STORAGE_KEY, JSON.stringify(all));
-    return created;
+    });
   },
 
   /**
@@ -629,20 +667,10 @@ export const financeApi = {
     lector?: LectorDeIglesia | null,
   ): Promise<ReporteAporte[]> => {
     if (!isSimulationMode) {
-      let query = supabase
-        .from(
-          leeAportesSinCedula(lector?.usuario, Boolean(lector))
-            ? 'aportes_sin_cedula'
-            : 'reportes_aportes',
-        )
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (ongId) {
-        query = query.eq('ong_id', ongId);
-      }
-      const { data, error } = await query;
-      if (error) throw error;
-      const reports = await conPersonas((data || []) as ReporteAporte[], ongId);
+      const tabla = leeAportesSinCedula(lector?.usuario, Boolean(lector))
+        ? 'aportes_sin_cedula'
+        : 'reportes_aportes';
+      const reports = await conPersonas(await leerReportes(tabla, ongId), ongId);
       const memberIds = Array.from(
         new Set(reports.map((r) => r.miembro_id).filter((id): id is string => Boolean(id))),
       );
@@ -766,14 +794,16 @@ export const financeApi = {
       transaccion_id: transaccionId ?? null,
       donante: donanteLabel,
       monto: finalUsd,
-      descripcion: `${rep.categoria_aporte.toUpperCase()} (${rep.codigo_confirmacion})${
-        rep.actividad_o_responsable ? ` — ${rep.actividad_o_responsable}` : ''
-      }`,
+      descripcion:
+        rep.interno?.descripcion ??
+        `${rep.categoria_aporte.toUpperCase()} (${rep.codigo_confirmacion})${
+          rep.actividad_o_responsable ? ` — ${rep.actividad_o_responsable}` : ''
+        }`,
       fecha: rep.fecha_pago,
-      moneda: rep.moneda,
+      moneda: rep.interno?.divisa ?? rep.moneda,
       medio_pago: rep.medio_pago,
-      monto_original: rep.monto_original,
-      tasa_bcv: finalTasa,
+      monto_original: rep.interno?.monto_divisa ?? rep.monto_original,
+      tasa_bcv: rep.interno?.tasa_divisa ?? finalTasa,
       monto_usd: finalUsd,
       monto_ves: finalVes,
       categoria_aporte: rep.categoria_aporte,
@@ -849,11 +879,11 @@ export const financeApi = {
   },
 
   /**
-   * Registers an internal contribution. It is stored as a `pendiente` report so it
-   * goes through the approval flow ("Por Verificar") before reaching the income ledger.
+   * Registers an internal contribution as a `pendiente` report: it reaches the
+   * income ledger, with everything written in it, when it is approved.
    */
   registrarAporteInterno: async (input: InternalAporteInput): Promise<ReporteAporte> => {
-    if (!isSimulationMode && import.meta.env.VITE_APP_FRAMEWORK === 'next') {
+    if (!isSimulationMode) {
       return postAuthenticated<ReporteAporte>(
         '/api/incomes/internal',
         input,
@@ -861,34 +891,37 @@ export const financeApi = {
       );
     }
 
-    // The Persona of a report is related by cedula.
-    const persona = input.miembro_id
-      ? (await api.getBeneficiaries()).find((m: Beneficiary) => m.id === input.miembro_id)
-      : undefined;
-
-    // reportes_aportes only supports USD/VES; other currencies are stored in USD.
-    const isVes = input.moneda === 'VES';
-    return financeApi.submitReporteAporte({
+    const row = parseInternalIncome(input);
+    const divisa = row.moneda === 'EUR' || row.moneda === 'COP' ? row.moneda : null;
+    return guardarReporteDemo({
       ong_id: input.ong_id ?? '11111111-1111-1111-1111-111111111111',
-      cuenta_receptora_id: input.cuenta_receptora_id ?? null,
+      cuenta_receptora_id: row.cuenta_receptora_id ?? null,
+      miembro_id: row.miembro_id ?? null,
       es_anonimo: false,
-      nombre_aportante: input.donante_nombre.trim() || 'Aporte Interno / Culto',
+      nombre_aportante: row.donante,
       telefono_aportante: null,
-      cedula_aportante: persona?.cedula ?? null,
+      cedula_aportante: null,
       categoria_aporte: input.categoria_aporte,
-      moneda: isVes ? 'VES' : 'USD',
-      monto_original: isVes ? input.monto_original : input.monto_usd,
-      tasa_bcv: input.tasa_bcv,
-      monto_usd: input.monto_usd,
-      monto_ves: input.monto_ves,
+      moneda: row.moneda === 'VES' ? 'VES' : 'USD',
+      monto_original: divisa ? row.monto : input.monto_original,
+      tasa_bcv: divisa ? null : input.tasa_bcv,
+      monto_usd: row.monto,
+      monto_ves: row.monto_ves ?? null,
       medio_pago: input.medio_pago,
-      referencia: input.referencia ?? null,
+      referencia: row.referencia ?? null,
       sin_referencia_mismo_banco: false,
-      banco_emisor: input.banco_emisor ?? null,
-      telefono_emisor: input.telefono_emisor ?? null,
-      fecha_pago: input.fecha,
-      actividad_o_responsable: input.actividad_o_responsable ?? null,
-      comprobante_url: input.comprobante_url ?? null,
+      banco_emisor: row.banco_emisor ?? null,
+      telefono_emisor: row.telefono_emisor ?? null,
+      fecha_pago: row.fecha,
+      actividad_o_responsable: row.actividad_o_responsable ?? null,
+      comprobante_url: row.comprobante_url ?? null,
+      interno: {
+        descripcion: row.descripcion ?? '',
+        registrado_por: input.userId ?? null,
+        divisa,
+        monto_divisa: divisa ? input.monto_original : null,
+        tasa_divisa: divisa ? input.tasa_bcv : null,
+      },
     });
   },
 

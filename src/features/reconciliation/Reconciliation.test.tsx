@@ -77,4 +77,21 @@ describe('Reconciliation — Conciliación Bancaria Automatizada', () => {
       screen.getByText(/Se aprobaron y conciliaron 1 coincidencias exactas/i),
     ).toBeInTheDocument();
   });
+
+  it('shows a reconciled cash movement in the currency that was received', async () => {
+    mocks.getBankTransactions.mockResolvedValue([
+      {
+        id: 'tx-caja',
+        fecha: '2026-12-20',
+        referencia: 'CAJA-1',
+        descripcion: '[CAJA EFECTIVO] Conteo',
+        monto: 185000,
+        estado: 'conciliado',
+        csv_metadata: { moneda: 'COP' },
+      },
+    ]);
+    render(<Reconciliation />);
+    fireEvent.click(await screen.findByText(/Conciliados/));
+    expect(await screen.findByText(/COP\s185\.000/)).toBeInTheDocument();
+  });
 });

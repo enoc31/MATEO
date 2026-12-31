@@ -3,15 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   filas: {} as Record<string, unknown[]>,
+  /** If the base has aportes_internos. */
+  conDetalle: true,
 }));
 vi.mock('./api', () => ({ api: {}, isSimulationMode: false }));
 vi.mock('../supabaseClient', () => ({
   supabase: {
     rpc: mocks.rpc,
     from: (tabla: string) => {
-      const respuesta = Promise.resolve({ data: mocks.filas[tabla], error: null });
+      let respuesta = Promise.resolve({ data: mocks.filas[tabla], error: null as unknown });
       const consulta = {
-        select: () => consulta,
+        select: (columnas: string) => {
+          if (columnas.includes('aportes_internos') && !mocks.conDetalle)
+            respuesta = Promise.resolve({ data: [], error: { code: 'PGRST200', message: 'no' } });
+          return consulta;
+        },
         order: () => consulta,
         eq: () => respuesta,
         in: () => respuesta,
@@ -49,6 +55,14 @@ describe('the Persona of the pending reports', () => {
     expect(await financeApi.getReportesAportes('ong-1')).toHaveLength(2);
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '57014' } });
     await expect(financeApi.getReportesAportes('ong-1')).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('still comes while the base does not have the detail of the internal ones', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocks.conDetalle = false;
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    expect(await financeApi.getReportesAportes('ong-1')).toHaveLength(2);
+    mocks.conDetalle = true;
   });
 
   it('is read by a Pastor of an Iglesia where the cédula does not come', async () => {

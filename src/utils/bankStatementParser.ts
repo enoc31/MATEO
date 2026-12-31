@@ -6,7 +6,7 @@ export interface ExistingStatementTransaction {
   referencia: string;
   monto: number;
   csv_metadata?: {
-    moneda?: 'USD' | 'VES';
+    moneda?: 'USD' | 'VES' | 'EUR' | 'COP';
     fingerprint?: string;
   } | null;
 }
@@ -297,7 +297,7 @@ export const computeTransactionFingerprint = (params: {
   fecha: string;
   referencia: string;
   monto: number;
-  moneda: 'USD' | 'VES';
+  moneda: 'USD' | 'VES' | 'EUR' | 'COP';
   occurrenceIndex: number;
 }): string => {
   const refNorm = normalizeReference(params.referencia);
@@ -320,7 +320,7 @@ export const buildExistingFingerprints = (
       continue;
     }
 
-    const moneda: 'USD' | 'VES' = tx.csv_metadata?.moneda === 'VES' ? 'VES' : 'USD';
+    const moneda = tx.csv_metadata?.moneda ?? 'USD';
     const baseKey = `${tx.fecha}|${normalizeReference(tx.referencia)}|${tx.monto.toFixed(2)}|${moneda}`;
     const occ = occurrenceCounter.get(baseKey) ?? 0;
     occurrenceCounter.set(baseKey, occ + 1);

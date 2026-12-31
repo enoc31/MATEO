@@ -18,8 +18,12 @@ import {
   formatCategoriaAporte,
   type IncomeCategoryOption,
 } from '../../utils/rolePermissions';
-import { formatAmount, formatDateForFrontEnd, formatUsd, formatVes } from '../../utils/formatters';
-import { formatCurrencyByCode, type CashCurrencyCode } from '../../utils/currencyDenominations';
+import { formatDateForFrontEnd, formatUsd, formatVes } from '../../utils/formatters';
+import {
+  formatCurrencyByCode,
+  formatRateByCode,
+  type CashCurrencyCode,
+} from '../../utils/currencyDenominations';
 import { generateCashIntakeActPdf, parseCashActDescription } from '../../utils/cashIntakeActPdf';
 import '../../components/DataTable.css';
 
@@ -32,7 +36,6 @@ export interface FinanceIncomesTableProps {
   onRegisterInternal: () => void;
   onOpenCashCounter?: () => void;
   organizationName?: string;
-  loggedUserName?: string;
   categories?: IncomeCategoryOption[];
   activeCategories?: IncomeCategoryOption[];
   onUpdateCategory?: (donationId: string, newCategory: string) => Promise<void>;
@@ -45,7 +48,6 @@ export const FinanceIncomesTable: React.FC<FinanceIncomesTableProps> = ({
   onRegisterInternal,
   onOpenCashCounter,
   organizationName,
-  loggedUserName,
   categories = CATEGORIAS_APORTE,
   activeCategories,
   onUpdateCategory,
@@ -476,7 +478,6 @@ export const FinanceIncomesTable: React.FC<FinanceIncomesTableProps> = ({
                                   donation: d,
                                   allDonations: donations,
                                   organizationName,
-                                  loggedUserName,
                                   categories,
                                 })
                               }
@@ -545,15 +546,7 @@ export const FinanceIncomesTable: React.FC<FinanceIncomesTableProps> = ({
                               <div>
                                 <div className="mdt-expanded-label">Tasa de cambio aplicada</div>
                                 <div className="mdt-expanded-value mdt-nowrap">
-                                  {d.tasa_bcv
-                                    ? `${formatAmount(d.tasa_bcv, 4)} ${
-                                        d.moneda === 'EUR'
-                                          ? '$/€'
-                                          : d.moneda === 'COP'
-                                            ? 'COP/$'
-                                            : 'Bs/$'
-                                      }`
-                                    : 'N/A'}
+                                  {d.tasa_bcv ? formatRateByCode(d.tasa_bcv, d.moneda) : 'N/A'}
                                 </div>
                               </div>
                               <div>

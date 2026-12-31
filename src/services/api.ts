@@ -77,7 +77,8 @@ export interface BankTransaction {
   csv_metadata?: {
     rowNumber?: number;
     fileName?: string;
-    moneda?: 'USD' | 'VES';
+    /** EUR and COP only in the movements of the cash box. */
+    moneda?: Donation['moneda'];
     bankProfile?: string;
     fingerprint?: string;
   } | null;

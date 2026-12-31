@@ -3,10 +3,11 @@ import autoTable from 'jspdf-autotable';
 import {
   CURRENCY_CONES,
   formatCurrencyByCode,
+  formatRateByCode,
   type CashCurrencyCode,
   type ConeCountSummary,
 } from './currencyDenominations';
-import { formatAmount, formatDateForFrontEnd, formatUsd } from './formatters';
+import { formatDateForFrontEnd, formatUsd } from './formatters';
 import { formatCategoriaAporte, type IncomeCategoryOption } from './rolePermissions';
 
 export interface CashActDonationItem {
@@ -185,7 +186,6 @@ export interface GenerateCashIntakeActPdfParams {
   donation: CashActDonationItem;
   allDonations?: CashActDonationItem[];
   organizationName?: string;
-  loggedUserName?: string;
   categories?: IncomeCategoryOption[];
 }
 
@@ -196,14 +196,13 @@ export function generateCashIntakeActPdf({
   donation,
   allDonations = [],
   organizationName = 'Iglesia / Organización',
-  loggedUserName = 'Tesorero / Administrador',
   categories,
 }: GenerateCashIntakeActPdfParams): jsPDF {
   const sessionDonations = resolveSessionCashDonations(donation, allDonations);
   const primaryMeta = parseCashActDescription(donation.descripcion, donation.moneda);
 
-  const responsibleName =
-    primaryMeta.responsibleUser || loggedUserName || 'Tesorero / Administrador';
+  // Never whoever downloads it: an acta says who made the count.
+  const responsibleName = primaryMeta.responsibleUser || 'No registrado';
   const additionalCounters = primaryMeta.additionalCounters;
   const activityLabel =
     donation.actividad_o_responsable || primaryMeta.activity || 'Conteo de Efectivo';
@@ -360,9 +359,7 @@ export function generateCashIntakeActPdf({
       item.moneda === 'USD'
         ? '1,0000 (Base USD)'
         : item.tasa_bcv
-          ? `${formatAmount(item.tasa_bcv, 4)} ${
-              item.moneda === 'EUR' ? '$/€' : item.moneda === 'COP' ? 'COP/$' : 'Bs/$'
-            }`
+          ? formatRateByCode(item.tasa_bcv, item.moneda)
           : 'N/A';
 
     const key = `${categoriaLabel}::${item.moneda}::${rateLabel}`;
