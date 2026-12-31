@@ -87,3 +87,31 @@ test.describe('Ingresos y Gastos (Ekklesia) & Portal Público de Aportes', () =>
     await expect(page.getByRole('tab', { name: /Cuentas & Enlace/i })).toHaveCount(0);
   });
 });
+
+test.describe('Por Verificar en el teléfono', () => {
+  test.use({ viewport: { width: 412, height: 900 }, hasTouch: true, isMobile: true });
+
+  test('se llega a Aprobar y Rechazar deslizando la tabla, no la página', async ({ page }) => {
+    await prepareSimulatedApp(page, { skipWelcomeFor: 'Admin Iglesia' });
+    await loginAs(page, 'Admin Iglesia');
+    await page.goto('/app/registrar-aporte');
+    await page.getByLabel(/Miembro vinculado/).fill('Lucía');
+    await page.getByRole('option', { name: /Lucía/ }).first().tap();
+    await page.getByLabel(/Monto \(USD\)/).fill('25');
+    await page.getByLabel(/Referencia/).fill('E2E-MOVIL');
+    await page.getByRole('button', { name: /Guardar Aporte/ }).tap();
+
+    await page.getByRole('tab', { name: /Por Verificar/ }).tap();
+    // Un toque de Playwright falla si el botón queda fuera de la pantalla sin poder deslizar.
+    await page.getByRole('button', { name: 'Rechazar', exact: true }).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).tap();
+    await page.getByRole('button', { name: 'Aprobar', exact: true }).tap();
+    await page.getByRole('button', { name: 'Confirmar Aprobación' }).tap();
+    await expect(page.getByText('Aporte aprobado y sumado al libro de ingresos.')).toBeVisible();
+
+    const sobra = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(sobra).toBeLessThanOrEqual(0);
+  });
+});
