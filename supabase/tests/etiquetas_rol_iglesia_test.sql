@@ -46,25 +46,37 @@ INSERT INTO auth.users (id, email) VALUES
   ('c2000000-0000-0000-0000-000000000090', 'etiquetas-c-admin@example.test');
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'a2000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000090';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'pastor', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'a3000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'pastor'
+WHERE usuario_id = 'a3000000-0000-0000-0000-000000000090';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'administrador', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'a4000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'administrador'
+WHERE usuario_id = 'a4000000-0000-0000-0000-000000000090';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000090', rol = 'pastor', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'a5000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'pastor'
+WHERE usuario_id = 'a5000000-0000-0000-0000-000000000090';
 INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
 VALUES ('a5000000-0000-0000-0000-000000000090', 'admin_iglesia', 'a1000000-0000-0000-0000-000000000090');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'b1000000-0000-0000-0000-000000000090', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'b1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'b2000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000090';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'c1000000-0000-0000-0000-000000000090', rol = 'administrador', aprobado = true
+SET ong_id = 'c1000000-0000-0000-0000-000000000090', aprobado = true
 WHERE id = 'c2000000-0000-0000-0000-000000000090';
+UPDATE public.usuario_roles SET rol = 'administrador'
+WHERE usuario_id = 'c2000000-0000-0000-0000-000000000090';
 
 INSERT INTO public.etiquetas_rol_iglesia (ong_id, rol, etiqueta) VALUES
   ('b1000000-0000-0000-0000-000000000090', 'pastor', 'Anciano');

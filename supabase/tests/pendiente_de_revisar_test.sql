@@ -59,8 +59,10 @@ GRANT SELECT ON quien TO authenticated;
 INSERT INTO auth.users (id, email)
 SELECT id, 'pendientes-' || left(id::text, 2) || '@example.test' FROM quien;
 UPDATE public.usuarios_perfiles p
-SET ong_id = q.ong_id, rol = q.roles[1]::public.user_role, aprobado = q.aprobado, nombre_completo = q.nombre
+SET ong_id = q.ong_id, aprobado = q.aprobado, nombre_completo = q.nombre
 FROM quien q WHERE p.id = q.id;
+UPDATE public.usuario_roles ur SET rol = q.roles[1]::public.user_role
+FROM quien q WHERE ur.usuario_id = q.id;
 UPDATE public.usuarios_perfiles p SET persona_id = q.persona_id FROM quien q WHERE p.id = q.id;
 INSERT INTO public.usuario_roles (usuario_id, rol, ong_id)
 SELECT q.id, r.rol::public.user_role, q.ong_id FROM quien q CROSS JOIN LATERAL unnest(q.roles) AS r (rol)

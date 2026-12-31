@@ -36,8 +36,10 @@ FROM (VALUES
 
 INSERT INTO auth.users (id, email) SELECT id, 'finanzas-' || rol || '@example.test' FROM quien;
 UPDATE public.usuarios_perfiles p
-SET ong_id = q.ong_id, rol = q.rol::public.user_role, aprobado = true
+SET ong_id = q.ong_id, aprobado = true
 FROM quien q WHERE p.id = q.id;
+UPDATE public.usuario_roles ur SET rol = q.rol::public.user_role
+FROM quien q WHERE ur.usuario_id = q.id;
 
 -- A row of each table in each organization, with the id of the organization.
 INSERT INTO public.categorias_gasto (id, ong_id, nombre) SELECT id, id, 'Categoría 272' FROM public.ongs WHERE id::text LIKE '%272';

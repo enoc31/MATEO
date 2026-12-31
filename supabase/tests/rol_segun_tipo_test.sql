@@ -15,15 +15,17 @@ INSERT INTO auth.users (id, email) VALUES
   ('b1000000-0000-0000-0000-0000000227b1', 'tipo-b1@example.test'),
   ('e1000000-0000-0000-0000-0000000227e1', 'tipo-e1@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id::uuid, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('a1000000-0000-0000-0000-0000000227a2', 'a1000000-0000-0000-0000-000000000227', 'tesorero'),
   ('a1000000-0000-0000-0000-0000000227a3', 'a1000000-0000-0000-0000-000000000227', 'coordinador'),
   ('b1000000-0000-0000-0000-0000000227b1', 'b1000000-0000-0000-0000-000000000227', 'administrador'),
   ('e1000000-0000-0000-0000-0000000227e1', NULL, 'super_admin')
-) AS v (id, ong_id, rol)
-WHERE p.id = v.id::uuid;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id::uuid, aprobado = true
+FROM quien v WHERE p.id = v.id::uuid;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id::uuid;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'e1000000-0000-0000-0000-0000000227e1', true);

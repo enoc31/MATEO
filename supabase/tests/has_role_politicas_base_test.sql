@@ -3,7 +3,7 @@
 -- crosses tenants.
 BEGIN;
 
-SELECT plan(24);
+SELECT plan(23);
 
 -- -----------------------------------------------------------------------------
 -- Structure: the batch no longer asks the single role.
@@ -73,20 +73,28 @@ INSERT INTO auth.users (id, email) VALUES
   ('d2000000-0000-0000-0000-000000000086', 'has-role-super@example.test');
 
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000086', rol = 'secretario', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000086', aprobado = true
 WHERE id IN ('a2000000-0000-0000-0000-000000000086', 'a3000000-0000-0000-0000-000000000086');
+UPDATE public.usuario_roles SET rol = 'secretario'
+WHERE usuario_id IN ('a2000000-0000-0000-0000-000000000086', 'a3000000-0000-0000-0000-000000000086');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000086', rol = 'tesorero', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000086', aprobado = true
 WHERE id = 'a4000000-0000-0000-0000-000000000086';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'a4000000-0000-0000-0000-000000000086';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'b1000000-0000-0000-0000-000000000086', rol = 'tesorero', aprobado = true,
+SET ong_id = 'b1000000-0000-0000-0000-000000000086', aprobado = true,
     nombre_completo = 'Tesorero B'
 WHERE id = 'b2000000-0000-0000-0000-000000000086';
+UPDATE public.usuario_roles SET rol = 'tesorero'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000086';
 UPDATE public.usuarios_perfiles
-SET ong_id = NULL, rol = 'super_admin', aprobado = true
+SET ong_id = NULL, aprobado = true
 WHERE id = 'd2000000-0000-0000-0000-000000000086';
+UPDATE public.usuario_roles SET rol = 'super_admin'
+WHERE usuario_id = 'd2000000-0000-0000-0000-000000000086';
 
--- The second role of each dual Usuario, beside the single role the trigger mirrors.
+-- The second role of each dual Usuario.
 INSERT INTO public.usuario_roles (usuario_id, rol, ong_id) VALUES
   ('a2000000-0000-0000-0000-000000000086', 'tesorero', 'a1000000-0000-0000-0000-000000000086'),
   ('a4000000-0000-0000-0000-000000000086', 'admin_iglesia', 'a1000000-0000-0000-0000-000000000086');
@@ -229,13 +237,6 @@ SELECT results_eq(
     ) SELECT COUNT(*)::int FROM changed$$,
   $$VALUES (1)$$,
   'A Usuario still edits their own profile'
-);
-
-SELECT throws_ok(
-  $$UPDATE public.usuarios_perfiles SET rol = 'admin_iglesia' WHERE id = auth.uid()$$,
-  '42501',
-  NULL,
-  'A Usuario cannot give themselves a role they do not hold'
 );
 
 -- -----------------------------------------------------------------------------

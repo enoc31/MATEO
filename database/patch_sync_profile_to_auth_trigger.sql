@@ -1,3 +1,5 @@
+-- OBSOLETO: no ejecutar. Lee usuarios_perfiles.rol, que se retira en
+-- supabase/migrations/20270102000000_retirar_rol_unico.sql (#89).
 -- =========================================================================
 -- PATCH: SINCRONIZACIÓN AUTOMÁTICA DE PERFIL A AUTH.USERS METADATA
 -- =========================================================================

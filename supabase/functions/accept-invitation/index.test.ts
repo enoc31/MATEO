@@ -82,12 +82,6 @@ describe('accept-invitation: the role of the invitation', () => {
     expect(mocks.update.mock.calls).toEqual([[{ aprobado: true }]]);
   });
 
-  it('is given with the single role while the base lacks the command', async () => {
-    mocks.rpc.mockResolvedValue({ error: { code: 'PGRST202' } });
-    expect((await accept()).status).toBe(200);
-    expect(mocks.update).toHaveBeenCalledWith({ rol: 'pastor' });
-  });
-
   it('is never reported as accepted when the base refuses it', async () => {
     mocks.rpc.mockResolvedValue({ error: { code: '23514' } });
     expect((await accept()).status).toBe(500);

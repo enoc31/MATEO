@@ -62,14 +62,7 @@ async function darRol(
     p_roles: [rol],
     p_ong_id: ongId,
   });
-  if (!error) return;
-  // PGRST202: the base does not have the command yet (#89). There the single role still gives it.
-  if (error.code !== 'PGRST202') throw error;
-  const { error: legacyError } = await supabase
-    .from('usuarios_perfiles')
-    .update({ rol, ong_id: ongId })
-    .eq('id', usuarioId);
-  if (legacyError) throw legacyError;
+  if (error) throw error;
 }
 
 serve(async (req) => {

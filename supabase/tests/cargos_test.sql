@@ -76,9 +76,7 @@ INSERT INTO auth.users (id, email) VALUES
   ('e5000000-0000-0000-0000-000000000096', 'cargos-tesorero@example.test'),
   ('e6000000-0000-0000-0000-000000000096', 'cargos-otra@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = v.ong_id, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('e2000000-0000-0000-0000-000000000096'::uuid, 'c1000000-0000-0000-0000-000000000096'::uuid, 'admin_iglesia'),
   ('e3000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'secretario'),
   ('e4000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'pastor'),
@@ -86,8 +84,12 @@ FROM (VALUES
   ('e6000000-0000-0000-0000-000000000096', 'c2000000-0000-0000-0000-000000000096', 'admin_iglesia'),
   ('e7000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'auditor_iglesia'),
   ('e8000000-0000-0000-0000-000000000096', 'c1000000-0000-0000-0000-000000000096', 'lider_ministerio')
-) AS v (id, ong_id, rol)
-WHERE p.id = v.id;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 CREATE TEMP TABLE primera (LIKE public.asignaciones_cargo) ON COMMIT DROP;
 CREATE TEMP TABLE terminada (LIKE public.asignaciones_cargo) ON COMMIT DROP;

@@ -85,3 +85,5 @@ El sistema cuenta con un **Modo Simulación automático**. Si la aplicación no 
 ## 🗄️ Base de Datos (Supabase)
 
 El script SQL para inicializar la base de datos completa (tablas, relaciones, triggers de actualización presupuestaria y políticas de seguridad RLS) se encuentra en [database/schema.sql](file:///database/schema.sql).
+
+> **Obsoleto:** `database/schema.sql` y los parches de `database/` son históricos y no reflejan la base actual. No los ejecutes: el esquema vigente son las migraciones de `supabase/migrations/`.

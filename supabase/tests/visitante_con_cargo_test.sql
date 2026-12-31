@@ -45,14 +45,16 @@ INSERT INTO auth.users (id, email) VALUES
   ('e3000000-0000-0000-0000-000000000098', 'visitantes-secretario@example.test'),
   ('e4000000-0000-0000-0000-000000000098', 'visitantes-pastor@example.test');
 
-UPDATE public.usuarios_perfiles p
-SET ong_id = 'c1000000-0000-0000-0000-000000000098', rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('e2000000-0000-0000-0000-000000000098'::uuid, 'admin_iglesia'),
   ('e3000000-0000-0000-0000-000000000098', 'secretario'),
   ('e4000000-0000-0000-0000-000000000098', 'pastor')
-) AS v (id, rol)
-WHERE p.id = v.id;
+) AS v (id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = 'c1000000-0000-0000-0000-000000000098', aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 CREATE TEMP TABLE nueva (LIKE public.asignaciones_cargo) ON COMMIT DROP;
 GRANT ALL ON nueva TO authenticated;

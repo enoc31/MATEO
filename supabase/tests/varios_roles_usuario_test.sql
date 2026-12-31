@@ -2,7 +2,7 @@
 -- Iglesia writes them, a Usuario keeps at least one, and an ONG keeps one.
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(26);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000088', 'Iglesia A varios roles', 'ekklesia'),
@@ -21,9 +21,7 @@ INSERT INTO auth.users (id, email) VALUES
   ('c1000000-0000-0000-0000-0000000000c1', 'varios-c1@example.test'),
   ('c1000000-0000-0000-0000-0000000000c2', 'varios-c2@example.test');
 
-UPDATE public.usuarios_perfiles AS p
-SET ong_id = v.ong_id, rol = v.rol::public.user_role, aprobado = true
-FROM (VALUES
+CREATE TEMP TABLE quien AS SELECT * FROM (VALUES
   ('a1000000-0000-0000-0000-0000000000a1'::uuid, 'a1000000-0000-0000-0000-000000000088'::uuid, 'admin_iglesia'),
   ('a1000000-0000-0000-0000-0000000000a2', 'a1000000-0000-0000-0000-000000000088', 'tesorero'),
   ('a1000000-0000-0000-0000-0000000000a3', 'a1000000-0000-0000-0000-000000000088', 'secretario'),
@@ -31,8 +29,12 @@ FROM (VALUES
   ('b1000000-0000-0000-0000-0000000000b1', 'b1000000-0000-0000-0000-000000000088', 'admin_iglesia'),
   ('c1000000-0000-0000-0000-0000000000c1', 'c1000000-0000-0000-0000-000000000088', 'administrador'),
   ('c1000000-0000-0000-0000-0000000000c2', 'c1000000-0000-0000-0000-000000000088', 'coordinador')
-) AS v (id, ong_id, rol)
-WHERE p.id = v.id;
+) AS v (id, ong_id, rol);
+UPDATE public.usuarios_perfiles p
+SET ong_id = v.ong_id, aprobado = true
+FROM quien v WHERE p.id = v.id;
+UPDATE public.usuario_roles ur SET rol = v.rol::public.user_role
+FROM quien v WHERE ur.usuario_id = v.id;
 
 -- Every change is checked as it happens, so each refusal shows up here.
 SET CONSTRAINTS ALL IMMEDIATE;
@@ -69,16 +71,8 @@ SELECT is(
     'a1000000-0000-0000-0000-0000000000a2', ARRAY['secretario', 'pastor']::public.user_role[]
   ),
   ARRAY['pastor', 'secretario']::public.user_role[],
-  'Removing the single role leaves exactly the roles chosen'
+  'Replacing the roles leaves exactly the ones chosen'
 );
-RESET ROLE;
-SELECT is(
-  (SELECT rol::text FROM public.usuarios_perfiles WHERE id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'pastor',
-  'The single role moves to one of the roles the Usuario keeps'
-);
-SET LOCAL ROLE authenticated;
-
 SELECT throws_ok(
   $$SELECT public.cambiar_roles_usuario('a1000000-0000-0000-0000-0000000000a2', ARRAY[]::public.user_role[])$$,
   '23514',
@@ -221,47 +215,6 @@ SELECT throws_ok(
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Writing the single role
--- ---------------------------------------------------------------------------
-SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000000a2', true);
-UPDATE public.usuarios_perfiles SET rol = 'secretario' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
-SELECT is(
-  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'pastor,secretario',
-  'A Usuario switching their single role to one they hold keeps every role'
-);
-
-SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000000a1', true);
-UPDATE public.usuarios_perfiles SET rol = rol WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
-SELECT is(
-  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'pastor,secretario',
-  'Writing the same single role again takes nothing away'
-);
-
-UPDATE public.usuarios_perfiles SET rol = 'pastor' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
-SELECT is(
-  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'pastor',
-  'A single role written by someone else leaves exactly that role, even one already held'
-);
-
-UPDATE public.usuarios_perfiles SET rol = 'lider_ministerio' WHERE id = 'a1000000-0000-0000-0000-0000000000a2';
-SELECT is(
-  (SELECT roles FROM roles_de WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a2'),
-  'lider_ministerio',
-  'A new single role written by someone else replaces every role'
-);
-
-UPDATE public.usuarios_perfiles SET rol = 'director'
-WHERE id = 'c1000000-0000-0000-0000-0000000000c2';
-SELECT is(
-  (SELECT roles FROM roles_de WHERE usuario_id = 'c1000000-0000-0000-0000-0000000000c2'),
-  'director',
-  'In an ONG the role table stays a mirror of the single role'
-);
-
--- ---------------------------------------------------------------------------
 -- The Administrador's own role
 -- ---------------------------------------------------------------------------
 SET LOCAL ROLE authenticated;
@@ -277,9 +230,6 @@ SELECT is(
   ARRAY['admin_iglesia', 'tesorero']::public.user_role[],
   'An Administrador adds a role to themself'
 );
-RESET ROLE;
-UPDATE public.usuarios_perfiles SET rol = 'tesorero' WHERE id = 'a1000000-0000-0000-0000-0000000000a1';
-SET LOCAL ROLE authenticated;
 DELETE FROM public.usuario_roles WHERE usuario_id = 'a1000000-0000-0000-0000-0000000000a1' AND rol = 'admin_iglesia';
 RESET ROLE;
 SELECT is(

@@ -1,8 +1,8 @@
--- Retirar el rol único (#89): usuario_roles is the source of every role check
--- and every role change; the single role only follows it.
+-- Retirar el rol único (#89): usuario_roles is the only source of every role
+-- check and every role change.
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(33);
 
 INSERT INTO public.ongs (id, nombre, tipo_organizacion) VALUES
   ('a1000000-0000-0000-0000-000000000089', 'Iglesia A sin rol único', 'ekklesia'),
@@ -26,7 +26,7 @@ INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
   ('e1000000-0000-0000-0000-0000000089e1', 'sin-e1@example.test', '{}');
 
 CREATE TEMP VIEW acceso_de AS
-SELECT p.id, p.ong_id, p.rol::text AS rol_unico,
+SELECT p.id, p.ong_id,
   (SELECT string_agg(ur.rol::text, ',' ORDER BY ur.rol) FROM public.usuario_roles ur
    WHERE ur.usuario_id = p.id AND ur.ong_id IS NOT DISTINCT FROM p.ong_id) AS roles
 FROM public.usuarios_perfiles p;
@@ -75,31 +75,23 @@ SELECT is(
 );
 RESET ROLE;
 SELECT results_eq(
-  $$SELECT ong_id, rol_unico, roles FROM acceso_de WHERE id = 'a1000000-0000-0000-0000-0000000089a2'$$,
-  $$VALUES ('a1000000-0000-0000-0000-000000000089'::uuid, 'tesorero', 'tesorero')$$,
-  'The initial role is replaced, in the right tenant, and the single role follows'
+  $$SELECT ong_id, roles FROM acceso_de WHERE id = 'a1000000-0000-0000-0000-0000000089a2'$$,
+  $$VALUES ('a1000000-0000-0000-0000-000000000089'::uuid, 'tesorero')$$,
+  'The initial role is replaced, in the right tenant'
 );
 
 -- The rest runs as the app, with a Usuario's own token.
 SELECT set_config('request.jwt.claims', '', true);
-SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000089a3', true);
-UPDATE public.usuarios_perfiles SET rol = 'pastor' WHERE id = auth.uid();
 
 -- ---------------------------------------------------------------------------
 -- The platform administrator is whoever holds the role in the table
 -- ---------------------------------------------------------------------------
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000089a3', true);
-SELECT ok(public.is_super_admin(), 'super_admin counts even when the single role is another one');
+SELECT ok(public.is_super_admin(), 'super_admin counts beside another role');
 
 SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-0000000089a1', true);
 SELECT ok(NOT public.is_super_admin(), 'An Administrador is not the platform administrator');
-SELECT throws_ok(
-  $$UPDATE public.usuarios_perfiles SET rol = 'tesorero' WHERE id = 'a1000000-0000-0000-0000-0000000089a3'$$,
-  '42501',
-  'Solo un super admin puede otorgar o quitar el rol de super admin.',
-  'Writing the single role does not take super_admin away from someone who holds it beside another'
-);
 
 -- ---------------------------------------------------------------------------
 -- The Administrador of an ONG: exactly one role
@@ -112,8 +104,8 @@ SELECT is(
 );
 RESET ROLE;
 SELECT results_eq(
-  $$SELECT rol_unico, roles FROM acceso_de WHERE id = 'c1000000-0000-0000-0000-0000000089c2'$$,
-  $$VALUES ('director', 'director')$$,
+  $$SELECT roles FROM acceso_de WHERE id = 'c1000000-0000-0000-0000-0000000089c2'$$,
+  $$VALUES ('director')$$,
   'The Usuario is left with exactly that role'
 );
 
@@ -201,8 +193,8 @@ SELECT public.fijar_acceso_usuario(
 );
 RESET ROLE;
 SELECT results_eq(
-  $$SELECT ong_id, rol_unico, roles FROM acceso_de WHERE id = 'a1000000-0000-0000-0000-0000000089a2'$$,
-  $$VALUES ('c1000000-0000-0000-0000-000000000089'::uuid, 'auditor', 'auditor')$$,
+  $$SELECT ong_id, roles FROM acceso_de WHERE id = 'a1000000-0000-0000-0000-0000000089a2'$$,
+  $$VALUES ('c1000000-0000-0000-0000-000000000089'::uuid, 'auditor')$$,
   'The super admin moves a Usuario to an ONG with one role'
 );
 
@@ -221,8 +213,10 @@ SELECT lives_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- Nothing needs get_user_role() any more
+-- The single role no longer exists
 -- ---------------------------------------------------------------------------
+SELECT hasnt_column('public', 'usuarios_perfiles', 'rol', 'The profile has no role of its own');
+SELECT hasnt_function('public', 'get_user_role', 'get_user_role() no longer exists');
 SELECT is_empty(
   $$SELECT tablename || '.' || policyname FROM pg_policies
     WHERE schemaname IN ('public', 'storage')
@@ -231,7 +225,7 @@ SELECT is_empty(
 );
 SELECT is_empty(
   $$SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname <> 'get_user_role' AND p.prosrc LIKE '%get_user_role(%'$$,
+    WHERE n.nspname = 'public' AND p.prosrc LIKE '%get_user_role(%'$$,
   'No function calls get_user_role()'
 );
 

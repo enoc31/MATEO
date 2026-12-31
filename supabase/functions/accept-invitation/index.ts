@@ -126,16 +126,7 @@ serve(async (req) => {
       p_roles: [inv.rol],
       p_ong_id: inv.ong_id,
     });
-    if (roleError?.code === 'PGRST202') {
-      // The base does not have the command yet (#89). There the single role still gives it.
-      const { error: legacyError } = await supabase
-        .from('usuarios_perfiles')
-        .update({ rol: inv.rol })
-        .eq('id', authData.user.id);
-      if (legacyError) throw legacyError;
-    } else if (roleError) {
-      throw roleError;
-    }
+    if (roleError) throw roleError;
 
     // 6. The invitation is the approval. It goes last, so an account left without
     // the role of the invitation has no access.

@@ -25,5 +25,5 @@ Each Iglesia may relabel any Rol de sistema (for example, Pastor shown as "Obisp
 ## Consequences
 
 - Policies for scoped modules must check Alcance in addition to the role.
-- Every existing check against the single `rol` (RLS via `get_user_role()`, menu, BFF) must move to a "has role" check. This is a wide refactor, sequenced expand–contract.
+- Every existing check against the single `rol` (RLS via `get_user_role()`, menu, BFF) moved to a "has role" check, sequenced expand–contract. The single `rol` and `get_user_role()` no longer exist: `usuario_roles` is the only source of roles.
 - A Usuario with a scoped role needs a linked Persona holding a leadership Cargo before scoped data becomes visible.

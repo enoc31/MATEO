@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   usuario: vi.fn(),
   perfil: vi.fn(),
   roles: vi.fn(),
-  rolDelPerfil: vi.fn(),
   google: vi.fn(),
   clave: vi.fn(),
 }));
@@ -28,10 +27,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({
       auth: { getUser: mocks.usuario },
       from: (table: string) => ({
         select: () => ({
-          eq: () =>
-            table === 'usuario_roles'
-              ? mocks.roles()
-              : { maybeSingle: mocks.perfil, single: mocks.rolDelPerfil },
+          eq: () => (table === 'usuario_roles' ? mocks.roles() : { maybeSingle: mocks.perfil }),
         }),
       }),
     }
@@ -188,10 +184,9 @@ describe('gcs-signed-url', () => {
     },
   );
 
-  it('reads the role from the profile where the base has no usuario_roles', async () => {
-    mocks.roles.mockResolvedValue({ data: null, error: { code: 'PGRST205' } });
-    mocks.rolDelPerfil.mockResolvedValue({ data: { rol: 'tesorero' }, error: null });
-    expect((await pedir()).status).toBe(200);
+  it('supposes no role when the roles cannot be read', async () => {
+    mocks.roles.mockResolvedValue({ data: null, error: { code: '57014' } });
+    expect((await pedir()).status).toBe(500);
   });
 
   it.each([

@@ -13,11 +13,15 @@ INSERT INTO auth.users (id, email) VALUES
   ('a2000000-0000-0000-0000-000000000119', 'inv-a-admin@example.test'),
   ('b2000000-0000-0000-0000-000000000119', 'inv-b-admin@example.test');
 UPDATE public.usuarios_perfiles
-SET ong_id = 'a1000000-0000-0000-0000-000000000119', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'a1000000-0000-0000-0000-000000000119', aprobado = true
 WHERE id = 'a2000000-0000-0000-0000-000000000119';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'a2000000-0000-0000-0000-000000000119';
 UPDATE public.usuarios_perfiles
-SET ong_id = 'b1000000-0000-0000-0000-000000000119', rol = 'admin_iglesia', aprobado = true
+SET ong_id = 'b1000000-0000-0000-0000-000000000119', aprobado = true
 WHERE id = 'b2000000-0000-0000-0000-000000000119';
+UPDATE public.usuario_roles SET rol = 'admin_iglesia'
+WHERE usuario_id = 'b2000000-0000-0000-0000-000000000119';
 
 INSERT INTO public.invitaciones (ong_id, email, rol, token, estado, expires_at) VALUES
   ('a1000000-0000-0000-0000-000000000119', 'vigente@example.test', 'tesorero',
